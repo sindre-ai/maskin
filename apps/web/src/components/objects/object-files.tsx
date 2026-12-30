@@ -414,7 +414,7 @@ interface FileRowProps {
 }
 
 function FileRow({ workspaceId, file, visible, uploaderName }: FileRowProps) {
-	useTranslation('objects')
+	const { t } = useTranslation('objects')
 	const metaCells: { key: ToggleableProperty; node: React.ReactNode }[] = []
 	if (visible.kind) {
 		metaCells.push({
@@ -437,7 +437,7 @@ function FileRow({ workspaceId, file, visible, uploaderName }: FileRowProps) {
 			key: 'created_at',
 			node: (
 				<span className="tabular-nums whitespace-nowrap">
-					Created <RelativeTime date={file.createdAt} />
+					{t('detail.files.prop.created_at')} <RelativeTime date={file.createdAt} />
 				</span>
 			),
 		})
@@ -447,7 +447,7 @@ function FileRow({ workspaceId, file, visible, uploaderName }: FileRowProps) {
 			key: 'modified_at',
 			node: (
 				<span className="tabular-nums whitespace-nowrap">
-					Modified <RelativeTime date={file.updatedAt} />
+					{t('detail.files.prop.modified_at')} <RelativeTime date={file.updatedAt} />
 				</span>
 			),
 		})

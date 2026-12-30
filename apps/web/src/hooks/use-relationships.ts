@@ -6,6 +6,7 @@ import {
 	trackRelationshipCreated,
 } from '../lib/analytics'
 import { type CreateRelationshipInput, api } from '../lib/api'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 
 export function useRelationships(workspaceId: string, params?: Record<string, string>) {
@@ -73,14 +74,14 @@ export function useCreateRelationship(workspaceId: string, objectId: string) {
 			// action that deletes the freshly-created edge. Falls back to a
 			// terser reading when the caller couldn't hand us titles (older
 			// call sites don't set `linkedTitle`/`anchorTitle`).
-			const linkedTitle = variables.linkedTitle ?? 'item'
+			const linkedTitle = variables.linkedTitle ?? i18n.t('leftovers:sweep.toast.linkedDefault')
 			const anchorTitle = variables.anchorTitle
 			const message = anchorTitle
-				? `Linked ${linkedTitle} to ${anchorTitle}`
-				: `Linked ${linkedTitle}`
+				? i18n.t('leftovers:sweep.toast.linked', { linked: linkedTitle, anchor: anchorTitle })
+				: i18n.t('leftovers:sweep.toast.linkedOnly', { linked: linkedTitle })
 			toast.success(message, {
 				action: {
-					label: 'Undo',
+					label: i18n.t('leftovers:sweep.toast.undo'),
 					onClick: async () => {
 						try {
 							await api.relationships.delete(created.id, workspaceId)
@@ -97,7 +98,7 @@ export function useCreateRelationship(workspaceId: string, objectId: string) {
 			})
 		},
 		onError: () => {
-			toast.error('Failed to link items')
+			toast.error(i18n.t('leftovers:sweep.toast.linkFailed'))
 		},
 	})
 }
@@ -107,12 +108,12 @@ export function useDeleteRelationship(workspaceId: string, objectId: string) {
 	return useMutation({
 		mutationFn: (id: string) => api.relationships.delete(id, workspaceId),
 		onSuccess: () => {
-			toast.success('Relationship removed')
+			toast.success(i18n.t('leftovers:sweep.toast.relationRemoved'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.relationships.all(workspaceId) })
 			queryClient.invalidateQueries({ queryKey: queryKeys.objects.graph(objectId) })
 		},
 		onError: () => {
-			toast.error('Failed to remove relationship')
+			toast.error(i18n.t('leftovers:sweep.toast.relationRemoveFailed'))
 		},
 	})
 }
@@ -122,14 +123,14 @@ export function useConfirmRelationship(workspaceId: string, objectId: string) {
 	return useMutation({
 		mutationFn: (id: string) => api.relationships.confirm(id, workspaceId),
 		onSuccess: (confirmed) => {
-			toast.success('Marked as a duplicate')
+			toast.success(i18n.t('leftovers:sweep.toast.duplicateMarked'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.relationships.all(workspaceId) })
 			queryClient.invalidateQueries({ queryKey: queryKeys.objects.graph(objectId) })
 			const otherId = confirmed.sourceId === objectId ? confirmed.targetId : confirmed.sourceId
 			queryClient.invalidateQueries({ queryKey: queryKeys.objects.graph(otherId) })
 		},
 		onError: () => {
-			toast.error('Failed to confirm duplicate')
+			toast.error(i18n.t('leftovers:sweep.toast.duplicateFailed'))
 		},
 	})
 }

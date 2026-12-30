@@ -5,7 +5,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import type { LoopSummary } from '@/lib/api'
 import { EMPTY_CHAT_SELECTION } from '@/lib/chat-selection'
 import { useWorkspace } from '@/lib/workspace-context'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { useNavigate } from '@tanstack/react-router'
 import { forwardRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -87,7 +87,7 @@ export const LoopUtteranceInput = forwardRef<
 						placeholder={
 							canWrite
 								? (placeholder ?? t('flowView.utterance.sayChange'))
-								: VIEWER_READ_ONLY_MESSAGE
+								: viewerReadOnlyMessage()
 						}
 						selection={EMPTY_CHAT_SELECTION}
 						onRemoveAgent={() => {}}

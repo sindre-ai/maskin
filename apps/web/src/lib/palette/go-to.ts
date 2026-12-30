@@ -1,6 +1,7 @@
 // Extra "Go to" destinations beyond the main views: every Settings sub-page and
 // Triggers. Typing a page name ("keychain") adds a "Settings › Keychain" row.
 
+import i18n from '@/lib/i18n'
 import { matches } from './ranking'
 
 export const SETTINGS_ROWS_MAX = 4
@@ -39,8 +40,27 @@ export interface GoToEntry {
 	path: string
 }
 
+// The settings pages that already have a name in the interface language, by path.
+const PAGE_NAME_KEYS: Record<string, string> = {
+	settings: 'area:access.nav.general',
+	'settings/objects': 'area:access.nav.itemTypes',
+	'settings/members': 'area:access.nav.members',
+	'settings/integrations': 'area:access.nav.integrations',
+	'settings/extensions': 'leftovers:entry.header.extensions',
+	'settings/skills': 'area:access.nav.skills',
+	'settings/billing': 'area:access.nav.billing',
+	'settings/keys': 'area:access.nav.keys',
+	'settings/keychain': 'area:access.nav.keychain',
+}
+
+/** The page's name in the interface language. Pages without wording (MCP) show as written. */
+export function settingsPageName(page: SettingsPage): string {
+	const key = PAGE_NAME_KEYS[page.path]
+	return key ? i18n.t(key, { defaultValue: page.label }) : page.label
+}
+
 export function settingsTitle(page: SettingsPage): string {
-	return `Settings › ${page.label}`
+	return i18n.t('leftovers:sweep.palette.settingsPage', { page: settingsPageName(page) })
 }
 
 /** Settings pages whose name matches the query, at most four. Empty for an empty query. */
@@ -51,7 +71,8 @@ export function matchSettingsPages(
 	if (!query.trim()) return []
 	return SETTINGS_PAGES.filter(
 		(page) =>
-			(enterprise || !page.enterpriseOnly) && matches(query, page.label, ...(page.keywords ?? [])),
+			(enterprise || !page.enterpriseOnly) &&
+			matches(query, page.label, settingsPageName(page), ...(page.keywords ?? [])),
 	)
 		.slice(0, SETTINGS_ROWS_MAX)
 		.map((page) => ({ title: settingsTitle(page), path: page.path }))

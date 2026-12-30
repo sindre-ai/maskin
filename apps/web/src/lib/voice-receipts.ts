@@ -1,3 +1,4 @@
+import i18n from '@/lib/i18n'
 /**
  * Reads the two kinds of message the server posts into a thread while a live
  * call runs: one `receipt` per real change, and a closing `receipt_summary`.
@@ -118,17 +119,17 @@ export function parseVoiceReceipt(metadata: unknown): VoiceReceipt | null {
 export function voiceReceiptLabel(event: VoiceReceiptEvent): string {
 	switch (event) {
 		case 'created_bet':
-			return 'Created bet'
+			return i18n.t('leftovers:sweep.voice.createdBet')
 		case 'created_task':
-			return 'Created task'
+			return i18n.t('leftovers:sweep.voice.createdTask')
 		case 'opened_task':
-			return 'Opened task'
+			return i18n.t('leftovers:sweep.voice.openedTask')
 		case 'moved_to_review':
-			return 'Moved to review'
+			return i18n.t('leftovers:sweep.voice.movedToReview')
 		case 'decided':
-			return 'Decided'
+			return i18n.t('leftovers:sweep.voice.decided')
 		case 'other':
-			return 'Changed'
+			return i18n.t('leftovers:sweep.voice.changed')
 	}
 }
 

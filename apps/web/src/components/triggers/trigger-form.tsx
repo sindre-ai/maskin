@@ -42,7 +42,7 @@ import {
 	parseCronExpression,
 } from '@/lib/cron'
 import { isTriggerChange } from '@/lib/triggers'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import {
 	ITEM_DRIVER_TARGET,
 	type SafeJsonValue,
@@ -1659,7 +1659,7 @@ export function TriggerForm({
 							disabled={!isCreated || !canWrite}
 							pending={false}
 							surface="pulse-bar"
-							placeholder={canWrite ? t('triggerForm.bar.placeholder') : VIEWER_READ_ONLY_MESSAGE}
+							placeholder={canWrite ? t('triggerForm.bar.placeholder') : viewerReadOnlyMessage()}
 							selection={EMPTY_CHAT_SELECTION}
 							onRemoveAgent={() => {}}
 							onRemoveObject={() => {}}

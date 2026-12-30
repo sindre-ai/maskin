@@ -24,7 +24,7 @@ import { ApiError } from '@/lib/api'
 import { relationshipTypeLabel } from '@/lib/constants'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { type ItemTypeSettings, type TypeRules, resolveFields } from '@maskin/shared'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ChevronRight, Plus } from 'lucide-react'
@@ -447,7 +447,7 @@ function RelationshipTypesEditor({
 							className="text-muted-foreground hover:text-error ml-0.5 disabled:pointer-events-none disabled:opacity-50"
 							onClick={() => handleRemove(type)}
 							disabled={!canWrite}
-							title={canWrite ? t('skills.objects.removeType', { type }) : VIEWER_READ_ONLY_MESSAGE}
+							title={canWrite ? t('skills.objects.removeType', { type }) : viewerReadOnlyMessage()}
 						>
 							×
 						</button>
@@ -460,9 +460,7 @@ function RelationshipTypesEditor({
 					value={newType}
 					onChange={(e) => setNewType(e.target.value)}
 					onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
-					placeholder={
-						canWrite ? t('skills.objects.newRelationshipType') : VIEWER_READ_ONLY_MESSAGE
-					}
+					placeholder={canWrite ? t('skills.objects.newRelationshipType') : viewerReadOnlyMessage()}
 					disabled={!canWrite}
 					className="flex-1"
 				/>

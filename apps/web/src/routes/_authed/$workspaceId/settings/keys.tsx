@@ -21,7 +21,7 @@ import { getCredentialsCommand, parseClaudeCredentials } from '@/lib/claude-oaut
 import { cn } from '@/lib/cn'
 import { queryKeys } from '@/lib/query-keys'
 import { useWorkspace } from '@/lib/workspace-context'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import type { TFunction } from 'i18next'
@@ -853,7 +853,7 @@ function LLMKeysEditor({
 											onChange={(e) =>
 												setKeys((prev) => ({ ...prev, [provider.key]: e.target.value }))
 											}
-											placeholder={canWrite ? provider.placeholder : VIEWER_READ_ONLY_MESSAGE}
+											placeholder={canWrite ? provider.placeholder : viewerReadOnlyMessage()}
 											disabled={!canWrite}
 											aria-label={t('access.keys.llm.keyAria', { provider: provider.label })}
 											autoComplete="off"
@@ -1098,7 +1098,7 @@ function CustomLlmEditor({
 						<Input
 							value={region}
 							onChange={(e) => setRegion(e.target.value)}
-							placeholder={canWrite ? EU_ONLY_DEFAULT_REGION : VIEWER_READ_ONLY_MESSAGE}
+							placeholder={canWrite ? EU_ONLY_DEFAULT_REGION : viewerReadOnlyMessage()}
 							disabled={!canWrite}
 							aria-label={t('access.keys.custom.region')}
 						/>
@@ -1111,7 +1111,7 @@ function CustomLlmEditor({
 						<Input
 							value={baseUrl}
 							onChange={(e) => setBaseUrl(e.target.value)}
-							placeholder={canWrite ? 'https://openrouter.ai/api' : VIEWER_READ_ONLY_MESSAGE}
+							placeholder={canWrite ? 'https://openrouter.ai/api' : viewerReadOnlyMessage()}
 							disabled={!canWrite}
 						/>
 					</div>
@@ -1133,7 +1133,7 @@ function CustomLlmEditor({
 											? euOnly
 												? t('access.keys.custom.bedrockPlaceholder')
 												: 'sk-or-...'
-											: VIEWER_READ_ONLY_MESSAGE
+											: viewerReadOnlyMessage()
 									}
 									disabled={!canWrite}
 									aria-label={
@@ -1203,7 +1203,7 @@ function CustomLlmEditor({
 								? euOnly
 									? 'eu.anthropic.claude-sonnet-4-5-20250929-v1:0'
 									: 'deepseek/deepseek-v4-flash'
-								: VIEWER_READ_ONLY_MESSAGE
+								: viewerReadOnlyMessage()
 						}
 						disabled={!canWrite}
 					/>
@@ -1217,7 +1217,7 @@ function CustomLlmEditor({
 						value={smallModel}
 						onChange={(e) => setSmallModel(e.target.value)}
 						placeholder={
-							canWrite ? t('access.keys.custom.smallModelPlaceholder') : VIEWER_READ_ONLY_MESSAGE
+							canWrite ? t('access.keys.custom.smallModelPlaceholder') : viewerReadOnlyMessage()
 						}
 						disabled={!canWrite}
 					/>

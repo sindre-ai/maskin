@@ -22,6 +22,8 @@
 // 🔒 Awaiting agent response lock correctly on the OTHER branch (agent
 // driver). See viewer-analytics.ts for how it affects send-state.
 
+import i18n from '@/lib/i18n'
+
 export type ObjectType = 'bet' | 'task' | 'insight' | 'meeting' | 'file' | 'loop' | 'session'
 
 export type DriverType = 'human' | 'agent'
@@ -118,7 +120,7 @@ export function resolveProvenance(attachers: AttachingObject[]): ProvenanceResol
 			strip: {
 				kind: 'orphaned',
 				objects: orphaned,
-				label: `Orphaned: ${orphaned[0].title} — re-attach`,
+				label: i18n.t('leftovers:sweep.provenance.orphaned', { title: orphaned[0].title }),
 			},
 			send: 'disabled',
 			pickerOptions: [],
@@ -153,7 +155,7 @@ export function resolveProvenance(attachers: AttachingObject[]): ProvenanceResol
 			strip: {
 				kind: 'archived',
 				objects: archived,
-				label: `Attached to (archived): ${archived[0].title}`,
+				label: i18n.t('leftovers:sweep.provenance.archived', { title: archived[0].title }),
 			},
 			send: 'disabled',
 			pickerOptions: [],
@@ -171,7 +173,10 @@ export function resolveProvenance(attachers: AttachingObject[]): ProvenanceResol
 			strip: {
 				kind: 'single',
 				objects: [only],
-				label: `Attached to ${only.title} — ${only.attacherName}`,
+				label: i18n.t('leftovers:sweep.provenance.single', {
+					title: only.title,
+					name: only.attacherName,
+				}),
 			},
 			send: 'enabled',
 			pickerOptions: [],
@@ -194,7 +199,7 @@ export function resolveProvenance(attachers: AttachingObject[]): ProvenanceResol
 			strip: {
 				kind: 'pair',
 				objects: sorted,
-				label: `Attached to ${preselected.title}`,
+				label: i18n.t('leftovers:sweep.provenance.pair', { title: preselected.title }),
 			},
 			send: 'enabled',
 			pickerOptions: sorted,
@@ -211,7 +216,7 @@ export function resolveProvenance(attachers: AttachingObject[]): ProvenanceResol
 		strip: {
 			kind: 'many',
 			objects: live,
-			label: `Attached to ${live.length} items`,
+			label: i18n.t('leftovers:sweep.provenance.many', { count: live.length }),
 		},
 		send: 'picker-required',
 		pickerOptions: live,

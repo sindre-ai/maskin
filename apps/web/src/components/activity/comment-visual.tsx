@@ -1,3 +1,4 @@
+import i18n from '@/lib/i18n'
 import { CommentChart, CommentChartFallback, parseChartSpec } from './comment-chart'
 
 interface CommentVisualProps {
@@ -14,7 +15,11 @@ export function CommentVisual({ language, source }: CommentVisualProps) {
 		if (!result.ok) return <CommentChartFallback reason={result.reason} />
 		return <CommentChart spec={result.spec} />
 	}
-	return <CommentChartFallback reason={`unsupported visual "${language}"`} />
+	return (
+		<CommentChartFallback
+			reason={i18n.t('leftovers:sweep.chart.unsupportedVisual', { language })}
+		/>
+	)
 }
 
 const VISUAL_LANGUAGES = new Set(['chart'])

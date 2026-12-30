@@ -58,7 +58,7 @@ import { isApplePlatform } from '@/lib/platform'
 import { hasHighConfidenceSecret, scanComposerText } from '@/lib/secret-scanner'
 import { type TagValue, isTaggable, splitTextByTags, tagLabel } from '@/lib/tag-input-model'
 import { uiLocale } from '@/lib/ui-language'
-import { VIEWER_READ_ONLY_MESSAGE, isViewerRefusal } from '@/lib/workspace-role'
+import { isViewerRefusal, viewerReadOnlyMessage } from '@/lib/workspace-role'
 import {
 	MESSAGE_MAX_LENGTH,
 	type SecretMatch,
@@ -1201,7 +1201,7 @@ export function Composer({
 				if (controller.signal.aborted) return
 				console.error(`[chat] failed to upload ${file.name}`, err)
 				const message = isViewerRefusal(err)
-					? VIEWER_READ_ONLY_MESSAGE
+					? viewerReadOnlyMessage()
 					: err instanceof Error
 						? err.message
 						: t('chat.uploadFailed')
@@ -1548,7 +1548,7 @@ export function Composer({
 										? expanded
 											? expandedPlaceholder
 											: placeholder
-										: VIEWER_READ_ONLY_MESSAGE
+										: viewerReadOnlyMessage()
 								}
 								readOnly={disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true}
 								className={cn('max-h-40 min-h-[28px]', expanded && EXPANDED_FIELD)}
@@ -1593,7 +1593,7 @@ export function Composer({
 											: dictation.recording
 												? t('chat.listening')
 												: placeholder
-										: VIEWER_READ_ONLY_MESSAGE
+										: viewerReadOnlyMessage()
 								}
 								disabled={disabled || secretFlow?.blocking === true || vaultFlow?.blocking === true}
 								className={cn('max-h-40 min-h-[28px] text-base', expanded && EXPANDED_FIELD)}
@@ -1616,7 +1616,7 @@ export function Composer({
 										: dictation.recording
 											? t('chat.listening')
 											: placeholder
-									: VIEWER_READ_ONLY_MESSAGE
+									: viewerReadOnlyMessage()
 							}
 							className={cn(
 								'max-h-40 min-h-10 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-1 py-2 text-base focus-visible:ring-0 focus-visible:ring-offset-0 max-md:min-h-11 max-md:py-2.5 md:text-base',

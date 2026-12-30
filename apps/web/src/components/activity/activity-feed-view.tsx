@@ -1,6 +1,7 @@
 import type { ActorListItem, EventResponse } from '@/lib/api'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { EmptyState } from '../shared/empty-state'
 import { ListSkeleton } from '../shared/loading-skeleton'
 import { ActivityItem } from './activity-item'
@@ -12,6 +13,7 @@ interface ActivityFeedViewProps {
 }
 
 export function ActivityFeedView({ events, isLoading = false, actorsById }: ActivityFeedViewProps) {
+	const { t } = useTranslation('leftovers')
 	const parentRef = useRef<HTMLDivElement>(null)
 
 	const virtualizer = useVirtualizer({
@@ -24,7 +26,10 @@ export function ActivityFeedView({ events, isLoading = false, actorsById }: Acti
 	if (isLoading) return <ListSkeleton rows={10} />
 	if (!events.length)
 		return (
-			<EmptyState title="No activity yet" description="Events will appear here as actions occur" />
+			<EmptyState
+				title={t('sweep.activity.feedEmptyTitle')}
+				description={t('sweep.activity.feedEmptyDescription')}
+			/>
 		)
 
 	return (
