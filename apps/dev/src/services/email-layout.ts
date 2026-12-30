@@ -161,7 +161,7 @@ export function paragraph(text: string): string {
 
 /** The one brand-coloured button. */
 export function button(url: string, label: string): string {
-	return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin: 16px 0 4px;"><tr><td class="m-btn" bgcolor="${MAIN_BUTTON.bg}" style="background-color: ${MAIN_BUTTON.bg}; border-radius: 10px;"><a class="m-btn-text" href="${escapeHtml(url)}" style="display: inline-block; padding: 12px 22px; font-family: ${FONT}; font-size: 15px; line-height: 20px; font-weight: 600; color: ${MAIN_BUTTON.text}; text-decoration: none;">${escapeHtml(label)}</a></td></tr></table>`
+	return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin: 16px 0 4px;"><tr><td class="m-btn" bgcolor="${MAIN_BUTTON.bg}" style="background-color: ${MAIN_BUTTON.bg}; border-radius: 10px; padding: 12px 22px;"><a class="m-btn-text" href="${escapeHtml(url)}" style="font-family: ${FONT}; font-size: 15px; line-height: 20px; font-weight: 600; color: ${MAIN_BUTTON.text}; text-decoration: none;">${escapeHtml(label)}</a></td></tr></table>`
 }
 
 /** A quiet inline link. */
@@ -265,7 +265,7 @@ export function blockTitle(text: string): string {
 
 /** A full-size brand button, 44 px tall. */
 export function brandButton(url: string, label: string, topPx = 16): string {
-	return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin: ${topPx}px 0 0;"><tr><td bgcolor="${BRAND.blue}" style="background-color: ${BRAND.blue}; border-radius: 8px;"><a href="${escapeHtml(url)}" style="display: inline-block; min-height: 44px; line-height: 44px; padding: 0 24px; font-family: ${FONT}; font-size: 16px; font-weight: 700; color: #ffffff; text-decoration: none;">${escapeHtml(label)}</a></td></tr></table>`
+	return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin: ${topPx}px 0 0;"><tr><td bgcolor="${BRAND.blue}" height="44" valign="middle" style="background-color: ${BRAND.blue}; border-radius: 8px; height: 44px; min-height: 44px; padding: 0 24px;"><a href="${escapeHtml(url)}" style="font-family: ${FONT}; font-size: 16px; line-height: 20px; font-weight: 700; color: #ffffff; text-decoration: none;">${escapeHtml(label)}</a></td></tr></table>`
 }
 
 /** A link in brand blue, 44 px tall, bold. Dark mode swaps in the lighter blue. */
@@ -317,7 +317,7 @@ export function questionCard(input: QuestionCardInput, topPx = 12): string {
 	const buttons = input.buttons
 		.map(
 			(b) =>
-				`<a class="m-ans m-lk" href="${escapeHtml(b.url)}" style="display: inline-block; min-height: 44px; line-height: 44px; margin: 0 8px 8px 0; padding: 0 16px; border: 1px solid #b9c4ee; border-radius: 8px; font-family: ${FONT}; font-size: 16px; font-weight: 700; color: ${BRAND.blue}; text-decoration: none;">${escapeHtml(b.label)}</a>`,
+				`<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="display: inline-block; margin: 0 8px 8px 0;"><tr><td class="m-ans" height="44" valign="middle" style="height: 44px; min-height: 44px; padding: 0 16px; border: 1px solid #b9c4ee; border-radius: 8px;"><a class="m-lk" href="${escapeHtml(b.url)}" style="font-family: ${FONT}; font-size: 16px; line-height: 20px; font-weight: 700; color: ${BRAND.blue}; text-decoration: none;">${escapeHtml(b.label)}</a></td></tr></table>`,
 		)
 		.join('')
 	return cardBox(
