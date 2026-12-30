@@ -5,7 +5,7 @@
 // and the chips show a dash instead of a misleading 0. A group whose source failed
 // keeps its chip with a dash, so a failed source never reads as "nothing matches".
 
-import { STATUS_GROUPS, STATUS_GROUP_LABELS, type StatusGroup } from './vocabulary'
+import { STATUS_GROUPS, type StatusGroup, statusGroupLabel } from './vocabulary'
 
 export interface TypeOption {
 	key: string
@@ -90,7 +90,7 @@ export function buildStatusChips(input: {
 	const { counts, selected } = input
 	return STATUS_GROUPS.map((key) => ({
 		key,
-		label: STATUS_GROUP_LABELS[key],
+		label: statusGroupLabel(key),
 		count: counts ? counts[key] : null,
 		selected: selected.includes(key),
 	})).filter((chip) => chip.selected || chip.count === null || chip.count > 0)

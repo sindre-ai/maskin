@@ -14,6 +14,7 @@ import type {
 } from '@maskin/markdown/react/editor'
 import { Check } from 'lucide-react'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { SourceView, type ViewMode, ViewToggle } from './file-body'
 import { TextCommentCompose } from './text-comment-compose'
 
@@ -26,6 +27,7 @@ const MarkdownEditor = lazy(() =>
 	})),
 )
 
+// English wording, kept for the tests; the screen shows the same text through t() in the person's language.
 export const FILE_EDITOR_HELPER_LINE =
 	'Edit anywhere. Type / for blocks, select text for formatting or to comment.'
 
@@ -74,6 +76,7 @@ export function MarkdownFileEditor({
 	client,
 	canEdit,
 }: MarkdownFileEditorProps) {
+	const { t } = useTranslation('files')
 	const [mode, setMode] = useState<ViewMode>('rendered')
 	const [sourceText, setSourceText] = useState(text)
 	const [readOnly, setReadOnly] = useState(false)
@@ -170,12 +173,12 @@ export function MarkdownFileEditor({
 				<output className="mr-auto flex items-center gap-1 text-xs text-muted-foreground">
 					{showSaved ? (
 						<>
-							<Check size={14} /> Saved
+							<Check size={14} /> {t('editor.saved')}
 						</>
 					) : (
 						showChangeApplied && (
 							<>
-								<Check size={14} /> Change applied
+								<Check size={14} /> {t('editor.changeApplied')}
 							</>
 						)
 					)}
@@ -188,19 +191,19 @@ export function MarkdownFileEditor({
 			{/* The editor stays mounted behind the Source tab so edits, undo history
 			    and the caret are not lost by looking at the source. */}
 			<div className={mode === 'rendered' ? 'space-y-3' : 'hidden'}>
-				{readOnly && <EditorBanner tone="info">{READ_ONLY_FILE_BANNER}</EditorBanner>}
+				{readOnly && <EditorBanner tone="info">{t('editor.readOnly')}</EditorBanner>}
 
 				{save.status === 'conflict' && (
 					<EditorBanner
 						tone="danger"
-						heading="This file changed while you were editing"
+						heading={t('editor.conflictHeading')}
 						actions={
 							<>
 								<Button type="button" size="sm" onClick={save.loadNewVersion}>
-									Load the new version
+									{t('editor.loadNew')}
 								</Button>
 								<Button type="button" variant="ghost" size="sm" onClick={save.copyMine}>
-									Copy my version
+									{t('editor.copyMine')}
 								</Button>
 								<Button
 									type="button"
@@ -209,33 +212,32 @@ export function MarkdownFileEditor({
 									className="text-destructive hover:bg-destructive/10 hover:text-destructive"
 									onClick={save.keepMineAndOverwrite}
 								>
-									Keep mine and overwrite
+									{t('editor.keepMine')}
 								</Button>
 							</>
 						}
 					>
-						An agent or teammate saved a newer version. Your edits are not saved yet.
+						{t('editor.conflictBody')}
 					</EditorBanner>
 				)}
 
 				{save.status === 'failed' && (
 					<EditorBanner
 						tone="danger"
-						heading="Couldn't save your changes"
+						heading={t('editor.saveFailed')}
 						actions={
 							<Button type="button" size="sm" onClick={save.retry}>
-								Retry
+								{t('editor.retry')}
 							</Button>
 						}
 					>
-						Network error. Your draft is preserved locally.
+						{t('editor.networkError')}
 					</EditorBanner>
 				)}
 
 				{refusedConstruct && save.status === 'idle' && (
-					<EditorBanner tone="danger" heading="Couldn't save your changes">
-						Part of this file can't be saved without losing something, so that part was left as it
-						was. Your other changes are saved.
+					<EditorBanner tone="danger" heading={t('editor.saveFailed')}>
+						{t('editor.lossBody')}
 					</EditorBanner>
 				)}
 
@@ -263,7 +265,7 @@ export function MarkdownFileEditor({
 					</Suspense>
 				</div>
 
-				{!readOnly && <p className="text-xs text-muted-foreground">{FILE_EDITOR_HELPER_LINE}</p>}
+				{!readOnly && <p className="text-xs text-muted-foreground">{t('editor.helper')}</p>}
 			</div>
 		</div>
 	)

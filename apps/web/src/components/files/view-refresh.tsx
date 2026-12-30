@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { trackViewRefreshed } from '@/lib/analytics'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
 import {
 	type ListAnswer,
@@ -11,6 +12,7 @@ import {
 } from '@/lib/view-lists'
 import { RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** A view older than this is flagged amber. */
 export const STALE_AFTER_MS = 24 * 60 * 60 * 1000
@@ -113,11 +115,11 @@ export function useViewRefresh(
 
 function formatAge(ms: number): string {
 	const minutes = Math.floor(ms / 60_000)
-	if (minutes < 1) return 'just now'
-	if (minutes < 60) return `${minutes} min ago`
+	if (minutes < 1) return i18n.t('refresh.agoNow', { ns: 'fileview' })
+	if (minutes < 60) return i18n.t('refresh.agoMinutes', { ns: 'fileview', count: minutes })
 	const hours = Math.floor(minutes / 60)
-	if (hours < 24) return `${hours} h ago`
-	return `${Math.floor(hours / 24)} d ago`
+	if (hours < 24) return i18n.t('refresh.agoHours', { ns: 'fileview', count: hours })
+	return i18n.t('refresh.agoDays', { ns: 'fileview', count: Math.floor(hours / 24) })
 }
 
 function formatClock(epochMs: number): string {
@@ -142,6 +144,7 @@ interface ViewRefreshBarProps {
  * label text is built here from times the app knows, so a view cannot write its own.
  */
 export function ViewRefreshBar({ refresh, fileUpdatedAt, canRefresh }: ViewRefreshBarProps) {
+	const { t } = useTranslation('fileview')
 	// Re-render once a minute so "2 h ago" and the amber state keep up with the clock.
 	const [now, setNow] = useState(() => Date.now())
 	useEffect(() => {
@@ -151,7 +154,10 @@ export function ViewRefreshBar({ refresh, fileUpdatedAt, canRefresh }: ViewRefre
 
 	const shownAt = refresh.fetchedAt ?? fileUpdatedAt
 	const stale = shownAt !== null && now - shownAt > STALE_AFTER_MS
-	const label = shownAt === null ? 'Not refreshed yet' : `Refreshed ${formatAge(now - shownAt)}`
+	const label =
+		shownAt === null
+			? t('refresh.notYet')
+			: t('refresh.refreshed', { age: formatAge(now - shownAt) })
 
 	return (
 		<div
@@ -162,8 +168,8 @@ export function ViewRefreshBar({ refresh, fileUpdatedAt, canRefresh }: ViewRefre
 			{refresh.status === 'error' ? (
 				<span className="text-error">
 					{shownAt === null
-						? "Couldn't refresh."
-						: `Couldn't refresh. Showing data from ${formatClock(shownAt)}`}
+						? t('refresh.failed')
+						: t('refresh.failedShowing', { time: formatClock(shownAt) })}
 				</span>
 			) : (
 				<span className={cn(stale && 'text-warning')} data-stale={stale || undefined}>
@@ -183,10 +189,10 @@ export function ViewRefreshBar({ refresh, fileUpdatedAt, canRefresh }: ViewRefre
 						aria-hidden="true"
 					/>
 					{refresh.status === 'loading'
-						? 'Refreshing…'
+						? t('refresh.refreshing')
 						: refresh.status === 'error'
-							? 'Try again'
-							: 'Refresh'}
+							? t('refresh.tryAgain')
+							: t('refresh.refresh')}
 				</Button>
 			)}
 		</div>

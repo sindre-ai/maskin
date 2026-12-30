@@ -5,6 +5,7 @@ import { cn } from '@/lib/cn'
 import { injectIntoHtml, prepareMiniAppHtml } from '@/lib/mini-app'
 import { Check, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export interface Annotation {
 	id: string
@@ -59,6 +60,7 @@ export function AnnotationOverlay({
 	annotations,
 	onAnnotationsChange,
 }: AnnotationOverlayProps) {
+	const { t } = useTranslation('fileview')
 	const iframeRef = useRef<HTMLIFrameElement>(null)
 	const overlayRef = useRef<HTMLDivElement>(null)
 	const [openPinId, setOpenPinId] = useState<string | null>(null)
@@ -172,7 +174,7 @@ export function AnnotationOverlay({
 		<div className="resize overflow-hidden rounded-md border border-border bg-muted w-full h-[60vh] min-h-[20vh] max-h-[200vh] max-w-[calc(100vw-4rem)] relative">
 			<iframe
 				ref={iframeRef}
-				title={`Preview of ${name}`}
+				title={t('body.previewOf', { name })}
 				srcDoc={injectedHtml}
 				sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 				className="w-full h-full block"
@@ -183,7 +185,7 @@ export function AnnotationOverlay({
 				ref={overlayRef}
 				role="button"
 				tabIndex={0}
-				aria-label="Click to place an annotation pin"
+				aria-label={t('annotation.placePin')}
 				className="absolute inset-0 z-10 cursor-crosshair focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				onClick={handleOverlayClick}
 				onKeyDown={handleOverlayKeyDown}
@@ -201,7 +203,7 @@ export function AnnotationOverlay({
 					<PopoverTrigger asChild>
 						<button
 							type="button"
-							aria-label={`Annotation ${a.pinNumber}`}
+							aria-label={t('annotation.pin', { number: a.pinNumber })}
 							className={cn(
 								'absolute z-20 -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center shadow-md cursor-pointer transition-shadow',
 								openPinId === a.id && 'ring-2 ring-ring ring-offset-1',
@@ -226,7 +228,7 @@ export function AnnotationOverlay({
 						)}
 						<Textarea
 							rows={3}
-							placeholder="Add a comment…"
+							placeholder={t('annotation.addComment')}
 							value={draft}
 							onChange={(e) => setDraft(e.target.value)}
 						/>
@@ -239,11 +241,11 @@ export function AnnotationOverlay({
 								onClick={() => removeAnnotation(a.id)}
 							>
 								<X size={14} />
-								Remove
+								{t('annotation.remove')}
 							</Button>
 							<Button type="button" size="sm" className="gap-1" onClick={() => saveComment(a.id)}>
 								<Check size={14} />
-								Save
+								{t('annotation.save')}
 							</Button>
 						</div>
 					</PopoverContent>

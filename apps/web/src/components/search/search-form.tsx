@@ -1,6 +1,7 @@
 import { cn } from '@/lib/cn'
 import type { StatusChip, TypeChip } from '@/lib/search/chips'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import { statusDotClass } from './search-chips'
 
 // The search page's filters as the v3 form: a small section label over a ruled list.
@@ -63,6 +64,7 @@ function ChoiceRow({
 	leading?: ReactNode
 	hideSelected?: boolean
 }) {
+	const { t } = useTranslation('search')
 	return (
 		<button
 			type="button"
@@ -76,7 +78,9 @@ function ChoiceRow({
 				<span className="-ml-1.5 tabular-nums">{count === null ? '–' : count}</span>
 			)}
 			{selected && !hideSelected ? (
-				<span className="ml-auto shrink-0 text-sm font-medium text-brand">Selected</span>
+				<span className="ml-auto shrink-0 text-sm font-medium text-brand">
+					{t('form.selected')}
+				</span>
 			) : null}
 		</button>
 	)
@@ -94,10 +98,11 @@ export function TypeRows({
 	onClear: () => void
 	showCounts: boolean
 }) {
+	const { t } = useTranslation('search')
 	const none = !chips.some((c) => c.selected)
 	return (
 		<>
-			<ChoiceRow label="All" selected={none} onClick={onClear} />
+			<ChoiceRow label={t('form.all')} selected={none} onClick={onClear} />
 			{chips.map((chip) => (
 				<ChoiceRow
 					key={chip.key}
@@ -122,10 +127,11 @@ export function StatusRows({
 	onClear: () => void
 	showCounts: boolean
 }) {
+	const { t } = useTranslation('search')
 	const none = !chips.some((c) => c.selected)
 	return (
 		<>
-			<ChoiceRow label="Any status" selected={none} onClick={onClear} />
+			<ChoiceRow label={t('form.anyStatus')} selected={none} onClick={onClear} />
 			{chips.map((chip) => (
 				<ChoiceRow
 					key={chip.key}

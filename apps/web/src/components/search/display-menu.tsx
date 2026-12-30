@@ -1,18 +1,25 @@
+import { st } from '@/lib/search/t'
 import type { SearchSort, UpdatedFilter } from '@/lib/search/url-state'
+import { useTranslation } from 'react-i18next'
 import { RadioFilter } from './search-chips'
 
-export const SORT_OPTIONS: Array<{ value: SearchSort; label: string }> = [
-	{ value: 'rel', label: 'Relevance' },
-	{ value: 'recent', label: 'Recently updated' },
-	{ value: 'az', label: 'A to Z' },
-]
+// Called while rendering, so the labels follow the language.
+export function sortOptions(): Array<{ value: SearchSort; label: string }> {
+	return [
+		{ value: 'rel', label: st('sort.rel') },
+		{ value: 'recent', label: st('sort.recent') },
+		{ value: 'az', label: st('sort.az') },
+	]
+}
 
-export const UPDATED_OPTIONS: Array<{ value: UpdatedFilter; label: string }> = [
-	{ value: '', label: 'Any time' },
-	{ value: 'day', label: 'Past day' },
-	{ value: 'week', label: 'Past week' },
-	{ value: 'month', label: 'Past month' },
-]
+export function updatedOptions(): Array<{ value: UpdatedFilter; label: string }> {
+	return [
+		{ value: '', label: st('updated.any') },
+		{ value: 'day', label: st('updated.day') },
+		{ value: 'week', label: st('updated.week') },
+		{ value: 'month', label: st('updated.month') },
+	]
+}
 
 // Radix radio items cannot hold an empty value, so "no Updated window" is this word in the menu.
 const ANY_TIME = 'any'
@@ -25,15 +32,17 @@ export function UpdatedPill({
 	value: UpdatedFilter
 	onChange: (value: UpdatedFilter) => void
 }) {
-	const options = UPDATED_OPTIONS.map((o) => ({ ...o, value: o.value || ANY_TIME }))
-	const label = UPDATED_OPTIONS.find((o) => o.value === value)?.label ?? 'Any time'
+	const { t } = useTranslation('search')
+	const all = updatedOptions()
+	const options = all.map((o) => ({ ...o, value: o.value || ANY_TIME }))
+	const label = all.find((o) => o.value === value)?.label ?? t('updated.any')
 	return (
 		<RadioFilter
-			name="Updated"
+			name={t('updated.name')}
 			value={value || ANY_TIME}
 			options={options}
 			onChange={(next) => onChange(next === ANY_TIME ? '' : (next as UpdatedFilter))}
-			summary={value === '' ? 'Updated' : `Updated: ${label}`}
+			summary={value === '' ? t('updated.name') : t('updated.summary', { label })}
 			active={value !== ''}
 		/>
 	)
@@ -47,14 +56,16 @@ export function SortPill({
 	value: SearchSort
 	onChange: (value: SearchSort) => void
 }) {
-	const label = SORT_OPTIONS.find((o) => o.value === value)?.label ?? 'Relevance'
+	const { t } = useTranslation('search')
+	const options = sortOptions()
+	const label = options.find((o) => o.value === value)?.label ?? t('sort.rel')
 	return (
 		<RadioFilter
-			name="Sort"
+			name={t('sort.name')}
 			value={value}
-			options={SORT_OPTIONS}
+			options={options}
 			onChange={onChange}
-			summary={`Sort: ${label}`}
+			summary={t('sort.summary', { label })}
 			active={value !== 'rel'}
 			className="ml-auto"
 		/>
