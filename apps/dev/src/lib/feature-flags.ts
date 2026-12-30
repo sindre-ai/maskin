@@ -38,7 +38,6 @@ export const FLAGS = {
 	 */
 	MCP_VIA_LABEL: 'mcp-via-label',
 	/**
-	/**
 	 * Gates an expiry on every ask to a person (task [Give every ask to a person an expiry](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/de089cd1-19df-4c51-a1e8-8f177883243b),
 	 * bet Agents drive goals between messages). Backend only, workspace-scoped: read with
 	 * isFlagEnabledForWorkspace in routes/events.ts (a decision card an agent posts with no
@@ -71,7 +70,6 @@ export const FLAGS = {
 	 */
 	STOP_SCREEN_TOPUP: 'stop-screen-topup',
 	/**
-	/**
 	 * Gates the one access page in Settings (bet [One access system for agents](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/da90d7d4-3972-4d00-9f41-c341f137fd4b),
 	 * task [Build one page and its For You cards](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/628d1d4c-149f-4414-9e86-5f82484ab84a)):
 	 * per agent, every connected thing with its rung, and a change of rung. Web and iOS, actor-scoped:
@@ -80,6 +78,7 @@ export const FLAGS = {
 	 * the page is on for everyone.
 	 */
 	ACCESS_PAGE: 'access-page',
+	/**
 	 * Gates the state of a GitHub pull request or issue in chat on the web (bet [GitHub links in chat show state and owner](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/37a0f65a-a666-4af9-aa64-03015f39a025)):
 	 * a state dot on the chip and, alone on its line, a card with author, branches and updated time.
 	 * Actor-scoped, frontend only: the message bubble reads it once. Off means a GitHub link is the
