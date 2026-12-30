@@ -1,10 +1,18 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
-import type { OperatorAsk } from '@/lib/marketplace-asks'
+import { ASK_KEYS, type OperatorAsk } from '@/lib/marketplace-asks'
+import type { TFunction } from 'i18next'
+import { useTranslation } from 'react-i18next'
 
 /** Sectioning pieces for the marketplace detail surfaces. Each section is
  * presentational: the loop/item detail pages derive the rows from the real
  * item snapshots and hand completed lists in. Sections stay generic so they
  * can be reused verbatim by the loop and item pages. */
+
+/** The saved-language text for an ask label the classifier returned; an unknown one shows as is. */
+function askLabel(ask: string, t: TFunction<'leftovers'>): string {
+	const key = ASK_KEYS[ask]
+	return key ? t(key) : ask
+}
 
 function SectionTitle({ title, subtitle }: { title: string; subtitle?: string }) {
 	return (
@@ -35,7 +43,7 @@ export interface FlowStep {
  * vertical rail (mockup 2642–2674). */
 export function FlowSection({
 	steps,
-	title = 'The flow',
+	title,
 	subtitle,
 }: {
 	steps: FlowStep[]
@@ -43,11 +51,12 @@ export function FlowSection({
 	title?: string
 	subtitle?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	if (steps.length === 0) return null
 
 	return (
 		<div>
-			<SectionTitle title={title} subtitle={subtitle} />
+			<SectionTitle title={title ?? t('marketplace.flow.title')} subtitle={subtitle} />
 			<ol className="rounded-2xl border border-border bg-card px-3 py-1 md:px-[18px]">
 				{steps.map((step) => (
 					<li key={step.num} className="flex gap-3.5">
@@ -71,6 +80,7 @@ export function FlowSection({
 }
 
 function FlowStepRow({ step }: { step: FlowStep }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<div className="flex items-start gap-2.5 rounded-xl border border-border bg-background px-3 py-2.5">
 			<span className="mt-px grid size-5 shrink-0 place-items-center rounded-md bg-muted font-mono text-[9.5px] font-bold text-muted-foreground tabular-nums">
@@ -95,7 +105,7 @@ function FlowStepRow({ step }: { step: FlowStep }) {
 			</div>
 			{step.ask ? (
 				<span className="shrink-0 rounded-full border border-status-processing-text/30 bg-status-processing-bg px-2 py-0.5 text-[10.5px] font-bold text-status-processing-text">
-					asks you · {step.ask.ask}
+					{t('marketplace.flow.asksYou', { ask: askLabel(step.ask.ask, t) })}
 				</span>
 			) : null}
 		</div>
@@ -114,11 +124,12 @@ export interface AskRow {
  * surface (mockup 2692–2697), naming the ask, who asks and when, and the
  * source reason pulled verbatim from the agent prompt. */
 export function AsksSection({ rows, note }: { rows: AskRow[]; note?: string }) {
+	const { t } = useTranslation('leftovers')
 	if (rows.length === 0) return null
 
 	return (
 		<div>
-			<SectionTitle title="What it will ask you for" subtitle="the only places it stops for you" />
+			<SectionTitle title={t('marketplace.asks.title')} subtitle={t('marketplace.asks.subtitle')} />
 			<div className="flex flex-col gap-[7px]">
 				{rows.map((row) => (
 					<div
@@ -132,10 +143,13 @@ export function AsksSection({ rows, note }: { rows: AskRow[]; note?: string }) {
 							?
 						</span>
 						<div className="min-w-0 flex-1">
-							<span className="block text-[12.5px] font-semibold text-foreground">{row.ask}</span>
+							<span className="block text-[12.5px] font-semibold text-foreground">
+								{askLabel(row.ask, t)}
+							</span>
 							<span className="mt-0.5 block text-[11.5px] text-muted-foreground">
-								{row.agentName}
-								{row.when ? `, when ${row.when}` : ''}
+								{row.when
+									? t('marketplace.asks.agentWhen', { agent: row.agentName, when: row.when })
+									: row.agentName}
 							</span>
 							{row.why ? (
 								<p className="mt-1 line-clamp-2 text-[11.5px] text-muted-foreground">{row.why}</p>
@@ -180,18 +194,20 @@ function KvSection({ title, subtitle, rows }: { title: string; subtitle?: string
  * snapshot fields the detail page resolves. Kept as real facts rather than the
  * mockup's placeholder prose, which stands in for data it did not have. */
 export function RunsSection({ rows, subtitle }: { rows: KvRow[]; subtitle?: string }) {
-	return <KvSection title="How it runs" subtitle={subtitle} rows={rows} />
+	const { t } = useTranslation('leftovers')
+	return <KvSection title={t('marketplace.runs.title')} subtitle={subtitle} rows={rows} />
 }
 
 /** "Permissions" — a wrapping row of pills (mockup 2708–2711), each carrying
  * one real permission value derived from the loop's actor surfaces plus the
  * product-level scope every marketplace install is bound to. */
 export function PermissionsSection({ pills }: { pills: string[] }) {
+	const { t } = useTranslation('leftovers')
 	if (pills.length === 0) return null
 
 	return (
 		<div>
-			<SectionTitle title="Permissions" />
+			<SectionTitle title={t('marketplace.permissions.title')} />
 			<div className="flex flex-wrap gap-1.5">
 				{pills.map((pill) => (
 					<span

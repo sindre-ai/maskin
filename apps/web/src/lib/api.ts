@@ -52,6 +52,7 @@ export type {
 	WorkspaceDeletionPreview,
 }
 import { DATA_QUERY_MAX_PAGE_SIZE, type ItemTypeProposal, parseRelativeBound } from '@maskin/shared'
+import { localizeApiMessage } from './api-error-text'
 import { getApiKey } from './auth'
 import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
@@ -103,12 +104,16 @@ export class ApiError extends Error {
 	/** On a 409 from accepting proposed changes: the changes that no longer match the file. */
 	staleChangeIds?: string[]
 
+	/** The text exactly as the server (or the client) wrote it, before it was put in the screen's language. */
+	readonly serverMessage: string
+
 	constructor(
 		public status: number,
 		message: string,
 		fieldErrors?: Record<string, string[]>,
 	) {
-		super(message)
+		super(localizeApiMessage(status, message))
+		this.serverMessage = message
 		this.name = 'ApiError'
 		this.fieldErrors = fieldErrors ?? {}
 	}

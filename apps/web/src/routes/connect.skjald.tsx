@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn'
 import { SKJALD_CONNECT_REDIRECT_URI } from '@maskin/shared'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // "Connect with Maskin" from the Skjald app. The app opens this page in its web sheet; the person picks a workspace
 // and presses Connect, and the browser is sent back to the app (skjald://) with a one-time code. The signing secret
@@ -40,6 +41,7 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 function ConnectSkjaldPage() {
+	const { t } = useTranslation('leftovers')
 	const search = Route.useSearch()
 	const { data: workspaces, isLoading } = useWorkspaces()
 	const [picked, setPicked] = useState<string | null>(null)
@@ -58,10 +60,10 @@ function ConnectSkjaldPage() {
 		return (
 			<Shell>
 				<div className="text-center">
-					<h1 className="text-2xl font-semibold tracking-tight">This link is not valid</h1>
-					<p className="mt-1 text-sm text-muted-foreground">
-						Open Skjald and choose Connect with Maskin again.
-					</p>
+					<h1 className="text-2xl font-semibold tracking-tight">
+						{t('entry.skjald.invalidTitle')}
+					</h1>
+					<p className="mt-1 text-sm text-muted-foreground">{t('entry.skjald.invalid')}</p>
 				</div>
 			</Shell>
 		)
@@ -71,10 +73,8 @@ function ConnectSkjaldPage() {
 		return (
 			<Shell>
 				<div className="text-center">
-					<h1 className="text-2xl font-semibold tracking-tight">Connected</h1>
-					<p className="mt-1 text-sm text-muted-foreground">
-						Going back to Skjald. You can close this page.
-					</p>
+					<h1 className="text-2xl font-semibold tracking-tight">{t('entry.skjald.connected')}</h1>
+					<p className="mt-1 text-sm text-muted-foreground">{t('entry.skjald.goingBack')}</p>
 				</div>
 			</Shell>
 		)
@@ -96,7 +96,7 @@ function ConnectSkjaldPage() {
 			setDone(true)
 			window.location.href = result.redirect_url
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Could not connect')
+			setError(err instanceof Error ? err.message : t('entry.skjald.failed'))
 			setBusy(false)
 		}
 	}
@@ -108,11 +108,8 @@ function ConnectSkjaldPage() {
 	return (
 		<Shell>
 			<div className="text-center">
-				<h1 className="text-2xl font-semibold tracking-tight">Connect Skjald</h1>
-				<p className="mt-1 text-sm text-muted-foreground">
-					Skjald will send the written-up outcome of your meetings to the workspace you choose. The
-					audio never leaves your device.
-				</p>
+				<h1 className="text-2xl font-semibold tracking-tight">{t('entry.skjald.title')}</h1>
+				<p className="mt-1 text-sm text-muted-foreground">{t('entry.skjald.intro')}</p>
 			</div>
 
 			{isLoading ? (
@@ -141,10 +138,10 @@ function ConnectSkjaldPage() {
 			<FormError error={error} />
 			<div className="space-y-2">
 				<Button className="w-full" disabled={busy || !selected} onClick={connect}>
-					{busy ? 'Connecting…' : 'Connect'}
+					{busy ? t('entry.skjald.connecting') : t('entry.skjald.connect')}
 				</Button>
 				<Button variant="ghost" className="w-full" disabled={busy} onClick={cancel}>
-					Cancel
+					{t('entry.skjald.cancel')}
 				</Button>
 			</div>
 		</Shell>

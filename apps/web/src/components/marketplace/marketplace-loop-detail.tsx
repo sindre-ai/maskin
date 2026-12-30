@@ -17,10 +17,12 @@ import type { InstalledLoopRow, MarketplaceLoopItem, MarketplaceLoopSummary } fr
 import { cn } from '@/lib/cn'
 import { stepAsksYou } from '@/lib/marketplace-asks'
 import { Link } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { Check, ChevronRight, MoreHorizontal } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { InstallButton } from './install-button'
-import { ITEM_TYPE_LABEL, loopKind } from './item-type-label'
+import { kindKey, loopKind } from './item-type-label'
 import { MarketplaceDetailHeader } from './marketplace-detail-header'
 import { AsksSection, FlowSection, PermissionsSection, RunsSection } from './marketplace-disclosure'
 
@@ -37,6 +39,7 @@ export function MarketplaceLoopDetail({
 	items,
 	install,
 }: MarketplaceLoopDetailProps) {
+	const { t } = useTranslation('leftovers')
 	const locked = install?.isLocked ?? false
 	const kind = loopKind(loop.item_types)
 
@@ -63,21 +66,21 @@ export function MarketplaceLoopDetail({
 								<div className="flex shrink-0 flex-wrap items-center gap-2">
 									<Badge className="gap-1.5 whitespace-nowrap border-transparent bg-status-active-bg text-[12px] font-semibold text-status-active-text">
 										<Check aria-hidden="true" className="size-3.5" />
-										Installed
+										{t('marketplace.status.installed')}
 									</Badge>
 									{locked ? (
 										<Badge
 											variant="secondary"
 											className="whitespace-nowrap text-[11px] font-medium"
 										>
-											🔒 Managed · v{install.installedVersion}
+											{t('marketplace.detail.managed', { version: install.installedVersion })}
 										</Badge>
 									) : (
 										<Badge
 											variant="outline"
 											className="whitespace-nowrap text-[11px] font-medium text-foreground"
 										>
-											⑂ Forked from v{install.installedVersion}
+											{t('marketplace.detail.forkedFrom', { version: install.installedVersion })}
 										</Badge>
 									)}
 								</div>
@@ -101,6 +104,7 @@ function HeaderActions({
 	loop: MarketplaceLoopSummary
 	install?: InstalledLoopRow
 }) {
+	const { t } = useTranslation('leftovers')
 	const [forkOpen, setForkOpen] = useState(false)
 	const [uninstallOpen, setUninstallOpen] = useState(false)
 	const locked = install?.isLocked ?? false
@@ -121,28 +125,33 @@ function HeaderActions({
 			{install.objectId ? (
 				<Button asChild size="sm" variant="outline">
 					<Link to="/$workspaceId/loops/$loopId" params={{ workspaceId, loopId: install.objectId }}>
-						Manage
+						{t('marketplace.action.manage')}
 					</Link>
 				</Button>
 			) : (
 				<Button size="sm" variant="outline" onClick={() => setUninstallOpen(true)}>
-					Remove
+					{t('marketplace.action.remove')}
 				</Button>
 			)}
 
 			{locked || canManage ? (
 				<DropdownMenu>
 					<DropdownMenuTrigger asChild>
-						<Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Flow actions">
+						<Button
+							variant="ghost"
+							size="icon"
+							className="h-7 w-7"
+							aria-label={t('marketplace.detail.flowActions')}
+						>
 							<MoreHorizontal size={16} />
 						</Button>
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end">
 						{locked ? (
 							<>
-								<DropdownMenuLabel>Flow actions</DropdownMenuLabel>
+								<DropdownMenuLabel>{t('marketplace.detail.flowActions')}</DropdownMenuLabel>
 								<DropdownMenuItem onSelect={() => setForkOpen(true)}>
-									Fork this flow
+									{t('marketplace.detail.fork')}
 								</DropdownMenuItem>
 								{canManage ? <DropdownMenuSeparator /> : null}
 							</>
@@ -152,7 +161,7 @@ function HeaderActions({
 								className="text-error focus:text-error"
 								onSelect={() => setUninstallOpen(true)}
 							>
-								Remove from workspace
+								{t('marketplace.detail.removeFromWorkspace')}
 							</DropdownMenuItem>
 						) : null}
 					</DropdownMenuContent>
@@ -211,6 +220,7 @@ function LoopFlow({
 	loop: MarketplaceLoopSummary
 	items: MarketplaceLoopItem[]
 }) {
+	const { t } = useTranslation('leftovers')
 	const triggers = items.filter((item) => item.item_type === 'trigger')
 	const actorsBySourceId = new Map(
 		items.filter((item) => item.item_type === 'actor').map((item) => [item.source_item_id, item]),
@@ -225,7 +235,7 @@ function LoopFlow({
 		const agentName =
 			typeof agentSnapshot?.name === 'string' && agentSnapshot.name.trim()
 				? agentSnapshot.name
-				: 'An agent'
+				: t('marketplace.flow.anAgent')
 		const agentType = typeof agentSnapshot?.type === 'string' ? agentSnapshot.type : 'agent'
 		const systemPrompt =
 			typeof agentSnapshot?.systemPrompt === 'string' ? agentSnapshot.systemPrompt : ''
@@ -261,19 +271,19 @@ function LoopFlow({
 		<>
 			<FlowSection
 				steps={steps}
-				title={isBundle ? 'The flow, once installed' : 'How it works'}
+				title={isBundle ? t('marketplace.flow.bundleTitle') : t('marketplace.flow.singleTitle')}
 				subtitle={
-					isBundle
-						? 'the steps that move work between states'
-						: 'when it acts, and where it stops for you'
+					isBundle ? t('marketplace.flow.bundleSubtitle') : t('marketplace.flow.singleSubtitle')
 				}
 			/>
 			{items.length > 0 && (
 				<div>
 					<div className="mb-3 flex items-center gap-2.5">
-						<h2 className="shrink-0 text-sm font-bold text-foreground">What it brings</h2>
+						<h2 className="shrink-0 text-sm font-bold text-foreground">
+							{t('marketplace.brings.title')}
+						</h2>
 						<span className="min-w-0 truncate text-xs text-muted-foreground">
-							everything installed in one go
+							{t('marketplace.brings.subtitle')}
 						</span>
 						<span aria-hidden="true" className="h-px flex-1 bg-border" />
 					</div>
@@ -284,9 +294,9 @@ function LoopFlow({
 					</div>
 				</div>
 			)}
-			<AsksSection rows={askRows} note="Everything else runs without you." />
-			<RunsSection rows={runsRows(loop, items)} />
-			<PermissionsSection pills={permissionPills(items)} />
+			<AsksSection rows={askRows} note={t('marketplace.asks.note')} />
+			<RunsSection rows={runsRows(loop, items, t)} />
+			<PermissionsSection pills={permissionPills(items, t)} />
 		</>
 	)
 }
@@ -294,6 +304,7 @@ function LoopFlow({
 function runsRows(
 	loop: MarketplaceLoopSummary,
 	items: MarketplaceLoopItem[],
+	t: TFunction<'leftovers'>,
 ): { label: string; value: string }[] {
 	const agents = items.filter((item) => item.item_type === 'actor')
 	const providers = new Set<string>()
@@ -307,23 +318,29 @@ function runsRows(
 		if (model) models.add(model)
 	}
 
-	const rows: { label: string; value: string }[] = [{ label: 'Version', value: loop.version }]
+	const rows: { label: string; value: string }[] = [
+		{ label: t('marketplace.runs.version'), value: loop.version },
+	]
 	if (providers.size > 0)
-		rows.push({ label: 'Runtime', value: [...providers].map(capitalize).join(', ') })
-	if (models.size > 0) rows.push({ label: 'Model', value: [...models].join(', ') })
+		rows.push({
+			label: t('marketplace.runs.runtime'),
+			value: [...providers].map(capitalize).join(', '),
+		})
+	if (models.size > 0)
+		rows.push({ label: t('marketplace.runs.model'), value: [...models].join(', ') })
 	rows.push({
-		label: 'Triggers',
-		value: `${items.filter((item) => item.item_type === 'trigger').length} step${
-			items.filter((item) => item.item_type === 'trigger').length === 1 ? '' : 's'
-		}`,
+		label: t('marketplace.runs.triggers'),
+		value: t('marketplace.runs.steps', {
+			count: items.filter((item) => item.item_type === 'trigger').length,
+		}),
 	})
 	return rows
 }
 
 /** One pill per real permission (mockup 2708–2711): the product-level scope
  * every install is bound to, then each MCP surface the loop's agents declare. */
-function permissionPills(items: MarketplaceLoopItem[]): string[] {
-	const pills = ['This workspace only']
+function permissionPills(items: MarketplaceLoopItem[], t: TFunction<'leftovers'>): string[] {
+	const pills = [t('marketplace.permissions.workspaceOnly')]
 	const tools = new Set<string>()
 	for (const agent of items.filter((item) => item.item_type === 'actor')) {
 		const snapshot = agent.item_snapshot as Record<string, unknown>
@@ -358,13 +375,19 @@ function LoopBringsRow({
 	loopId: string
 	item: MarketplaceLoopItem
 }) {
+	const { t } = useTranslation('leftovers')
 	const snapshot = item.item_snapshot as LoopItemSnapshot
 	const name =
-		typeof snapshot.name === 'string' && snapshot.name.trim() ? snapshot.name : 'Untitled'
+		typeof snapshot.name === 'string' && snapshot.name.trim()
+			? snapshot.name
+			: t('marketplace.untitled')
 	const description = typeof snapshot.description === 'string' ? snapshot.description : null
 	const sub = description
-		? `${ITEM_TYPE_LABEL[item.item_type]} · ${description}`
-		: ITEM_TYPE_LABEL[item.item_type]
+		? t('marketplace.brings.kindWithDescription', {
+				kind: t(kindKey(item.item_type)),
+				description,
+			})
+		: t(kindKey(item.item_type))
 	const initials = getActorInitials(name)
 
 	return (

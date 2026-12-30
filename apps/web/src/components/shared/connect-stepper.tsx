@@ -1,5 +1,6 @@
 import { cn } from '@/lib/cn'
 import { Check } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 export type ConnectStepperStatus = 'done' | 'active' | 'pending'
 
@@ -18,13 +19,21 @@ interface ConnectStepperProps {
 // shape is the right answer for any future >2-step connect flow — see the
 // design spec on the parent bet.
 export function ConnectStepper({ steps, className }: ConnectStepperProps) {
+	const { t } = useTranslation('leftovers')
 	return (
-		<ol aria-label="Connection progress" className={cn('flex items-center gap-2', className)}>
+		<ol
+			aria-label={t('shared.stepper.progress')}
+			className={cn('flex items-center gap-2', className)}
+		>
 			{steps.map((step, index) => {
 				const isLast = index === steps.length - 1
 				const stepNumber = index + 1
 				const statusText =
-					step.status === 'done' ? 'completed' : step.status === 'active' ? 'active' : 'not started'
+					step.status === 'done'
+						? t('shared.stepper.completed')
+						: step.status === 'active'
+							? t('shared.stepper.active')
+							: t('shared.stepper.notStarted')
 				return (
 					<li
 						key={step.label}
@@ -49,7 +58,12 @@ export function ConnectStepper({ steps, className }: ConnectStepperProps) {
 								)}
 							</span>
 							<span className="sr-only">
-								Step {stepNumber} of {steps.length}: {step.label}, {statusText}
+								{t('shared.stepper.step', {
+									number: stepNumber,
+									total: steps.length,
+									label: step.label,
+									status: statusText,
+								})}
 							</span>
 							<span
 								className={cn(

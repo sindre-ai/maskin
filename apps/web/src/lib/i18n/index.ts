@@ -6,6 +6,7 @@ import chatsEn from '../../locales/chats.en.json'
 import filereviewEn from '../../locales/filereview.en.json'
 import filesEn from '../../locales/files.en.json'
 import fileviewEn from '../../locales/fileview.en.json'
+import leftoversEn from '../../locales/leftovers.en'
 import objectsEn from '../../locales/objects.en.json'
 import searchEn from '../../locales/search.en.json'
 import webEn from '../../locales/web.en.json'
@@ -49,19 +50,31 @@ function syncDocument(language: string): void {
 // when Danish is shown, so English people never download it.
 async function loadDanish(): Promise<void> {
 	if (i18n.hasResourceBundle('da', 'web') && i18n.hasResourceBundle('da', AREA_NS)) return
-	const [web, chats, objects, agents, files, fileview, filereview, search, shared, area] =
-		await Promise.all([
-			import('../../locales/web.da.json'),
-			import('../../locales/chats.da.json'),
-			import('../../locales/objects.da.json'),
-			import('../../locales/agents.da.json'),
-			import('../../locales/files.da.json'),
-			import('../../locales/fileview.da.json'),
-			import('../../locales/filereview.da.json'),
-			import('../../locales/search.da.json'),
-			import('@maskin/shared/i18n/shared.da.json'),
-			Promise.all(Object.values(areaDaLoaders).map((load) => load())),
-		])
+	const [
+		web,
+		chats,
+		objects,
+		agents,
+		files,
+		fileview,
+		filereview,
+		search,
+		leftovers,
+		shared,
+		area,
+	] = await Promise.all([
+		import('../../locales/web.da.json'),
+		import('../../locales/chats.da.json'),
+		import('../../locales/objects.da.json'),
+		import('../../locales/agents.da.json'),
+		import('../../locales/files.da.json'),
+		import('../../locales/fileview.da.json'),
+		import('../../locales/filereview.da.json'),
+		import('../../locales/search.da.json'),
+		import('../../locales/leftovers.da'),
+		import('@maskin/shared/i18n/shared.da.json'),
+		Promise.all(Object.values(areaDaLoaders).map((load) => load())),
+	])
 	i18n.addResourceBundle('da', 'web', web.default)
 	i18n.addResourceBundle('da', 'chats', chats.default)
 	i18n.addResourceBundle('da', 'objects', objects.default)
@@ -70,6 +83,7 @@ async function loadDanish(): Promise<void> {
 	i18n.addResourceBundle('da', 'fileview', fileview.default)
 	i18n.addResourceBundle('da', 'filereview', filereview.default)
 	i18n.addResourceBundle('da', 'search', search.default)
+	i18n.addResourceBundle('da', 'leftovers', leftovers.default)
 	i18n.addResourceBundle('da', 'shared', shared.default)
 	i18n.addResourceBundle('da', AREA_NS, Object.assign({}, ...area))
 }
@@ -97,6 +111,7 @@ void i18n.use(initReactI18next).init({
 			fileview: fileviewEn,
 			filereview: filereviewEn,
 			search: searchEn,
+			leftovers: leftoversEn,
 			shared: sharedEn,
 			[AREA_NS]: areaEn,
 		},
@@ -114,6 +129,7 @@ void i18n.use(initReactI18next).init({
 		'fileview',
 		'filereview',
 		'search',
+		'leftovers',
 		'shared',
 		AREA_NS,
 	],

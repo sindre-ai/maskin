@@ -13,6 +13,7 @@ import {
 	type SlashMenuView,
 } from '@maskin/markdown/react/slash-command'
 import { Command } from 'cmdk'
+import type { TFunction } from 'i18next'
 import {
 	Code,
 	Heading2,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react'
 import { useMemo } from 'react'
 import { type Root, createRoot } from 'react-dom/client'
+import { useTranslation } from 'react-i18next'
 
 // The slash menu for the document editor (tech spec §6, v3 mockup decisions).
 // The Tiptap side (items, filter, trigger rules) lives in
@@ -47,6 +49,27 @@ const ITEM_ICONS: Record<string, LucideIcon> = {
 	'code-block': Code,
 	divider: Minus,
 	'attach-file': Paperclip,
+}
+
+type Translate = TFunction<'leftovers'>
+
+// The block rows come from the editor package in English. The ones the package ships have wording
+// here by id; any other row is drawn as the package named it. Typing still filters on the English
+// words, as the package matches them.
+const KNOWN_ITEM_IDS = new Set(Object.keys(ITEM_ICONS))
+
+function itemTitle(t: Translate, item: SlashItem): string {
+	return KNOWN_ITEM_IDS.has(item.id) ? t(`shared.slash.item.${item.id}.title`) : item.title
+}
+
+function itemDescription(t: Translate, item: SlashItem): string {
+	return KNOWN_ITEM_IDS.has(item.id)
+		? t(`shared.slash.item.${item.id}.description`)
+		: item.description
+}
+
+function languageLabel(t: Translate, lang: { id: string; label: string }): string {
+	return lang.id === 'plain' ? t('shared.slash.plainText') : lang.label
 }
 
 function IconTile({ icon: Icon }: { icon: LucideIcon }) {
@@ -75,23 +98,35 @@ export interface SlashMenuPanelProps {
 }
 
 function highlightAnnouncement({
+	t,
 	step,
 	items,
 	selectedId,
 	selectedLanguageId,
-}: Pick<SlashMenuPanelProps, 'step' | 'items' | 'selectedId' | 'selectedLanguageId'>): string {
+}: Pick<SlashMenuPanelProps, 'step' | 'items' | 'selectedId' | 'selectedLanguageId'> & {
+	t: Translate
+}): string {
 	if (step === 'language') {
 		const index = SLASH_CODE_LANGUAGES.findIndex((l) => l.id === selectedLanguageId)
 		const lang = SLASH_CODE_LANGUAGES[index]
 		return lang
-			? `${lang.label}, ${index + 1} of ${SLASH_CODE_LANGUAGES.length}`
-			: 'Choose a language'
+			? t('shared.slash.languagePosition', {
+					label: languageLabel(t, lang),
+					index: index + 1,
+					total: SLASH_CODE_LANGUAGES.length,
+				})
+			: t('shared.slash.chooseLanguage')
 	}
 	const index = items.findIndex((i) => i.id === selectedId)
 	const item = items[index]
 	return item
-		? `${item.title}, ${item.description}, ${index + 1} of ${items.length}`
-		: 'No matching blocks'
+		? t('shared.slash.itemPosition', {
+				title: itemTitle(t, item),
+				description: itemDescription(t, item),
+				index: index + 1,
+				total: items.length,
+			})
+		: t('shared.slash.noMatchingBlocks')
 }
 
 export function SlashMenuPanel({
@@ -107,6 +142,7 @@ export function SlashMenuPanel({
 	onPickLanguage,
 	onDismiss,
 }: SlashMenuPanelProps) {
+	const { t } = useTranslation('leftovers')
 	const mobile = isMobileViewport()
 	const keyboardInset = useKeyboardInset(mobile)
 	const anchor = useMemo(
@@ -122,9 +158,9 @@ export function SlashMenuPanel({
 				shouldFilter={false}
 				value={selectedLanguageId}
 				onValueChange={onSelectedLanguageChange}
-				label="Language"
+				label={t('shared.slash.language')}
 			>
-				<div className={HEADER_CLASS}>Language</div>
+				<div className={HEADER_CLASS}>{t('shared.slash.language')}</div>
 				<Command.List>
 					{SLASH_CODE_LANGUAGES.map((lang) => (
 						<Command.Item
@@ -133,7 +169,7 @@ export function SlashMenuPanel({
 							className={cn(ROW_CLASS, 'text-[13px] font-medium')}
 							onSelect={() => onPickLanguage(lang.language)}
 						>
-							{lang.label}
+							{languageLabel(t, lang)}
 						</Command.Item>
 					))}
 				</Command.List>
@@ -143,9 +179,11 @@ export function SlashMenuPanel({
 				shouldFilter={false}
 				value={selectedId}
 				onValueChange={onSelectedChange}
-				label="Blocks"
+				label={t('shared.slash.blocks')}
 			>
-				<div className={HEADER_CLASS}>{mobile ? 'Insert block' : 'Blocks'}</div>
+				<div className={HEADER_CLASS}>
+					{mobile ? t('shared.slash.insertBlock') : t('shared.slash.blocks')}
+				</div>
 				<Command.List
 					className={cn(
 						// Desktop scrolls inside the popover itself, which already caps its height.
@@ -154,9 +192,9 @@ export function SlashMenuPanel({
 					)}
 				>
 					<Command.Empty className="px-2.5 py-3 text-[12.5px] text-muted-foreground">
-						<span>No matches for </span>
+						<span>{t('shared.slash.noMatchesFor')} </span>
 						<span className="font-semibold text-foreground">{query}</span>
-						<span className="mt-0.5 block text-[11px]">Press Esc to keep typing</span>
+						<span className="mt-0.5 block text-[11px]">{t('shared.slash.escToKeepTyping')}</span>
 					</Command.Empty>
 					{items.map((item) => (
 						<Command.Item
@@ -167,9 +205,11 @@ export function SlashMenuPanel({
 						>
 							<IconTile icon={ITEM_ICONS[item.id] ?? Minus} />
 							<span className="min-w-0">
-								<span className="block text-[13px] font-semibold leading-tight">{item.title}</span>
+								<span className="block text-[13px] font-semibold leading-tight">
+									{itemTitle(t, item)}
+								</span>
 								<span className="mt-px block text-[11px] leading-tight text-muted-foreground">
-									{item.description}
+									{itemDescription(t, item)}
 								</span>
 							</span>
 						</Command.Item>
@@ -181,7 +221,7 @@ export function SlashMenuPanel({
 	// Focus stays in the editor, so announce the highlighted row whenever it moves.
 	const announcement = (
 		<output className="sr-only">
-			{highlightAnnouncement({ step, items, selectedId, selectedLanguageId })}
+			{highlightAnnouncement({ t, step, items, selectedId, selectedLanguageId })}
 		</output>
 	)
 
@@ -189,7 +229,7 @@ export function SlashMenuPanel({
 		return (
 			<dialog
 				open
-				aria-label="Insert block"
+				aria-label={t('shared.slash.insertBlock')}
 				onMouseDown={keepEditorFocus}
 				style={{ bottom: keyboardInset }}
 				className="fixed inset-x-0 z-50 m-0 w-auto rounded-t-2xl border-t border-border bg-popover p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-popover-foreground shadow-xl"
@@ -204,7 +244,7 @@ export function SlashMenuPanel({
 		<Popover open>
 			<PopoverAnchor virtualRef={anchor} />
 			<PopoverContent
-				aria-label="Insert block"
+				aria-label={t('shared.slash.insertBlock')}
 				side="bottom"
 				align="start"
 				sideOffset={6}

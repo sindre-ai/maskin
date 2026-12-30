@@ -3,19 +3,23 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useActiveAgents } from '@/hooks/use-active-agents'
 import { trackNavItemClicked } from '@/lib/analytics'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 // The headline is a state, not a tally — the tile already carries the number
 // (mockup line 8795). Nothing running is our equivalent of the mockup's
 // `sessionsPaused` branch: the row still reads, it just reads as quiet.
 export function workingLabel(agentCount: number): string {
-	return agentCount > 0 ? 'Agents working' : 'Agents idle'
+	return agentCount > 0
+		? i18n.t('entry.activity.workingState', { ns: 'leftovers' })
+		: i18n.t('entry.activity.idle', { ns: 'leftovers' })
 }
 
 export function sessionsLabel(count: number): string {
-	if (count === 0) return 'nothing running'
-	return `${count} ${count === 1 ? 'session' : 'sessions'}`
+	if (count === 0) return i18n.t('entry.activity.nothingRunning', { ns: 'leftovers' })
+	return i18n.t('entry.activity.sessions', { ns: 'leftovers', count })
 }
 
 /**
@@ -27,6 +31,7 @@ export function sessionsLabel(count: number): string {
  * sidebar nav entry. Collapsed, the tile survives on its own.
  */
 export function SidebarActivity({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('leftovers')
 	// The tile counts agents, the sub-line counts sessions — the mockup's
 	// `railAgentsCount` / `liveTotal` split. `agents` is already one row per
 	// distinct agent, so the session total has to come from the hook's own
@@ -44,7 +49,10 @@ export function SidebarActivity({ workspaceId }: { workspaceId: string }) {
 
 	const agentCount = agents.length
 	const isWorking = agentCount > 0
-	const summary = `${agentCount} ${agentCount === 1 ? 'agent' : 'agents'} working · ${sessionsLabel(sessionCount)}`
+	const summary = t('entry.activity.summary', {
+		count: agentCount,
+		sessions: sessionsLabel(sessionCount),
+	})
 
 	return (
 		<>
@@ -52,7 +60,11 @@ export function SidebarActivity({ workspaceId }: { workspaceId: string }) {
 				to="/$workspaceId/agents"
 				params={{ workspaceId }}
 				title={summary}
-				aria-label={isWorking ? `Agents: ${agentCount} working` : 'Agents: idle'}
+				aria-label={
+					isWorking
+						? t('entry.activity.ariaWorking', { count: agentCount })
+						: t('entry.activity.ariaIdle')
+				}
 				onClick={() => trackNavItemClicked({ item_key: 'agents', source: 'footer' })}
 				className="mx-auto hidden size-10 place-items-center rounded-[10px] border border-sidebar-border transition-colors duration-150 hover:bg-sidebar-accent group-data-[collapsible=icon]:grid"
 			>
@@ -73,7 +85,7 @@ export function SidebarActivity({ workspaceId }: { workspaceId: string }) {
 				to="/$workspaceId/agents"
 				params={{ workspaceId }}
 				data-testid="sidebar-activity"
-				title="View all agents"
+				title={t('entry.activity.viewAll')}
 				onClick={() => {
 					// Agents left the nav list in v2 — this row is its only entry
 					// point, so it emits the same `nav_item_clicked` event the nav
@@ -93,8 +105,8 @@ export function SidebarActivity({ workspaceId }: { workspaceId: string }) {
 				<span className="flex min-w-0 flex-1 items-baseline gap-2">
 					<span className="truncate text-[12.5px] font-semibold text-sidebar-foreground">
 						{isWorking
-							? `${agentCount} ${agentCount === 1 ? 'agent' : 'agents'} working`
-							: 'Agents idle'}
+							? t('entry.activity.working', { count: agentCount })
+							: t('entry.activity.idle')}
 					</span>
 					<span className="truncate text-[11.5px] text-muted-foreground">
 						{sessionsLabel(sessionCount)}

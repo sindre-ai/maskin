@@ -3,6 +3,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useInstallLoop } from '@/hooks/use-installed-loops'
 import { cn } from '@/lib/cn'
 import { useNavigate } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 interface InstallButtonProps {
 	workspaceId: string
@@ -20,11 +21,12 @@ export function InstallButton({
 	workspaceId,
 	loopId,
 	disabled,
-	label = 'Install',
+	label,
 	variant = 'secondary',
 	className,
 	source,
 }: InstallButtonProps) {
+	const { t } = useTranslation('leftovers')
 	const install = useInstallLoop(workspaceId)
 	const navigate = useNavigate()
 	const isInstalling = install.isPending
@@ -56,10 +58,10 @@ export function InstallButton({
 			{isInstalling ? (
 				<>
 					<Spinner className="h-3 w-3" />
-					Installing…
+					{t('marketplace.action.installing')}
 				</>
 			) : (
-				label
+				(label ?? t('marketplace.action.install'))
 			)}
 		</Button>
 	)

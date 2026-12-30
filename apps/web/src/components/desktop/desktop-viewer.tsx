@@ -10,15 +10,17 @@ import type { ComputerViewFlow } from '@/lib/computer-view-flow'
 import { API_ORIGIN } from '@/lib/constants'
 import {
 	COPY_WINDOW_MS,
-	NO_NEW_COPY,
 	attachClipboardShortcuts,
 	createCopyArming,
+	noNewCopy,
 	takeRemoteCopy,
 } from '@/lib/desktop-clipboard'
 import { KEYBOARD_SENTINEL, SPECIAL_KEYS, diffTyped, keysymForChar } from '@/lib/desktop-keyboard'
+import i18n from '@/lib/i18n'
 import type RfbClient from '@novnc/novnc/lib/rfb'
 import { Eye, Keyboard, Maximize2, MousePointer2, RefreshCw, Square } from 'lucide-react'
 import { type SetStateAction, useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 type Phase = 'starting' | 'connecting' | 'connected' | 'disconnected' | 'error'
@@ -32,12 +34,12 @@ interface RfbHandle {
 	sendKey: (keysym: number, code: string | null, down?: boolean) => void
 }
 
-const STATUS_TEXT: Record<Phase, string> = {
-	starting: 'Starting this computer…',
-	connecting: 'Connecting…',
-	connected: 'Live',
-	disconnected: 'Disconnected',
-	error: 'Not connected',
+const STATUS_KEY: Record<Phase, string> = {
+	starting: 'home.desktop.status.starting',
+	connecting: 'home.desktop.status.connecting',
+	connected: 'home.desktop.status.connected',
+	disconnected: 'home.desktop.status.disconnected',
+	error: 'home.desktop.status.error',
 }
 
 // A phone's main pointer is a finger: there is no hardware keyboard to type with, so the
@@ -62,6 +64,7 @@ function DesktopStatus({
 	elapsedMs: number
 	agentName: string | null
 }) {
+	const { t } = useTranslation('leftovers')
 	if (teaching !== 'idle') {
 		return (
 			<p
@@ -78,8 +81,15 @@ function DesktopStatus({
 				)}
 				<span className="truncate">
 					{teaching === 'recording'
-						? `Recording · ${formatElapsed(elapsedMs)}${agentName ? ` · teaching ${agentName}` : ''}`
-						: `Sending to ${agentName ?? 'the agent'}…`}
+						? agentName
+							? t('home.desktop.status.recordingTeaching', {
+									elapsed: formatElapsed(elapsedMs),
+									name: agentName,
+								})
+							: t('home.desktop.status.recording', { elapsed: formatElapsed(elapsedMs) })
+						: t('home.desktop.status.sending', {
+								name: agentName ?? t('home.desktop.status.theAgent'),
+							})}
 				</span>
 			</p>
 		)
@@ -94,7 +104,7 @@ function DesktopStatus({
 			{phase === 'connected' && (
 				<span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
 			)}
-			<span className="truncate">{STATUS_TEXT[phase]}</span>
+			<span className="truncate">{t(STATUS_KEY[phase])}</span>
 		</p>
 	)
 }
@@ -140,6 +150,7 @@ export function DesktopViewer({
 	controlling?: boolean
 	onControllingChange?: (controlling: boolean) => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const targetRef = useRef<HTMLDivElement>(null)
 	const rfbRef = useRef<RfbHandle | null>(null)
 	const [phase, setPhase] = useState<Phase>('starting')
@@ -223,7 +234,8 @@ export function DesktopViewer({
 					void takeRemoteCopy(copyArming, text).then((result) => {
 						if (cancelled || !result) return
 						setCopyBlocked(!result.ok)
-						if (result.ok) toast.success('Copied to your clipboard')
+						if (result.ok)
+							toast.success(i18n.t('home.desktop.clipboard.copied', { ns: 'leftovers' }))
 						else toast.error(result.message)
 					})
 				})
@@ -234,14 +246,18 @@ export function DesktopViewer({
 					setControlling(false)
 					setPhase((prev) => {
 						if (prev === 'connected') return 'disconnected'
-						setError("Couldn't connect to the desktop.")
+						setError(i18n.t('home.desktop.error.connect', { ns: 'leftovers' }))
 						return 'error'
 					})
 				})
 				rfbRef.current = rfb
 			} catch (err) {
 				if (cancelled) return
-				setError(err instanceof Error ? err.message : "Couldn't start the desktop.")
+				setError(
+					err instanceof Error
+						? err.message
+						: i18n.t('home.desktop.error.start', { ns: 'leftovers' }),
+				)
 				setPhase('error')
 			}
 		})()
@@ -285,7 +301,7 @@ export function DesktopViewer({
 					if (!copyArming.waiting()) return
 					copyArming.disarm()
 					setCopyBlocked(true)
-					toast.error(NO_NEW_COPY)
+					toast.error(noNewCopy())
 				}, COPY_WINDOW_MS + 100)
 			},
 		})
@@ -339,7 +355,7 @@ export function DesktopViewer({
 			variant={keyboardUp ? 'secondary' : 'outline'}
 			size="sm"
 			className={variant === 'immersive' ? 'rounded-full' : undefined}
-			aria-label={keyboardUp ? 'Hide keyboard' : 'Show keyboard'}
+			aria-label={keyboardUp ? t('home.desktop.keyboard.hide') : t('home.desktop.keyboard.show')}
 			// Keeps the textarea focused through the tap, so this reads the real state.
 			onMouseDown={(e) => e.preventDefault()}
 			onClick={toggleKeyboard}
@@ -354,11 +370,11 @@ export function DesktopViewer({
 				<Button
 					variant="destructive"
 					size="sm"
-					aria-label="Stop recording"
+					aria-label={t('home.desktop.stopRecording')}
 					onClick={() => void teaching.stop()}
 				>
 					<Square size={14} />
-					<span className="hidden sm:inline">Stop</span>
+					<span className="hidden sm:inline">{t('home.desktop.stop')}</span>
 				</Button>
 			) : (
 				<>
@@ -381,13 +397,15 @@ export function DesktopViewer({
 					<Button
 						variant={controlling ? 'default' : 'outline'}
 						size="sm"
-						aria-label={controlling ? 'Stop controlling' : 'Take over'}
+						aria-label={
+							controlling ? t('home.desktop.stopControlling') : t('home.desktop.takeOver')
+						}
 						disabled={sending}
 						onClick={() => setControlling((v) => !v)}
 					>
 						{controlling ? <Eye size={15} /> : <MousePointer2 size={15} />}
 						<span className="hidden sm:inline">
-							{controlling ? 'Stop controlling' : 'Take over'}
+							{controlling ? t('home.desktop.stopControlling') : t('home.desktop.takeOver')}
 						</span>
 					</Button>
 				</>
@@ -398,14 +416,14 @@ export function DesktopViewer({
 	const pill = (
 		<div
 			role="toolbar"
-			aria-label="Computer controls"
+			aria-label={t('home.desktop.controlsLabel')}
 			className="flex h-7 items-center gap-1 rounded-full border bg-card pl-1 sm:h-6 [&_button]:h-7 sm:[&_button]:h-6"
 		>
 			<span className="flex items-center gap-1.5 px-2 text-sm text-muted-foreground">
 				{controlling ? <MousePointer2 size={15} /> : <Eye size={15} />}
 				{/* With the copy and paste buttons in the pill, a phone has no room for the words. */}
 				<span className={clipboardButtons ? 'max-sm:hidden' : undefined}>
-					{controlling ? "You're in control" : 'Watching'}
+					{controlling ? t('home.desktop.youControl') : t('home.desktop.watching')}
 				</span>
 			</span>
 			{clipboardButtons && (
@@ -421,11 +439,11 @@ export function DesktopViewer({
 				variant={controlling ? 'secondary' : 'default'}
 				size="sm"
 				className="rounded-full"
-				aria-label={controlling ? 'Stop controlling' : 'Take over'}
+				aria-label={controlling ? t('home.desktop.stopControlling') : t('home.desktop.takeOver')}
 				disabled={sending}
 				onClick={() => setControlling((v) => !v)}
 			>
-				{controlling ? 'Stop' : 'Take control'}
+				{controlling ? t('home.desktop.stop') : t('home.desktop.takeControl')}
 			</Button>
 		</div>
 	)
@@ -442,7 +460,7 @@ export function DesktopViewer({
 			{variant === 'inline' && (
 				<div
 					role="toolbar"
-					aria-label="Computer controls"
+					aria-label={t('home.desktop.controlsLabel')}
 					className="flex min-w-0 items-center justify-between gap-2"
 				>
 					<div className="min-w-0">
@@ -485,7 +503,7 @@ export function DesktopViewer({
 				{typing && (
 					<textarea
 						ref={keyboardRef}
-						aria-label="Type on the computer"
+						aria-label={t('home.desktop.typeOnComputer')}
 						rows={1}
 						defaultValue={KEYBOARD_SENTINEL}
 						autoCapitalize="off"
@@ -510,13 +528,13 @@ export function DesktopViewer({
 				{variant === 'preview' && onOpen && !failed && (
 					<button
 						type="button"
-						aria-label="Open computer in a popup"
+						aria-label={t('home.desktop.openInPopup')}
 						onClick={onOpen}
 						className="absolute inset-0 z-10 flex items-center justify-center focus-visible:outline-none"
 					>
 						<span className="flex items-center gap-1.5 rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
 							<Maximize2 size={15} />
-							Open
+							{t('home.desktop.open')}
 						</span>
 					</button>
 				)}
@@ -524,10 +542,12 @@ export function DesktopViewer({
 					<EmptyState
 						className="absolute inset-0 py-0"
 						compact
-						title={phase === 'starting' ? 'This can take a moment' : 'Almost there'}
-						description={
-							phase === 'starting' ? 'The first start can take up to a minute.' : undefined
+						title={
+							phase === 'starting'
+								? t('home.desktop.busy.starting')
+								: t('home.desktop.busy.almostThere')
 						}
+						description={phase === 'starting' ? t('home.desktop.busy.firstStart') : undefined}
 					/>
 				)}
 				{failed && (
@@ -535,12 +555,18 @@ export function DesktopViewer({
 						className="absolute inset-0 py-0"
 						compact
 						// A closed stream is an idle computer going to sleep, not a fault.
-						title={phase === 'disconnected' ? 'The computer is idle' : "Couldn't open the desktop"}
+						title={
+							phase === 'disconnected'
+								? t('home.desktop.failed.idle')
+								: t('home.desktop.failed.couldNotOpen')
+						}
 						description={error ?? undefined}
 						action={
 							<Button variant="outline" size="sm" onClick={() => setAttempt((n) => n + 1)}>
 								<RefreshCw size={15} />
-								{phase === 'disconnected' ? 'Wake up' : 'Reconnect'}
+								{phase === 'disconnected'
+									? t('home.desktop.failed.wakeUp')
+									: t('home.desktop.failed.reconnect')}
 							</Button>
 						}
 					/>

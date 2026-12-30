@@ -1,6 +1,7 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { type ListSearchMenuState, listOptionId } from '@/hooks/use-list-search-menu'
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The @ menu under a list's search field: one section per filter the page has, filtered as the
@@ -14,6 +15,7 @@ export function ListSearchMenu({
 	menu: ListSearchMenuState
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	if (!menu.open) return null
 	let index = -1
 	return (
@@ -28,7 +30,7 @@ export function ListSearchMenu({
 				id={menu.listboxId}
 				// biome-ignore lint/a11y/useSemanticElements: an ARIA listbox the search field controls (aria-activedescendant); <select> is for form values
 				role="listbox"
-				aria-label="Filters"
+				aria-label={t('shared.listSearch.filters')}
 				className="max-h-[320px] overflow-y-auto"
 			>
 				{menu.groups.map((group, g) => (
@@ -68,7 +70,9 @@ export function ListSearchMenu({
 									</span>
 									{row.option.actor ? (
 										<span className="shrink-0 text-[11.5px] text-muted-foreground">
-											{row.option.actor.type === 'agent' ? 'Agent' : 'Person'}
+											{row.option.actor.type === 'agent'
+												? t('shared.listSearch.agent')
+												: t('shared.listSearch.person')}
 										</span>
 									) : null}
 								</div>
