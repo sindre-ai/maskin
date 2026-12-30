@@ -15,8 +15,6 @@ import { useSubscribe, useUnsubscribe } from '@/hooks/use-subscriptions'
 import { trackEvent } from '@/lib/analytics'
 import type { ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { CREATE_VIEW_LABEL } from '@/lib/create-view-message'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import {
 	Archive,
 	Bell,
@@ -29,6 +27,7 @@ import {
 	Trash2,
 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 type Visibility = 'hide' | 'disable'
@@ -65,6 +64,7 @@ export function AuxiliaryActionMenu({
 	open,
 	onOpenChange,
 }: AuxiliaryActionMenuProps) {
+	const { t } = useTranslation('objects')
 	const isMobile = useIsMobile()
 	const subscribe = useSubscribe(workspaceId)
 	const unsubscribe = useUnsubscribe(workspaceId)
@@ -72,16 +72,20 @@ export function AuxiliaryActionMenu({
 	// and delete change the object, so they do not.
 	const canWrite = useCanWrite()
 	const writeBlock = useMemo<Pick<MenuItemDef, 'visibility' | 'disabledReason'>>(
-		() => (canWrite ? {} : { visibility: 'disable', disabledReason: VIEWER_READ_ONLY_MESSAGE }),
-		[canWrite],
+		() =>
+			canWrite ? {} : { visibility: 'disable', disabledReason: t('detail.menu.viewerReadOnly') },
+		[canWrite, t],
 	)
 
-	const handleClipboard = useCallback((text: string, label: string) => {
-		navigator.clipboard.writeText(text).then(
-			() => toast.success(`${label} copied`),
-			() => toast.error(`Failed to copy ${label.toLowerCase()}`),
-		)
-	}, [])
+	const handleClipboard = useCallback(
+		(text: string, kind: 'link' | 'title' | 'content') => {
+			navigator.clipboard.writeText(text).then(
+				() => toast.success(t(`detail.menu.copied.${kind}`)),
+				() => toast.error(t(`detail.menu.copyFailed.${kind}`)),
+			)
+		},
+		[t],
+	)
 
 	const handleSubscribeToggle = useCallback(() => {
 		if (object.is_subscribed) {
@@ -97,28 +101,28 @@ export function AuxiliaryActionMenu({
 		const base: MenuItemDef[] = [
 			{
 				id: 'copy-link',
-				label: 'Copy link',
+				label: t('detail.menu.copyLink'),
 				icon: ExternalLink,
 				shortcut: 'E',
-				onSelect: () => handleClipboard(window.location.href, 'Link'),
+				onSelect: () => handleClipboard(window.location.href, 'link'),
 			},
 			{
 				id: 'copy-title',
-				label: 'Copy title',
+				label: t('detail.menu.copyTitle'),
 				icon: FileText,
 				shortcut: '⇧T',
-				onSelect: () => handleClipboard(object.title ?? '', 'Title'),
+				onSelect: () => handleClipboard(object.title ?? '', 'title'),
 			},
 			{
 				id: 'copy-content',
-				label: 'Copy content',
+				label: t('detail.menu.copyContent'),
 				icon: Copy,
 				shortcut: '⇧C',
-				onSelect: () => handleClipboard(object.content ?? '', 'Content'),
+				onSelect: () => handleClipboard(object.content ?? '', 'content'),
 			},
 			{
 				id: 'subscribe',
-				label: object.is_subscribed ? 'Unsubscribe' : 'Subscribe',
+				label: object.is_subscribed ? t('detail.menu.unsubscribe') : t('detail.menu.subscribe'),
 				icon: object.is_subscribed ? BellOff : Bell,
 				shortcut: 'S',
 				onSelect: handleSubscribeToggle,
@@ -127,7 +131,7 @@ export function AuxiliaryActionMenu({
 		if (onCreateViewRequest) {
 			base.push({
 				id: 'create-view',
-				label: CREATE_VIEW_LABEL,
+				label: t('detail.menu.createView'),
 				icon: LayoutDashboard,
 				onSelect: onCreateViewRequest,
 			})
@@ -135,7 +139,7 @@ export function AuxiliaryActionMenu({
 		if (canArchive && onArchiveRequest) {
 			base.push({
 				id: 'archive',
-				label: 'Archive',
+				label: t('detail.menu.archive'),
 				icon: Archive,
 				shortcut: 'A',
 				separatorBefore: true,
@@ -145,7 +149,7 @@ export function AuxiliaryActionMenu({
 		}
 		base.push({
 			id: 'delete',
-			label: 'Delete',
+			label: t('detail.menu.delete'),
 			icon: Trash2,
 			shortcut: '⌘⌫',
 			// Only draw a separator before Delete when Archive isn't sitting right
@@ -165,6 +169,7 @@ export function AuxiliaryActionMenu({
 		onCreateViewRequest,
 		canArchive,
 		writeBlock,
+		t,
 	])
 
 	const visibleItems = items.filter((item) => item.visibility !== 'hide')
@@ -208,7 +213,7 @@ export function AuxiliaryActionMenu({
 			variant="outline"
 			size="icon"
 			className="size-7 rounded-lg text-muted-foreground"
-			aria-label="More actions"
+			aria-label={t('detail.menu.more')}
 		>
 			<MoreHorizontal size={15} />
 		</Button>
@@ -220,7 +225,7 @@ export function AuxiliaryActionMenu({
 				<SheetTrigger asChild>{trigger}</SheetTrigger>
 				<SheetContent side="bottom" className="rounded-t-xl px-0 pb-6">
 					<SheetHeader className="px-4">
-						<SheetTitle>Actions</SheetTitle>
+						<SheetTitle>{t('detail.menu.actions')}</SheetTitle>
 					</SheetHeader>
 					<div className="mt-2 flex flex-col">
 						{visibleItems.map((item) => (

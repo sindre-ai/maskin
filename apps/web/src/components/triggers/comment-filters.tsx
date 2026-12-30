@@ -12,6 +12,7 @@ import { cn } from '@/lib/cn'
 import { ChevronDown, X } from 'lucide-react'
 import type * as React from 'react'
 import { useEffect, useMemo, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 // ─── State model ──────────────────────────────────────────────────────────
 //
@@ -58,15 +59,14 @@ export const EMPTY_COMMENT_FILTER_STATE: CommentFilterState = {
 
 const TARGET_TYPE_OPTIONS: {
 	value: CommentFilterState['onTargetType']
-	label: string
 	// A small colored dot inside each pill uses the type-badge palette. `any`
 	// picks the neutral muted-foreground token.
 	dot: 'bet' | 'task' | 'insight' | 'any'
 }[] = [
-	{ value: 'bet', label: 'Bet', dot: 'bet' },
-	{ value: 'task', label: 'Task', dot: 'task' },
-	{ value: 'insight', label: 'Insight', dot: 'insight' },
-	{ value: 'any', label: 'Any item', dot: 'any' },
+	{ value: 'bet', dot: 'bet' },
+	{ value: 'task', dot: 'task' },
+	{ value: 'insight', dot: 'insight' },
+	{ value: 'any', dot: 'any' },
 ]
 
 const ATTENTION_LEVELS = [1, 2, 3, 4, 5] as const
@@ -195,6 +195,7 @@ interface CommentFiltersProps {
 }
 
 export function CommentFilters({ workspaceId, value, onChange }: CommentFiltersProps) {
+	const { t } = useTranslation('agents')
 	const [advancedOpen, setAdvancedOpen] = useState(value.replyInThreadEventId.length > 0)
 
 	// Reuse the existing workspace-actors query — same one the trigger form
@@ -206,39 +207,50 @@ export function CommentFilters({ workspaceId, value, onChange }: CommentFiltersP
 	return (
 		<section aria-labelledby="comment-filters-eyebrow" className="mt-5">
 			<h2 id="comment-filters-eyebrow" className="eyebrow">
-				COMMENT FILTERS
+				{t('trigger.commentFilters.title')}
 			</h2>
 			<p className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
-				The trigger fires when a comment matches every filter below. Leave a filter empty to match
-				anything for that field.
+				{t('trigger.commentFilters.intro')}
 			</p>
 			<div className="mt-2.5 divide-y divide-border rounded-xl border border-border bg-card">
-				<CommentFilterRow label="Comment author is" htmlFor="comment-filter-author">
+				<CommentFilterRow
+					label={t('trigger.commentFilters.authorLabel')}
+					htmlFor="comment-filter-author"
+				>
 					<ActorAutocomplete
 						id="comment-filter-author"
 						actors={actorList}
 						selectedId={value.authorId}
-						placeholder="Any author"
+						placeholder={t('trigger.commentFilters.anyAuthor')}
 						onChange={(id) => onChange({ ...value, authorId: id })}
 					/>
 				</CommentFilterRow>
-				<CommentFilterRow label="Attention level is" htmlFor="comment-filter-attention">
+				<CommentFilterRow
+					label={t('trigger.commentFilters.attentionLabel')}
+					htmlFor="comment-filter-attention"
+				>
 					<AttentionLevelSelect
 						id="comment-filter-attention"
 						value={value.attention}
 						onChange={(a) => onChange({ ...value, attention: a })}
 					/>
 				</CommentFilterRow>
-				<CommentFilterRow label="Mentions" htmlFor="comment-filter-mentions">
+				<CommentFilterRow
+					label={t('trigger.commentFilters.mentionsLabel')}
+					htmlFor="comment-filter-mentions"
+				>
 					<ActorAutocomplete
 						id="comment-filter-mentions"
 						actors={actorList}
 						selectedId={value.mentionedActorId}
-						placeholder="Anyone or nobody"
+						placeholder={t('trigger.commentFilters.anyoneOrNobody')}
 						onChange={(id) => onChange({ ...value, mentionedActorId: id })}
 					/>
 				</CommentFilterRow>
-				<CommentFilterRow label="Only on comments on" htmlFor="comment-filter-target-type">
+				<CommentFilterRow
+					label={t('trigger.commentFilters.targetLabel')}
+					htmlFor="comment-filter-target-type"
+				>
 					<TargetTypePills
 						id="comment-filter-target-type"
 						value={value.onTargetType}
@@ -262,7 +274,7 @@ export function CommentFilters({ workspaceId, value, onChange }: CommentFiltersP
 						)}
 						aria-hidden="true"
 					/>
-					Advanced
+					{t('trigger.commentFilters.advanced')}
 				</button>
 				{advancedOpen && (
 					<div className="mt-2.5 max-w-[420px]">
@@ -270,19 +282,21 @@ export function CommentFilters({ workspaceId, value, onChange }: CommentFiltersP
 							htmlFor="comment-filter-reply-in-thread"
 							className="text-[10.5px] font-normal text-muted-foreground"
 						>
-							Reply in thread
+							{t('trigger.commentFilters.replyInThread')}
 						</Label>
 						<Input
 							id="comment-filter-reply-in-thread"
 							value={value.replyInThreadEventId}
 							onChange={(e) => onChange({ ...value, replyInThreadEventId: e.target.value })}
 							inputMode="numeric"
-							placeholder="Event id, e.g. 702123"
+							placeholder={t('trigger.commentFilters.eventIdPlaceholder')}
 							className="mt-1.5 min-h-11 font-mono text-base sm:min-h-8 sm:text-xs"
 						/>
 						<p className="mt-1.5 text-[11px] text-muted-foreground">
-							Fires only when the comment&apos;s <strong>parentEventId</strong> equals this event id
-							— pins the trigger to a known thread root. Leave empty for any thread.
+							<Trans
+								i18nKey="agents:trigger.commentFilters.replyHelp"
+								components={{ b: <strong /> }}
+							/>
 						</p>
 					</div>
 				)}
@@ -326,6 +340,7 @@ interface AttentionLevelSelectProps {
 }
 
 export function AttentionLevelSelect({ id, value, onChange }: AttentionLevelSelectProps) {
+	const { t } = useTranslation('agents')
 	const onKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, level: 1 | 2 | 3 | 4 | 5) => {
 		if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
 			e.preventDefault()
@@ -347,7 +362,7 @@ export function AttentionLevelSelect({ id, value, onChange }: AttentionLevelSele
 		<div
 			id={id}
 			role="radiogroup"
-			aria-label="Attention level"
+			aria-label={t('trigger.commentFilters.attentionAria')}
 			className="flex flex-wrap items-center gap-2"
 		>
 			{ATTENTION_LEVELS.map((level) => {
@@ -376,7 +391,7 @@ export function AttentionLevelSelect({ id, value, onChange }: AttentionLevelSele
 				)
 			})}
 			<span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-				or higher
+				{t('trigger.commentFilters.orHigher')}
 			</span>
 		</div>
 	)
@@ -393,6 +408,7 @@ function TargetTypePills({
 	value: CommentFilterState['onTargetType']
 	onChange: (next: CommentFilterState['onTargetType']) => void
 }) {
+	const { t } = useTranslation('agents')
 	const onKeyDown = (
 		e: React.KeyboardEvent<HTMLButtonElement>,
 		current: CommentFilterState['onTargetType'],
@@ -419,7 +435,7 @@ function TargetTypePills({
 		<div
 			id={id}
 			role="radiogroup"
-			aria-label="Target item type"
+			aria-label={t('trigger.commentFilters.targetAria')}
 			className="flex flex-wrap items-center gap-2"
 		>
 			{TARGET_TYPE_OPTIONS.map((option) => {
@@ -453,7 +469,9 @@ function TargetTypePills({
 								option.dot === 'any' && 'bg-muted-foreground',
 							)}
 						/>
-						{option.label}
+						{option.value === 'any'
+							? t('trigger.commentFilters.anyItem')
+							: t(`shared:objectType.${option.value}`)}
 					</button>
 				)
 			})}
@@ -489,6 +507,7 @@ export function ActorAutocomplete({
 	ariaLabel?: string
 	onChange: (id: string | null) => void
 }) {
+	const { t } = useTranslation('agents')
 	const [open, setOpen] = useState(false)
 	const [search, setSearch] = useState('')
 	const [activeIndex, setActiveIndex] = useState(0)
@@ -595,8 +614,8 @@ export function ActorAutocomplete({
 							value={search}
 							onChange={(e) => setSearch(e.target.value)}
 							onKeyDown={onSearchKeyDown}
-							placeholder="Search actors…"
-							aria-label="Search actors"
+							placeholder={t('trigger.commentFilters.searchActors')}
+							aria-label={t('trigger.commentFilters.searchActorsAria')}
 							aria-controls={`${id}-listbox`}
 							aria-activedescendant={
 								filtered[activeIndex] ? `${id}-option-${activeIndex}` : undefined
@@ -608,13 +627,13 @@ export function ActorAutocomplete({
 						id={`${id}-listbox`}
 						// biome-ignore lint/a11y/useSemanticElements: <select> can't hold the search input + custom row layout
 						role="listbox"
-						aria-label="Actors"
+						aria-label={t('trigger.commentFilters.actorsAria')}
 						tabIndex={-1}
 						className="max-h-64 overflow-y-auto py-1"
 					>
 						{filtered.length === 0 ? (
 							<div className="px-3 py-2 text-[11.5px] text-muted-foreground">
-								No matching actors — try a different name.
+								{t('trigger.commentFilters.noActors')}
 							</div>
 						) : (
 							filtered.map((a, index) => (
@@ -652,7 +671,7 @@ export function ActorAutocomplete({
 					variant="ghost"
 					size="sm"
 					className="absolute right-8 top-1/2 h-5 w-5 -translate-y-1/2 p-0 text-muted-foreground hover:text-foreground"
-					aria-label="Clear selection"
+					aria-label={t('trigger.commentFilters.clear')}
 					onClick={() => onChange(null)}
 				>
 					<X size={12} />

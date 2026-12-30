@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn'
 import { Link } from '@tanstack/react-router'
 import type { VisibilityState } from '@tanstack/react-table'
 import { ArrowRight } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 interface BoardCardProps {
 	object: ObjectResponse
@@ -36,16 +37,17 @@ export function BoardCard({
 	onAdvance,
 	advanceLabel,
 }: BoardCardProps) {
+	const { t } = useTranslation('objects')
 	const canWrite = useCanWrite()
 	const driver = object.driver ? actors?.find((a) => a.id === object.driver) : null
 	const availableProperties =
 		columns.length > 0
 			? columns
 			: [
-					{ id: 'status', label: 'Status', canHide: true },
-					{ id: 'type', label: 'Type', canHide: true },
-					{ id: 'driver', label: 'Driver', canHide: true },
-					{ id: 'updatedAt', label: 'Updated', canHide: true },
+					{ id: 'status', label: t('list.column.status'), canHide: true },
+					{ id: 'type', label: t('list.column.type'), canHide: true },
+					{ id: 'driver', label: t('list.column.driver'), canHide: true },
+					{ id: 'updatedAt', label: t('list.column.updatedAt'), canHide: true },
 				]
 	const visibleProperties = availableProperties.filter(
 		(column) =>
@@ -76,7 +78,7 @@ export function BoardCard({
 		>
 			<div className="flex items-start gap-2">
 				<span className="line-clamp-3 min-w-0 flex-1 text-[13px] font-semibold leading-snug text-foreground">
-					{object.title || 'Untitled'}
+					{object.title || t('list.row.untitled')}
 				</span>
 				{onAdvance && (
 					// `<span role="button">` rather than a native `<button>`: the whole
@@ -90,7 +92,7 @@ export function BoardCard({
 							role="button"
 							tabIndex={canWrite ? 0 : -1}
 							title={advanceLabel}
-							aria-label={advanceLabel ?? 'Move to next column'}
+							aria-label={advanceLabel ?? t('list.board.moveNext')}
 							aria-disabled={!canWrite || undefined}
 							onClick={(event) => {
 								event.preventDefault()
@@ -118,7 +120,7 @@ export function BoardCard({
 
 			{hasPendingAsk && (
 				<span className="text-[11.5px] font-semibold text-brand">
-					To decide{driver ? ` · ${driver.name}` : ''}
+					{driver ? t('list.board.toDecideBy', { name: driver.name }) : t('list.board.toDecide')}
 				</span>
 			)}
 

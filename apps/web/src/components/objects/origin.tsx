@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn'
 import { Link } from '@tanstack/react-router'
 import { ChevronDown, Lock } from 'lucide-react'
 import { type KeyboardEvent as ReactKeyboardEvent, useMemo, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 /**
  * `<Origin>` — the system-written lineage block. Renders NOTHING when the
@@ -183,11 +184,12 @@ function OriginText({
 	expanded: boolean
 	onToggle: () => void
 }) {
+	const { t } = useTranslation('objects')
 	return (
 		<button
 			type="button"
 			aria-expanded={expanded}
-			aria-label="Show where this came from"
+			aria-label={t('detail.origin.show')}
 			onClick={onToggle}
 			data-origin-text
 			className={cn(
@@ -197,11 +199,15 @@ function OriginText({
 			)}
 		>
 			<span className="truncate">
-				Spawned by {agentName ?? 'an agent'}
-				{lineage.spawnedAt && (
-					<>
-						, <RelativeTime date={lineage.spawnedAt} className="inline" />
-					</>
+				{lineage.spawnedAt ? (
+					<Trans
+						i18nKey="detail.origin.spawnedByAt"
+						ns="objects"
+						values={{ agent: agentName ?? t('detail.origin.anAgent') }}
+						components={{ when: <RelativeTime date={lineage.spawnedAt} className="inline" /> }}
+					/>
+				) : (
+					t('detail.origin.spawnedBy', { agent: agentName ?? t('detail.origin.anAgent') })
 				)}
 			</span>
 			<ChevronDown
@@ -231,6 +237,7 @@ function OriginBlock({
 	expanded: boolean
 	onToggle: () => void
 }) {
+	const { t } = useTranslation('objects')
 	// Keyboard contract from the design spec §7: Enter/Space toggles the
 	// compact form; Esc collapses when expanded. Handled here so both the
 	// compact button and the expanded surface honour the same shortcut.
@@ -246,7 +253,7 @@ function OriginBlock({
 			<button
 				type="button"
 				aria-expanded="false"
-				aria-label="Origin — click to expand"
+				aria-label={t('detail.origin.compactLabel')}
 				onClick={onToggle}
 				onKeyDown={handleKeyDown}
 				data-origin
@@ -266,7 +273,7 @@ function OriginBlock({
 
 	return (
 		<section
-			aria-label="Origin — expanded"
+			aria-label={t('detail.origin.expandedLabel')}
 			data-origin
 			data-origin-state="expanded"
 			onKeyDown={handleKeyDown}
@@ -278,7 +285,7 @@ function OriginBlock({
 			<button
 				type="button"
 				aria-expanded="true"
-				aria-label="Origin — click to collapse"
+				aria-label={t('detail.origin.collapseLabel')}
 				onClick={onToggle}
 				className="-mx-1 -mt-1 flex w-[calc(100%+0.5rem)] flex-wrap items-center gap-2 rounded-md px-1 py-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 			>
@@ -300,11 +307,12 @@ function CompactRow({
 	agentType?: string
 	expanded?: boolean
 }) {
+	const { t } = useTranslation('objects')
 	// Mobile wrap: eyebrow on its own line at ≤640px, agent chip + time on
 	// the next. Design spec §5 (mobile).
 	return (
 		<>
-			<span className="eyebrow shrink-0 basis-full sm:basis-auto">Origin</span>
+			<span className="eyebrow shrink-0 basis-full sm:basis-auto">{t('detail.origin.origin')}</span>
 			<span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-[11.5px] leading-[1.45] text-muted-foreground">
 				{agentName && (
 					<ActorAvatar
@@ -318,7 +326,7 @@ function CompactRow({
 				{agentName && <span className="shrink-0 font-semibold text-foreground">{agentName}</span>}
 				{lineage.conversation?.title ? (
 					<>
-						<span className="shrink-0">in</span>
+						<span className="shrink-0">{t('detail.origin.in')}</span>
 						<span className="min-w-0 max-w-full truncate font-medium text-brand-subtle-foreground">
 							{lineage.conversation.title}
 						</span>
@@ -326,7 +334,11 @@ function CompactRow({
 				) : null}
 				{lineage.spawnedAt && (
 					<span className="shrink-0">
-						· spawned <RelativeTime date={lineage.spawnedAt} className="inline" />
+						<Trans
+							i18nKey="detail.origin.spawned"
+							ns="objects"
+							components={{ when: <RelativeTime date={lineage.spawnedAt} className="inline" /> }}
+						/>
 					</span>
 				)}
 			</span>
@@ -343,6 +355,7 @@ function CompactRow({
 }
 
 function ExpandedCells({ lineage, workspaceId }: { lineage: Lineage; workspaceId: string }) {
+	const { t } = useTranslation('objects')
 	const hasChat = lineage.conversation !== null
 	const [sessionOpen, setSessionOpen] = useState(false)
 	// Session lives as a Sheet (SessionDetailPanel), not a route, so the
@@ -355,23 +368,23 @@ function ExpandedCells({ lineage, workspaceId }: { lineage: Lineage; workspaceId
 		<div className="flex flex-col gap-3">
 			<div className={cn('grid gap-3', hasChat ? 'sm:grid-cols-2' : 'sm:grid-cols-1')}>
 				{hasChat && lineage.conversation && (
-					<OriginCell heading="Chat">
+					<OriginCell heading={t('detail.origin.chat')}>
 						<Link
 							to="/$workspaceId/chats/$conversationId"
 							params={{ workspaceId, conversationId: lineage.conversation.id }}
 							className="block truncate text-[12.5px] font-medium text-foreground hover:text-brand"
 						>
-							{lineage.conversation.title ?? 'Untitled chat'}
+							{lineage.conversation.title ?? t('detail.origin.untitledChat')}
 						</Link>
 					</OriginCell>
 				)}
-				<OriginCell heading="Session">
+				<OriginCell heading={t('detail.origin.session')}>
 					<button
 						type="button"
 						onClick={() => setSessionOpen(true)}
 						className="block w-full truncate text-left text-[12.5px] font-medium text-foreground hover:text-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 rounded"
 					>
-						{lineage.sessionTitle ?? 'Untitled session'}
+						{lineage.sessionTitle ?? t('detail.origin.untitledSession')}
 					</button>
 				</OriginCell>
 			</div>
@@ -389,12 +402,12 @@ function ExpandedCells({ lineage, workspaceId }: { lineage: Lineage; workspaceId
 						'hover:text-brand-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 rounded',
 					)}
 				>
-					Open chat at this moment
+					{t('detail.origin.openChat')}
 				</Link>
 			)}
 			<p className="flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
 				<Lock size={10} aria-hidden />
-				System-written · not editable
+				{t('detail.origin.system')}
 			</p>
 			<SessionDetailPanel
 				session={session ?? null}

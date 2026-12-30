@@ -31,13 +31,6 @@ interface AskPanelProps {
 
 type DoneState = 'approved' | 'held' | 'dismissed' | 'resolved'
 
-const DONE_KEYS: Record<DoneState, string> = {
-	approved: 'home.asks.done.approved',
-	held: 'home.asks.done.held',
-	dismissed: 'home.asks.done.dismissed',
-	resolved: 'home.asks.done.resolved',
-}
-
 function doneState(notification: NotificationResponse, override?: AskResponse): DoneState {
 	const response = override ?? notification.metadata?.response
 	if (response === 'approve') return 'approved'
@@ -50,8 +43,9 @@ function DonePill({
 	notification,
 	override,
 }: { notification: NotificationResponse; override?: AskResponse }) {
-	const { t } = useTranslation('leftovers')
+	const { t } = useTranslation('objects')
 	const state = doneState(notification, override)
+	const label = t(`foryou.ask.done.${state}`)
 	const tone =
 		state === 'approved'
 			? 'border-transparent bg-success/15 text-success'
@@ -64,7 +58,7 @@ function DonePill({
 			className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${tone}`}
 		>
 			{Icon && <Icon className="size-3" />}
-			{t(DONE_KEYS[state])}
+			{label}
 		</span>
 	)
 }
@@ -78,7 +72,7 @@ export function AskPanel({
 	actorsById,
 	onRespond,
 }: AskPanelProps) {
-	const { t } = useTranslation('leftovers')
+	const { t } = useTranslation('objects')
 	// Optimistically record which way a human answered so the done label is
 	// correct the instant a button is pressed, before the refetch lands.
 	const [localResponse, setLocalResponse] = useState<Record<string, AskResponse>>({})
@@ -99,7 +93,7 @@ export function AskPanel({
 
 	const askText = (a: NotificationResponse) => a.content ?? a.title
 	const actorName = (a: NotificationResponse) =>
-		actorsById.get(a.sourceActorId)?.name ?? t('home.asks.agent')
+		actorsById.get(a.sourceActorId)?.name ?? t('foryou.ask.agent')
 
 	return (
 		<ResponsiveDialog open={open} onOpenChange={onOpenChange}>
@@ -119,7 +113,7 @@ export function AskPanel({
 							variant="ghost"
 							size="sm"
 							className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
-							aria-label={t('home.asks.close')}
+							aria-label={t('shared:action.close')}
 						>
 							<X className="size-4" />
 						</Button>
@@ -130,8 +124,8 @@ export function AskPanel({
 
 				{asks.length === 0 ? (
 					<EmptyState
-						title={t('home.asks.empty.title')}
-						description={t('home.asks.empty.description')}
+						title={t('foryou.ask.empty.title')}
+						description={t('foryou.ask.empty.description')}
 					/>
 				) : (
 					<ul className="min-h-0 divide-y divide-border">
@@ -151,7 +145,7 @@ export function AskPanel({
 								<div className="flex shrink-0 items-center gap-1.5">
 									<Button type="button" size="sm" onClick={() => handleRespond(a, 'approve')}>
 										<Check className="mr-1 size-3" />
-										{t('home.asks.approve')}
+										{t('foryou.ask.approve')}
 									</Button>
 								</div>
 							</li>
@@ -178,13 +172,13 @@ export function AskPanel({
 				<ResponsiveDialogFooter className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
 					{pendingCount > 1 ? (
 						<Button type="button" size="sm" variant="outline" onClick={handleApproveAll}>
-							{t('home.asks.approveAll', { total: pendingCount })}
+							{t('foryou.ask.approveAll', { count: pendingCount })}
 						</Button>
 					) : (
 						<span aria-hidden="true" />
 					)}
 					<span className="text-xs text-muted-foreground">
-						{pendingCount > 0 ? t('home.asks.footerPending') : t('home.asks.footerDone')}
+						{pendingCount > 0 ? t('foryou.ask.footer.pending') : t('foryou.ask.footer.none')}
 					</span>
 				</ResponsiveDialogFooter>
 			</ResponsiveDialogContent>

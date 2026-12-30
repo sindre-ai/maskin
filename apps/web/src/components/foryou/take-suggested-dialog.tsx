@@ -7,6 +7,7 @@ import {
 	ResponsiveDialogHeader,
 	ResponsiveDialogTitle,
 } from '@/components/ui/responsive-dialog'
+import { useTranslation } from 'react-i18next'
 
 export interface SuggestedTarget {
 	key: string
@@ -34,17 +35,15 @@ export function TakeSuggestedDialog({
 	onConfirm,
 	onCancel,
 }: TakeSuggestedDialogProps) {
+	const { t } = useTranslation('objects')
 	return (
 		<ResponsiveDialog open onOpenChange={(open) => !open && onCancel()}>
 			<ResponsiveDialogContent>
 				<ResponsiveDialogHeader>
-					<ResponsiveDialogTitle>Take every suggested option?</ResponsiveDialogTitle>
+					<ResponsiveDialogTitle>{t('foryou.takeSuggested.title')}</ResponsiveDialogTitle>
 					<ResponsiveDialogDescription>
-						{targets.length === 1 ? '1 card gets' : `${targets.length} cards get`} the answer the
-						agent suggested.
-						{leftOut > 0
-							? ` ${leftOut === 1 ? '1 card that would send' : `${leftOut} cards that would send`} a message ${leftOut === 1 ? 'is' : 'are'} left out: approve ${leftOut === 1 ? 'it' : 'those'} on the card.`
-							: ''}
+						{t('foryou.takeSuggested.gets', { count: targets.length })}
+						{leftOut > 0 ? ` ${t('foryou.takeSuggested.leftOut', { count: leftOut })}` : ''}
 					</ResponsiveDialogDescription>
 				</ResponsiveDialogHeader>
 				<ul className="flex max-h-64 flex-col gap-2 overflow-y-auto text-[13px]">
@@ -57,10 +56,10 @@ export function TakeSuggestedDialog({
 				</ul>
 				<ResponsiveDialogFooter>
 					<Button variant="outline" onClick={onCancel}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button onClick={onConfirm}>
-						{targets.length === 1 ? 'Answer 1 card' : `Answer ${targets.length} cards`}
+						{t('foryou.takeSuggested.confirm', { count: targets.length })}
 					</Button>
 				</ResponsiveDialogFooter>
 			</ResponsiveDialogContent>

@@ -9,6 +9,7 @@ import { formatDurationCoarse } from '@/lib/format-duration'
 import { toastSessionCreateError } from '@/lib/session-errors'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useNavigate } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The failed-run banner and the Working-now card share one plate: a status dot, a bold
@@ -75,6 +76,7 @@ export function AgentFailedBanner({
 	session: SessionResponse
 	onSeeLog: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const navigate = useNavigate()
 	const createSession = useCreateSession(workspaceId)
@@ -97,8 +99,8 @@ export function AgentFailedBanner({
 			testId="agent-failed-banner"
 			tone="plain"
 			dotClassName="bg-error"
-			title={`${agent.name} stopped on its last run`}
-			detail="The run ended before it finished."
+			title={t('agentFocus.stopped', { name: agent.name })}
+			detail={t('agentFocus.stoppedDetail')}
 			actions={
 				<>
 					{prompt.length > 0 && (
@@ -109,7 +111,7 @@ export function AgentFailedBanner({
 								onClick={retry}
 								disabled={createSession.isPending || !canWrite}
 							>
-								{createSession.isPending ? 'Retrying…' : 'Retry'}
+								{createSession.isPending ? t('agentFocus.retrying') : t('agentFocus.retry')}
 							</Button>
 						</ViewerTooltip>
 					)}
@@ -119,7 +121,7 @@ export function AgentFailedBanner({
 						className="h-[30px] rounded-full bg-background px-4 text-[13px] font-semibold"
 						onClick={onSeeLog}
 					>
-						See log
+						{t('agentFocus.seeLog')}
 					</Button>
 				</>
 			}
@@ -140,6 +142,7 @@ export function AgentWorkingNowCard({
 	onWatch: () => void
 	onMessage: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const stop = useStopSession(workspaceId)
 	const canWrite = useCanWrite()
@@ -151,9 +154,9 @@ export function AgentWorkingNowCard({
 			testId="agent-working-now"
 			tone="live"
 			dotClassName="bg-success"
-			label="Working now"
+			label={t('agentFocus.workingNow')}
 			title={title}
-			detail={duration ? `Running for ${duration}` : null}
+			detail={duration ? t('agentFocus.runningFor', { duration }) : null}
 			actions={
 				<>
 					<Button
@@ -162,7 +165,7 @@ export function AgentWorkingNowCard({
 						className="h-[30px] px-3 text-sm font-semibold text-brand hover:bg-transparent hover:text-brand-hover"
 						onClick={onWatch}
 					>
-						Watch
+						{t('agentFocus.watch')}
 					</Button>
 					<Button
 						size="sm"
@@ -170,7 +173,7 @@ export function AgentWorkingNowCard({
 						className="h-[30px] px-3 text-sm font-semibold hover:bg-transparent"
 						onClick={onMessage}
 					>
-						Message
+						{t('agentFocus.message')}
 					</Button>
 					<ViewerTooltip>
 						<Button
@@ -180,7 +183,7 @@ export function AgentWorkingNowCard({
 							onClick={() => stop.mutate(session.id)}
 							disabled={stop.isPending || !canWrite}
 						>
-							{stop.isPending ? 'Stopping…' : 'Stop'}
+							{stop.isPending ? t('agentFocus.stopping') : t('agentFocus.stop')}
 						</Button>
 					</ViewerTooltip>
 				</>

@@ -6,33 +6,49 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import type { TriggerResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { describeCopenhagenDateTime, describeCronExpression } from '@/lib/cron'
+import i18n from '@/lib/i18n'
 import { Link } from '@tanstack/react-router'
 import { Bell, ChevronRight, Clock, Zap } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+
+// Entity types and actions the app can name in words. Anything else is shown as the raw id.
+const DESCRIBED_ENTITIES = new Set(['object', 'task', 'bet', 'insight'])
+const DESCRIBED_ACTIONS = new Set(['created', 'updated', 'deleted', 'commented', 'modified'])
 
 export function describeTrigger(trigger: Pick<TriggerResponse, 'type' | 'config'>): string {
 	const config = trigger.config ?? {}
 	if (trigger.type === 'event') {
-		const entity = String(config.entity_type ?? 'object')
-		const action = String(config.action ?? 'modified')
-		if (action === 'status_changed') {
+		const rawEntity = String(config.entity_type ?? 'object')
+		const rawAction = String(config.action ?? 'modified')
+		const entity = DESCRIBED_ENTITIES.has(rawEntity)
+			? i18n.t(`agents:trigger.describe.entity.${rawEntity}`)
+			: rawEntity
+		if (rawAction === 'status_changed') {
 			const { fromStatus, toStatus } = readEventStatusTransition(config)
-			const from = fromStatus === '__any__' ? 'any' : fromStatus
-			const to = toStatus === '__any__' ? 'any' : toStatus
-			return `When ${entity} changes from ${from} to ${to}`
+			const from = fromStatus === '__any__' ? i18n.t('agents:trigger.describe.any') : fromStatus
+			const to = toStatus === '__any__' ? i18n.t('agents:trigger.describe.any') : toStatus
+			return i18n.t('agents:trigger.describe.statusChanged', { entity, from, to })
 		}
-		return `When ${entity} is ${action}`
+		const action = DESCRIBED_ACTIONS.has(rawAction)
+			? i18n.t(`agents:trigger.describe.action.${rawAction}`)
+			: rawAction
+		return i18n.t('agents:trigger.describe.eventAction', { entity, action })
 	}
 	if (trigger.type === 'cron') {
 		const expr = config.expression ? String(config.expression) : ''
-		if (!expr) return 'Runs on a schedule'
+		if (!expr) return i18n.t('agents:trigger.describe.schedule')
 		// describeCronExpression hands the raw text back for a schedule it cannot put into words.
 		const described = describeCronExpression(expr)
-		return described === expr ? 'Runs on a schedule' : `Runs ${described}`
+		return described === expr
+			? i18n.t('agents:trigger.describe.schedule')
+			: i18n.t('agents:trigger.describe.runs', { schedule: described })
 	}
 	if (trigger.type === 'reminder') {
 		const at = config.scheduled_at ? new Date(String(config.scheduled_at)) : null
-		if (at && !Number.isNaN(at.getTime())) return `Fires on ${describeCopenhagenDateTime(at)}`
-		return 'One-time reminder'
+		if (at && !Number.isNaN(at.getTime())) {
+			return i18n.t('agents:trigger.describe.firesOn', { when: describeCopenhagenDateTime(at) })
+		}
+		return i18n.t('agents:trigger.describe.reminder')
 	}
 	return trigger.type
 }
@@ -75,6 +91,7 @@ export function TriggerRow({
 	 *  The loops page opts in; other surfaces keep the original row. */
 	v4Polish?: boolean
 }) {
+	const { t } = useTranslation('agents')
 	const canWrite = useCanWrite()
 	const Icon = TRIGGER_TYPE_ICON[trigger.type] ?? Zap
 	const description = describeTrigger(trigger)
@@ -90,7 +107,7 @@ export function TriggerRow({
 				params={{ workspaceId, triggerId: trigger.id }}
 				className="absolute inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			>
-				<span className="sr-only">Open {trigger.name}</span>
+				<span className="sr-only">{t('trigger.row.open', { name: trigger.name })}</span>
 			</Link>
 
 			<span
@@ -120,7 +137,7 @@ export function TriggerRow({
 					trigger.enabled ? 'text-success' : 'text-muted-foreground',
 				)}
 			>
-				{trigger.enabled ? 'On' : 'Off'}
+				{trigger.enabled ? t('trigger.row.on') : t('trigger.row.off')}
 			</span>
 
 			{onToggleEnabled && (
@@ -130,7 +147,9 @@ export function TriggerRow({
 							checked={trigger.enabled}
 							disabled={isToggling || !canWrite}
 							onCheckedChange={(next) => onToggleEnabled(next)}
-							aria-label={`${trigger.enabled ? 'Disable' : 'Enable'} ${trigger.name}`}
+							aria-label={t(trigger.enabled ? 'trigger.row.disable' : 'trigger.row.enable', {
+								name: trigger.name,
+							})}
 						/>
 					</ViewerTooltip>
 				</span>

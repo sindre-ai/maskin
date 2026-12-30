@@ -7,6 +7,7 @@ import type {
 	MessageCardAnswer,
 	MessageQuestionAnswer,
 } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { queryKeys } from '@/lib/query-keys'
 import { trialStateOf } from '@/lib/trial'
 import { isViewerRefusal } from '@/lib/workspace-role'
@@ -129,7 +130,7 @@ export function useStopSession(workspaceId: string) {
 		},
 		onError: (error) => {
 			// A viewer's refused stop already got the shared message.
-			if (!isViewerRefusal(error)) toast.error('Failed to stop session')
+			if (!isViewerRefusal(error)) toast.error(i18n.t('agents:sessions.stopFailed'))
 		},
 	})
 }

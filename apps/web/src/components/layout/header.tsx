@@ -135,6 +135,15 @@ const routeConfig: Record<string, RouteConfig> = {
 	},
 }
 
+const ROUTE_LABEL_KEYS: Record<string, string> = {
+	Agents: 'header.route.agents',
+	'Flow Details': 'header.route.flowDetails',
+	Flows: 'header.route.flows',
+	'New flow': 'header.route.newFlow',
+	'Trigger Details': 'header.route.triggerDetails',
+	Triggers: 'header.route.triggers',
+}
+
 const OBJECT_DETAIL_ROUTE_ID = '/_authed/$workspaceId/objects/$objectId'
 
 /**
@@ -166,13 +175,19 @@ const FLOATING_BAR = `pointer-events-none absolute inset-x-0 top-[var(--app-bann
  */
 function useHeaderModel() {
 	const { t } = useTranslation('area')
+	const { t: tAgents } = useTranslation('agents')
 	const { t: tLeftovers } = useTranslation('leftovers')
 	const matches = useMatches()
-	// Settings routes carry a key in the "area" wording; the other routes hold a key in the
-	// "leftovers" wording as their label.
-	const labelOf = (config: RouteConfig) =>
-		config.key ? t(config.key, { defaultValue: config.label }) : tLeftovers(config.label)
 	const { title, crumb, stickyIdentity, titleTabs } = usePageHeader()
+
+	// Settings routes carry a key in the "area" wording; the agent, flow and trigger routes have
+	// Danish wording in "agents" (looked up by their label); the other routes hold a key in the
+	// "leftovers" wording as their label.
+	const labelOf = (config: RouteConfig) => {
+		if (config.key) return t(config.key, { defaultValue: config.label })
+		const agentsKey = ROUTE_LABEL_KEYS[config.label]
+		return agentsKey ? tAgents(agentsKey) : tLeftovers(config.label)
+	}
 
 	// Find the leaf (last non-hidden) match
 	const leafMatch = [...matches].reverse().find((m) => !isHiddenRouteId(m.routeId))

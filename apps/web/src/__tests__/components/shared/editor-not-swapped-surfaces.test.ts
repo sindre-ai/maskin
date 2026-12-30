@@ -53,7 +53,7 @@ describe('surfaces that stay on a plain input', () => {
 	})
 
 	it('object title stays on its autosizing textarea', () => {
-		expect(objectDocumentSource).toContain('placeholder="Untitled"')
+		expect(objectDocumentSource).toContain("placeholder={t('detail.doc.untitled')}")
 		expect(objectDocumentSource).toMatch(/<textarea[^>]*value=\{titleDraft\}/)
 		expect(objectDocumentSource).not.toContain('MarkdownEditor')
 	})

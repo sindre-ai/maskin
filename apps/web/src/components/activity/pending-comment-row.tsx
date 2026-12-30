@@ -3,6 +3,7 @@ import { cn } from '@/lib/cn'
 import { formatSize } from '@/lib/file-utils'
 import type { PendingComment } from '@/lib/pending-comments-context'
 import { File as FileIcon } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../shared/actor-avatar'
 import { UploadProgress } from '../shared/upload-progress'
 
@@ -18,6 +19,7 @@ interface PendingCommentRowProps {
  * over.
  */
 export function PendingCommentRow({ entry }: PendingCommentRowProps) {
+	const { t } = useTranslation('objects')
 	const { data: actor } = useActor(entry.actorId ?? '')
 
 	const isFailed = entry.status === 'failed'
@@ -34,10 +36,14 @@ export function PendingCommentRow({ entry }: PendingCommentRowProps) {
 								actor?.type === 'agent' ? 'text-primary' : 'text-foreground',
 							)}
 						>
-							{actor?.name ?? 'You'}
+							{actor?.name ?? t('related.comments.you')}
 						</span>
 						<span className="text-muted-foreground text-xs italic">
-							{isFailed ? 'Failed to send' : entry.status === 'posting' ? 'Posting…' : 'Sending…'}
+							{isFailed
+								? t('related.comments.failedToSend')
+								: entry.status === 'posting'
+									? t('related.comments.posting')
+									: t('related.comments.sending')}
 						</span>
 					</div>
 					{entry.content && (

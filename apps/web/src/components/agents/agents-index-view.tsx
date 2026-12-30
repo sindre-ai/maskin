@@ -60,8 +60,10 @@ import { type ListSection, sectionsFromDisplay } from '@/lib/list-search'
 import { highlightText } from '@/lib/search-highlight'
 import type { SessionActiveRow, SessionStatsRow } from '@maskin/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { Ellipsis } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const AGENTS_DISPLAY_KEY = 'agents'
 const DEFAULT_GROUP_BY = 'team'
@@ -70,24 +72,25 @@ const MULTIPLE_STATUSES = '__multiple__'
 export const AGENT_STATUSES = ['working', 'idle', 'failed'] as const
 type StatusBucket = (typeof AGENT_STATUSES)[number]
 
-const COLUMNS: DisplayPanelColumn[] = [
-	{ id: 'name', label: 'Name', canHide: false },
-	{ id: 'kind', label: 'Kind', canHide: false },
-	{ id: 'team', label: 'Team', canHide: true },
-	{ id: 'activity', label: 'Latest', canHide: true },
-	{ id: 'sessions', label: 'Sessions', canHide: true },
-	{ id: 'status', label: 'Status', canHide: false },
+const COLUMN_DEFS: { id: string; canHide: boolean }[] = [
+	{ id: 'name', canHide: false },
+	{ id: 'kind', canHide: false },
+	{ id: 'team', canHide: true },
+	{ id: 'activity', canHide: true },
+	{ id: 'sessions', canHide: true },
+	{ id: 'status', canHide: false },
 ]
 
-export const STATUS_GROUP_META: Record<StatusBucket, { label: string; note: string }> = {
-	working: { label: 'Working', note: 'Agents with a session in progress' },
-	idle: { label: 'Idle', note: 'Standing by, or waiting for a runner' },
-	failed: { label: 'Failed', note: 'Last run errored' },
+/** Display name of a status bucket; an unknown bucket keeps its key. */
+function statusLabel(t: TFunction<'agents'>, bucket: string): string {
+	return (AGENT_STATUSES as readonly string[]).includes(bucket)
+		? t(`agentList.status.${bucket}`)
+		: bucket
 }
 
-/** Display name of a status bucket; an unknown bucket keeps its key. */
-function statusLabel(bucket: string): string {
-	return STATUS_GROUP_META[bucket as StatusBucket]?.label ?? bucket
+/** The catch-all team is stored under an English key; this is the name people read. */
+function teamLabel(t: TFunction<'agents'>, team: string): string {
+	return team === NO_TEAM ? t('agentList.noTeam') : team
 }
 
 const STATUS_RANK: Record<PortraitStatus, number> = {
@@ -150,6 +153,7 @@ export function AgentsIndexView({
 	query: string
 	onQueryChange: (value: string) => void
 }) {
+	const { t } = useTranslation('agents')
 	const [sort, setSort] = useState('name')
 	const [order, setOrder] = useState<'asc' | 'desc'>('asc')
 	// Below md the title row has no room for words: Display is its icon.
@@ -283,13 +287,13 @@ export function AgentsIndexView({
 					row.agent.name,
 					row.agent.description ?? '',
 					row.agent.role ?? '',
-					row.team,
+					teamLabel(t, row.team),
 				]
 					.join(' ')
 					.toLowerCase()
 				return words.every((word) => haystack.includes(word))
 			}),
-		[rows, statusOnlyFilters, teamFilter, words],
+		[rows, statusOnlyFilters, teamFilter, words, t],
 	)
 
 	// While words are typed the server's order wins over the Display sort, across groups too.
@@ -341,16 +345,15 @@ export function AgentsIndexView({
 		if (groupBy === 'status') {
 			// Filter the active statuses against the known buckets instead of
 			// casting: a stale persisted filter can't crash the group render
-			// via an undefined STATUS_GROUP_META entry.
+			// via an unknown bucket.
 			const buckets: StatusBucket[] = [...AGENT_STATUSES].filter((b) =>
 				statusOnlyFilters.length === 0 ? true : statusOnlyFilters.includes(b),
 			)
 			return buckets.map((bucket) => {
-				const meta = STATUS_GROUP_META[bucket]
 				return {
 					id: bucket,
-					label: meta.label,
-					note: meta.note,
+					label: statusLabel(t, bucket),
+					note: t(`agentList.statusNote.${bucket}`),
 					rows: sortQueuedFirst(
 						sortedRows.filter((row) => portraitStatusToFilter(row.portrait) === bucket),
 					),
@@ -390,13 +393,13 @@ export function AgentsIndexView({
 				})
 				.map(([team, teamRows]) => ({
 					id: team,
-					label: team,
+					label: teamLabel(t, team),
 					note: undefined,
 					rows: teamRows,
 				}))
 		}
 		return [{ id: 'all', label: undefined, note: undefined, rows: sortedRows }]
-	}, [groupBy, statusOnlyFilters, sortedRows, rank])
+	}, [groupBy, statusOnlyFilters, sortedRows, rank, t])
 
 	const showTeam = columnVisibility.team !== false
 	const showActivity = columnVisibility.activity !== false
@@ -427,12 +430,15 @@ export function AgentsIndexView({
 		const sections: DisplayFilterSectionModel[] = [
 			{
 				id: 'status',
-				label: 'Status',
-				summary: activeStatuses.length > 0 ? activeStatuses.map(statusLabel).join(', ') : 'All',
+				label: t('agentList.filterStatus'),
+				summary:
+					activeStatuses.length > 0
+						? activeStatuses.map((bucket) => statusLabel(t, bucket)).join(', ')
+						: t('agentList.all'),
 				pinnable: false,
 				options: AGENT_STATUSES.map((bucket) => ({
 					id: bucket,
-					label: STATUS_GROUP_META[bucket].label,
+					label: statusLabel(t, bucket),
 					count: statusCounts[bucket],
 					active: activeStatuses.includes(bucket),
 					onToggle: () => {
@@ -447,12 +453,12 @@ export function AgentsIndexView({
 		if (teamChips.length > 0) {
 			sections.push({
 				id: 'team',
-				label: 'Team',
-				summary: teamFilter ?? 'All',
+				label: t('agentList.filterTeam'),
+				summary: teamFilter === undefined ? t('agentList.all') : teamLabel(t, teamFilter),
 				pinnable: false,
 				options: teamChips.map(({ team, count }) => ({
 					id: team,
-					label: team,
+					label: teamLabel(t, team),
 					count,
 					active: teamFilter === team,
 					onToggle: () => setTeamFilter(teamFilter === team ? undefined : team),
@@ -460,7 +466,7 @@ export function AgentsIndexView({
 			})
 		}
 		return sections
-	}, [activeStatuses, statusCounts, teamChips, teamFilter])
+	}, [activeStatuses, statusCounts, teamChips, teamFilter, t])
 
 	// The Display menu's Status filter is multi-select, so the chip strip reads the active *set*:
 	// All is pressed only with no status chosen, a chip only when it is the one status chosen,
@@ -474,24 +480,24 @@ export function AgentsIndexView({
 
 	const statusTabs = useMemo(() => {
 		const base: Array<{ label: string; value: string | undefined; count: number }> = [
-			{ label: 'All', value: undefined, count: rows.length },
+			{ label: t('agentList.all'), value: undefined, count: rows.length },
 			...AGENT_STATUSES.map((bucket) => ({
-				label: STATUS_GROUP_META[bucket].label,
+				label: statusLabel(t, bucket),
 				value: bucket as string,
 				count: statusCounts[bucket],
 			})),
 		]
 		return base
-	}, [rows.length, statusCounts])
+	}, [rows.length, statusCounts, t])
 
 	const teamTabs = useMemo(
 		() =>
 			teamChips.map(({ team, count }) => ({
-				label: team,
+				label: teamLabel(t, team),
 				value: team as string | undefined,
 				count,
 			})),
-		[teamChips],
+		[teamChips, t],
 	)
 
 	// The @ menu: one section for each filter the page has. Selected options come from the same
@@ -501,12 +507,20 @@ export function AgentsIndexView({
 		[filterSections],
 	)
 	const searchEverything = useSearchEverything(workspaceId)
+	const noun = useMemo(
+		() => ({ singular: t('agentList.noun.singular'), plural: t('agentList.noun.plural') }),
+		[t],
+	)
+	const columns = useMemo<DisplayPanelColumn[]>(
+		() => COLUMN_DEFS.map((column) => ({ ...column, label: t(`agentList.column.${column.id}`) })),
+		[t],
+	)
 	const narrowed = words.length > 0 || statusOnlyFilters.length > 0 || teamFilter !== undefined
 
 	const pills = buildAgentFilterPills({
 		statuses: statusOnlyFilters,
-		team: teamFilter,
-		statusLabel,
+		team: teamFilter === undefined ? undefined : teamLabel(t, teamFilter),
+		statusLabel: (bucket) => statusLabel(t, bucket),
 	})
 	const clearFilters = () => {
 		setStatusFilter(undefined)
@@ -517,13 +531,13 @@ export function AgentsIndexView({
 		<TooltipProvider>
 			{/* Search and Display live in the title row, beside the shared search and New. */}
 			<PageHeader
-				title="Agents"
+				title={t('agentList.title')}
 				actions={
 					<>
 						<PageSearchInput
 							value={query}
 							onChange={onQueryChange}
-							label="Search agents"
+							label={t('agentList.searchAgents')}
 							sections={searchSections}
 						/>
 						<DisplayPanel
@@ -532,16 +546,16 @@ export function AgentsIndexView({
 							// group key. Sorting and grouping both fall back to name / a flat list
 							// for keys this view doesn't implement (Activity), so the extra
 							// options are inert rather than broken.
-							columns={COLUMNS}
+							columns={columns}
 							columnVisibility={columnVisibility}
 							onColumnVisibilityChange={(id, visible) =>
 								setColumnVisibility((prev) => ({ ...prev, [id]: visible }))
 							}
 							filterSections={filterSections}
 							activeFilterCount={pills.length}
-							filtersLabel="Filters"
-							resetFiltersLabel="Reset filters"
-							resetLabel="Reset display"
+							filtersLabel={t('agentList.filters')}
+							resetFiltersLabel={t('agentList.resetFilters')}
+							resetLabel={t('agentList.resetDisplay')}
 							sort={sort}
 							onSortChange={setSort}
 							order={order}
@@ -566,7 +580,7 @@ export function AgentsIndexView({
 			<div className="flex min-h-7 flex-nowrap items-center gap-2 overflow-x-auto md:flex-wrap md:overflow-visible">
 				<FilterTabs
 					variant="chip"
-					aria-label="Filter agents by status"
+					aria-label={t('agentList.filterByStatus')}
 					className="shrink-0 overflow-visible"
 					tabs={statusTabs}
 					value={statusChipValue}
@@ -575,7 +589,7 @@ export function AgentsIndexView({
 				{teamTabs.length > 0 && (
 					<FilterTabs
 						variant="chip-outline"
-						aria-label="Filter agents by team"
+						aria-label={t('agentList.filterByTeam')}
 						className="shrink-0 md:shrink md:flex-wrap md:overflow-visible"
 						tabs={teamTabs}
 						value={teamFilter}
@@ -584,7 +598,7 @@ export function AgentsIndexView({
 				)}
 			</div>
 			<ListCountLine
-				noun={{ singular: 'agent', plural: 'agents' }}
+				noun={noun}
 				shown={sortedRows.length}
 				total={rows.length}
 				narrowed={narrowed}
@@ -611,7 +625,7 @@ export function AgentsIndexView({
 							className="h-[26px] px-1 text-[11.5px] font-semibold text-muted-foreground hover:text-foreground"
 							onClick={clearFilters}
 						>
-							Clear all
+							{t('agentList.clearAll')}
 						</Button>
 					)}
 				</div>
@@ -620,7 +634,7 @@ export function AgentsIndexView({
 			{sortedRows.length === 0 ? (
 				narrowed ? (
 					<ListEmptyState
-						noun={{ singular: 'agent', plural: 'agents' }}
+						noun={noun}
 						words={query}
 						hasPills={statusOnlyFilters.length > 0 || teamFilter !== undefined}
 						onClearFilters={clearFilters}
@@ -630,7 +644,7 @@ export function AgentsIndexView({
 					// A centred line, not a bordered empty-state card: the list this
 					// replaces has no frame of its own to sit inside (mockup 2313).
 					<p className="py-9 text-center text-[12.5px] text-muted-foreground">
-						No agents in that state right now.
+						{t('agentList.emptyState')}
 					</p>
 				)
 			) : (
@@ -674,6 +688,7 @@ function AgentsColumnHeader({
 	showActivity: boolean
 	showSessions: boolean
 }) {
+	const { t } = useTranslation('agents')
 	return (
 		<div
 			aria-hidden="true"
@@ -681,11 +696,21 @@ function AgentsColumnHeader({
 		>
 			<div className="flex min-w-0 flex-1 items-center gap-3.5">
 				<span className="w-8 shrink-0" />
-				<span className="min-w-0 flex-1">Agent</span>
-				{showTeam && <span className="hidden w-36 shrink-0 xl:block">Team</span>}
-				{showActivity && <span className="hidden w-32 shrink-0 lg:block xl:w-[150px]">Latest</span>}
-				{showSessions && <span className="hidden w-16 shrink-0 text-right lg:block">Sessions</span>}
-				<span className="w-[100px] shrink-0">Status</span>
+				<span className="min-w-0 flex-1">{t('agentList.columnAgent')}</span>
+				{showTeam && (
+					<span className="hidden w-36 shrink-0 xl:block">{t('agentList.column.team')}</span>
+				)}
+				{showActivity && (
+					<span className="hidden w-32 shrink-0 lg:block xl:w-[150px]">
+						{t('agentList.column.activity')}
+					</span>
+				)}
+				{showSessions && (
+					<span className="hidden w-16 shrink-0 text-right lg:block">
+						{t('agentList.column.sessions')}
+					</span>
+				)}
+				<span className="w-[100px] shrink-0">{t('agentList.column.status')}</span>
 			</div>
 			{/* The row's "···" and Call/See why footprint. */}
 			<span className="w-[100px] shrink-0" />
@@ -708,6 +733,7 @@ function AgentGroupSection({
 	showSessions: boolean
 	query: string
 }) {
+	const { t } = useTranslation('agents')
 	const rowProps = { workspaceId, showTeam, showActivity, showSessions, query }
 	if (group.label === undefined) {
 		return (
@@ -737,7 +763,9 @@ function AgentGroupSection({
 					group.rows.map((row) => <AgentRowItem key={row.agent.id} row={row} {...rowProps} />)
 				) : (
 					<li className="border-b border-border-subtle px-2 py-3 text-[13px] text-muted-foreground/70">
-						{`No ${group.label.toLowerCase()} agents right now.`}
+						{(AGENT_STATUSES as readonly string[]).includes(group.id)
+							? t(`agentList.emptyGroup.${group.id}`)
+							: t('agentList.emptyGroupOther', { label: group.label.toLowerCase() })}
 					</li>
 				)}
 			</ul>
@@ -760,9 +788,10 @@ function AgentRowItem({
 	showSessions: boolean
 	query: string
 }) {
+	const { t } = useTranslation('agents')
 	const { agent, portrait, latestSession } = row
 	const navigate = useNavigate()
-	const outcome = agent.description?.split('\n')[0]?.trim() || 'No outcome set yet'
+	const outcome = agent.description?.split('\n')[0]?.trim() || t('agentList.noOutcome')
 	// "Standing by" would say Idle: leave the Latest text blank until the status is known.
 	const latest = row.statusPending ? '' : describeFocus(portrait, latestSession)
 
@@ -800,7 +829,7 @@ function AgentRowItem({
 						<span
 							className={cn('truncate text-[13px] text-muted-foreground', showTeam && 'xl:hidden')}
 						>
-							{row.team}
+							{teamLabel(t, row.team)}
 						</span>
 					)}
 					{showActivity && (
@@ -816,7 +845,7 @@ function AgentRowItem({
 				</div>
 				{showTeam && (
 					<span className="hidden w-36 shrink-0 truncate text-[13px] text-muted-foreground xl:block">
-						{row.team}
+						{teamLabel(t, row.team)}
 					</span>
 				)}
 				{showActivity && (
@@ -836,7 +865,11 @@ function AgentRowItem({
 				)}
 				<span className="shrink-0 text-[13px] md:w-[100px]">
 					{row.statusPending ? (
-						<Skeleton className="h-5 w-16" role="status" aria-label="Loading status" />
+						<Skeleton
+							className="h-5 w-16"
+							role="status"
+							aria-label={t('agentList.loadingStatus')}
+						/>
 					) : (
 						<AgentStatusPill status={portrait} pulse neutral />
 					)}
@@ -849,7 +882,7 @@ function AgentRowItem({
 						variant="ghost"
 						size="icon"
 						className="mx-1 hidden size-7 shrink-0 text-muted-foreground/60 hover:text-foreground sm:inline-flex"
-						aria-label={`More for ${agent.name}`}
+						aria-label={t('agentList.moreFor', { name: agent.name })}
 					>
 						<Ellipsis size={16} aria-hidden />
 					</Button>
@@ -863,7 +896,7 @@ function AgentRowItem({
 							})
 						}
 					>
-						Open
+						{t('agentList.open')}
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						onSelect={() =>
@@ -874,7 +907,7 @@ function AgentRowItem({
 							})
 						}
 					>
-						Message
+						{t('agentList.message')}
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -887,7 +920,7 @@ function AgentRowItem({
 					className="h-[30px] w-16 shrink-0 rounded-full px-0 text-[13px] font-semibold"
 				>
 					<Link to="/$workspaceId/agents/$agentId" params={{ workspaceId, agentId: agent.id }}>
-						See why
+						{t('agentList.seeWhy')}
 					</Link>
 				</Button>
 			) : (
