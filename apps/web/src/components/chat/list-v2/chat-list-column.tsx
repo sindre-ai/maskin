@@ -90,10 +90,10 @@ export function ChatListColumn({
 			id: 'show',
 			heading: t('chatListColumn.show'),
 			options: [
-				...CHAT_PILLS.filter((p) => p.value !== 'all').map((p) => ({
-					id: p.value,
-					label: PILL_LABEL_KEY[p.value] ? t(PILL_LABEL_KEY[p.value]) : p.label,
-				})),
+				...CHAT_PILLS.filter((p) => p.value !== 'all').map((p) => {
+					const labelKey = PILL_LABEL_KEY[p.value]
+					return { id: p.value, label: labelKey ? t(labelKey) : p.label }
+				}),
 				{ id: 'archived', label: t('chatListColumn.archived') },
 			],
 			selected: filter === 'archived' ? ['archived'] : activePill !== 'all' ? [activePill] : [],
