@@ -15,7 +15,7 @@ import {
 const OBJECT_ENTITY_TYPES = new Set(['bet', 'task', 'insight'])
 
 function t(key: string, options?: Record<string, unknown>): string {
-	return i18n.t(`objects:related.event.${key}`, options)
+	return i18n.t(`objects:related.event.${key}`, options ?? {})
 }
 
 /** The entity type as a lowercase noun. Types without wording show the type as written. */
