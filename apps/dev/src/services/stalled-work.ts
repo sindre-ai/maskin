@@ -46,6 +46,7 @@ import { events, actors, objects, workspaceMembers } from '@maskin/db/schema'
 import { MERGER_ROLE, REVIEWER_ROLE, hasRole } from '../lib/actor-roles'
 import { postComment } from '../lib/comments'
 import { recordEvent } from '../lib/events/record-event'
+import { PlanCapExceededError } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import { track } from './dispatch-inflight'
 import { planRetry } from './retry-prompt'
@@ -326,8 +327,22 @@ export class StalledWorkSweep {
 		}
 
 		let started = 0
+		// A workspace over its plan cap (trial ended, usage used up) refuses every start the same way,
+		// so one refusal skips its other work for the rest of this pass.
+		const overCap = new Set<string>()
 		for (const plan of starts) {
+			if (overCap.has(plan.candidate.workspaceId)) continue
 			const ok = await this.startOne(plan).catch((err) => {
+				if (err instanceof PlanCapExceededError) {
+					// Decided, not failed: the plan limit is expected, so it is info and not an error.
+					overCap.add(plan.candidate.workspaceId)
+					logger.info('StalledWorkSweep: workspace is over its plan cap, not starting', {
+						workspaceId: plan.candidate.workspaceId,
+						objectId: plan.candidate.objectId,
+						plan: err.plan,
+					})
+					return false
+				}
 				logger.error('StalledWorkSweep.startOne failed', {
 					objectId: plan.candidate.objectId,
 					error: String(err),
