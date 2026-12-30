@@ -53,6 +53,7 @@ struct ObjectsListView: View {
 	@State private var undoOffer: UndoOffer?
 	@State private var holdTarget: ObjectAsk?
 	@State private var viewName = ""
+	@State private var showFileTags = false
 
 	var body: some View {
 		Group {
@@ -99,7 +100,8 @@ struct ObjectsListView: View {
 
 	// MARK: Files
 
-	/// The Files tab: the title and tabs, then the workspace's files. Object filters do not apply.
+	/// The Files tab: the title and tabs, then the workspace's files. Object filters do not apply; files
+	/// filter by tag here. This is the only place the workspace's files are listed.
 	private func filesContent(_ files: FilesListStore) -> some View {
 		VStack(alignment: .leading, spacing: 0) {
 			Text(store.title)
@@ -116,8 +118,27 @@ struct ObjectsListView: View {
 				}
 				.padding(.top, MaskinSpace.s5)
 			}
+			// Shown once some file carries a tag (or one is already picked).
+			if files.hasTagFilter {
+				Button { showFileTags = true } label: {
+					Label(
+						files.selectedTags.isEmpty ? "Tags" : "Tags (\(files.selectedTags.count))",
+						systemImage: "tag")
+				}
+				.buttonStyle(.maskinPressed)
+				.maskinText(.subhead)
+				.foregroundStyle(MaskinColor.ink2)
+				.frame(minHeight: MaskinSpace.touchMin)
+				.padding(.horizontal, MaskinSpace.s11)
+			}
+			FileTagFilterChips(store: files)
 			FilesListView(store: files, search: store.searchText, onOpen: onOpenFile)
+				.refreshable {
+					await files.load()
+					await files.loadTags()
+				}
 		}
+		.sheet(isPresented: $showFileTags) { FileTagFilterSheet(store: files) }
 	}
 
 	// MARK: Header

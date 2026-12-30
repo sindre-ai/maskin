@@ -134,6 +134,12 @@ export function trackAgentsRosterRendered(p: {
 	trackEvent('agents_roster_rendered', p)
 }
 
+// A person added a tag to an agent on its page. Counts only: `tag_count_after` is how many tags
+// the agent has now. Never the tag text, because tags are free text and can name customers.
+export function trackAgentTeamTagAdded(p: { tag_count_after: number; source: 'agent_page' }): void {
+	trackEvent('agent_team_tag_added', p)
+}
+
 export function trackAgentSessionStarted(
 	p: BaseProps & { entity_type: 'session'; plan?: string; trial_state?: string },
 ): void {
@@ -569,6 +575,25 @@ export function trackLoopResultOpened(p: { entity_id: string; result_kind: LoopR
 	})
 }
 
+// A person picked a different period on a flow page (the Targets heading or a results tab). Sent on
+// a real change only: not on page load, not for a link that opens with a period in it, and not when
+// the same choice is picked again. A custom range is sent once on Apply. Names only, no dates.
+// `workspace_id` and the actor fields ride as super-properties.
+export type PeriodPickerLocation = 'targets' | 'results_tab'
+
+export function trackPeriodPickerChanged(p: {
+	flow_id: string
+	period: string
+	location: PeriodPickerLocation
+}): void {
+	trackEvent('period_picker_changed', {
+		flow_id: p.flow_id,
+		period: p.period,
+		location: p.location,
+		feature_area: featureAreaForEvent('period_picker_changed'),
+	})
+}
+
 // A person (or an agent acting through the page) opened an item from a loop view, or changed
 // or approved one from its card beside the view (bet Act on items inside loop views). Sent on
 // the click, before the change is saved, so every saved change has a click to match. `surface`
@@ -765,6 +790,16 @@ export function trackChatListSearchUsed(p: {
 	})
 }
 
+/** A team filter was set on the Chats list. Only how many teams, never their names. */
+export function trackChatsTeamFilterUsed(p: { selected_count: number }): void {
+	trackEvent('chats_team_filter_used', { selected_count: p.selected_count })
+}
+
+/** A type filter was set on the Chats list. Only how many types. */
+export function trackChatsTypeFilterUsed(p: { selected_count: number }): void {
+	trackEvent('chats_type_filter_used', { selected_count: p.selected_count })
+}
+
 const creditLowShown = new Set<string>()
 
 // The no-credits notice was put in front of the person. `placement` says which
@@ -784,9 +819,10 @@ export function trackCreditLowShown(p: {
 	})
 }
 
-// The person clicked an upgrade or renew button. `source` is where the button is.
+// The person clicked an upgrade or renew button. `source` is where the button is, or
+// `cap_notice` when they came to the billing page from the plan-used-up mail.
 export function trackUpgradeClicked(p: {
-	source: 'billing_settings' | 'expired_dialog'
+	source: 'billing_settings' | 'expired_dialog' | 'cap_notice'
 	target_plan: 'starter' | 'standard' | 'pro' | 'team' | 'ultra'
 	current_plan: string
 }): void {
@@ -956,11 +992,22 @@ export function trackBulkEditCommit(p: {
 // tab so the metric can be sliced per type without joining super properties.
 export type ObjectsListNavType = 'back' | 'direct' | 'link'
 
+//
+// `duration_ms` is the list load time: from the list's first render to the
+// list showing its first rows (or its empty state), for every nav_type. It is
+// left out when the load failed or the Files tab is open, so a fast error or a
+// list that loads nothing never reads as a fast list. The same measure applies
+// before and after any list change, so the 75th percentile stays comparable.
 export function trackObjectsListArrived(p: {
 	nav_type: ObjectsListNavType
 	objectType: string | null
+	duration_ms?: number
 }): void {
-	trackEvent('objects_list_arrived', { nav_type: p.nav_type, objectType: p.objectType })
+	trackEvent('objects_list_arrived', {
+		nav_type: p.nav_type,
+		objectType: p.objectType,
+		...(p.duration_ms !== undefined ? { duration_ms: p.duration_ms } : {}),
+	})
 }
 
 export type ObjectsListGroupToggleSource = 'user' | 'system'
@@ -1401,6 +1448,22 @@ export function trackHandedOffStripShown(p: {
 }): void {
 	trackEvent('handed_off_strip_shown', {
 		message_id: p.messageId,
+		sub_agent_count: p.subAgentCount,
+		source: 'web',
+	})
+}
+
+// The handoff card replaced the strip on web once the Threads pane shipped, so
+// the strip never renders on the chat page and `handed_off_strip_shown` cannot
+// fire there. `handoff_card_shown` is the card's impression: one per card in a
+// browser session, not per render. `firstSessionId` identifies the card (the
+// first handoff in its group) and `subAgentCount` is how many handoffs it shows.
+export function trackHandoffCardShown(p: {
+	firstSessionId: string
+	subAgentCount: number
+}): void {
+	trackEvent('handoff_card_shown', {
+		first_session_id: p.firstSessionId,
 		sub_agent_count: p.subAgentCount,
 		source: 'web',
 	})

@@ -233,6 +233,31 @@ const handleLine = (line) => {
 	// got it and did nothing" — three possibilities that have been
 	// indistinguishable in every wedge investigation so far.
 	note(`fed seq ${parsed.maskin_seq} to the CLI (${parsed.turn.length} bytes)`)
+	ackTurn(parsed.maskin_seq)
+}
+
+/**
+ * Tell the server a turn reached the CLI, now rather than on the next re-dial.
+ *
+ * The server heartbeats every 30s, so this connection is normally never
+ * re-dialled and `?after=` would stay 0 for the whole session, which the
+ * stall detector reads as "turn never delivered". Best-effort and
+ * fire-and-forget on its own short connection: a lost ack only means the next
+ * re-dial carries it, and it must never block turn delivery.
+ */
+const ackTurn = (seq) => {
+	try {
+		const url = new URL(`${AGENT_SERVER_URL}/sessions/${SESSION_ID}/input/ack`)
+		url.searchParams.set('after', String(seq))
+		if (epoch !== null) url.searchParams.set('epoch', epoch)
+		const client = url.protocol === 'https:' ? https : http
+		const req = client.request(url, { method: 'POST', timeout: 5_000 }, (res) => res.resume())
+		req.on('error', () => {})
+		req.on('timeout', () => req.destroy())
+		req.end()
+	} catch {
+		// Reporting is never worth an exception.
+	}
 }
 
 const fail = (reason) => {

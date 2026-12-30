@@ -36,6 +36,7 @@ import {
 	useUpdateUserDisplaySettings,
 	useUserDisplaySettings,
 } from '@/hooks/use-user-display-settings'
+import { deriveAgentWorkload } from '@/lib/agent-detail'
 import {
 	type AgentStatus,
 	deriveAgentKind,
@@ -58,6 +59,7 @@ import type { ActorListItem, DisplaySettingsBody, SessionResponse } from '@/lib/
 import { cn } from '@/lib/cn'
 import { type ListSection, sectionsFromDisplay } from '@/lib/list-search'
 import { highlightText } from '@/lib/search-highlight'
+import { backgroundTitle } from '@/lib/session-thread'
 import type { SessionActiveRow, SessionStatsRow } from '@maskin/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Ellipsis } from 'lucide-react'
@@ -121,6 +123,8 @@ interface AgentRow {
 	team: string
 	/** True while the active set has not answered: the row shows a neutral placeholder, not Idle. */
 	statusPending: boolean
+	/** Runs waiting for a slot, from the active set. Undefined until the active set has answered. */
+	queuedCount?: number
 }
 
 export function AgentsIndexView({
@@ -250,9 +254,22 @@ export function AgentsIndexView({
 					last30dCostUsd: counts.last30dCostUsd,
 					team: teamByAgent.get(agent.id) ?? NO_TEAM,
 					statusPending,
+					// "Working on X · 3 queued" in the Latest column.
+					queuedCount: activeSessions
+						? deriveAgentWorkload(activeSessions, agent.id).queued.length
+						: undefined,
 				}
 			}),
-		[agents, sessionsByAgent, statsByAgent, stats, teamByAgent, activeStatusByActor, statusPending],
+		[
+			agents,
+			sessionsByAgent,
+			statsByAgent,
+			stats,
+			teamByAgent,
+			activeStatusByActor,
+			statusPending,
+			activeSessions,
+		],
 	)
 
 	const activeStatuses = useMemo(
@@ -665,6 +682,29 @@ export function AgentsIndexView({
 // Column labels over the rows (mockup: Agent / Team / Latest / Sessions /
 // Status). Hidden below md, where the row has no columns. Widths and
 // breakpoints mirror AgentRowItem exactly so every label sits over its column.
+/**
+ * The Latest column's text. Once the queue is known (queuedCount) a running agent reads
+ * "Working on <first line of the prompt>" and a queued one "Waiting for a free slot", each followed by
+ * " · N queued" when runs wait. Every other state keeps its text.
+ */
+function describeLatestParts(
+	portrait: PortraitStatus,
+	focus: string,
+	prompt: string | undefined,
+	queuedCount: number | undefined,
+): { text: string; queued: string } {
+	if (queuedCount === undefined) return { text: focus, queued: '' }
+	const queued = queuedCount > 0 ? ` · ${queuedCount} queued` : ''
+	if (portrait === 'running') {
+		return { text: `Working on ${backgroundTitle(undefined, prompt ?? '')}`, queued }
+	}
+	if (portrait === 'queued') return { text: 'Waiting for a free slot', queued }
+	return { text: focus, queued: portrait === 'failed' || portrait === 'paused' ? '' : queued }
+}
+
+/** The Latest column: wide so "· 3 queued" is never cut off. */
+const LATEST_WIDTH = 'w-56 xl:w-72'
+
 function AgentsColumnHeader({
 	showTeam,
 	showActivity,
@@ -683,7 +723,9 @@ function AgentsColumnHeader({
 				<span className="w-8 shrink-0" />
 				<span className="min-w-0 flex-1">Agent</span>
 				{showTeam && <span className="hidden w-36 shrink-0 xl:block">Team</span>}
-				{showActivity && <span className="hidden w-32 shrink-0 lg:block xl:w-[150px]">Latest</span>}
+				{showActivity && (
+					<span className={cn('hidden shrink-0 lg:block', LATEST_WIDTH)}>Latest</span>
+				)}
 				{showSessions && <span className="hidden w-16 shrink-0 text-right lg:block">Sessions</span>}
 				<span className="w-[100px] shrink-0">Status</span>
 			</div>
@@ -764,7 +806,15 @@ function AgentRowItem({
 	const navigate = useNavigate()
 	const outcome = agent.description?.split('\n')[0]?.trim() || 'No outcome set yet'
 	// "Standing by" would say Idle: leave the Latest text blank until the status is known.
-	const latest = row.statusPending ? '' : describeFocus(portrait, latestSession)
+	const focus = row.statusPending ? '' : describeFocus(portrait, latestSession)
+	// "Working on <title> · 3 queued". The title shrinks to fit, the count never does.
+	const latestParts = describeLatestParts(
+		portrait,
+		focus,
+		latestSession?.actionPrompt,
+		row.queuedCount,
+	)
+	const latest = latestParts.queued ? `${latestParts.text}${latestParts.queued}` : latestParts.text
 
 	return (
 		// A hairline under every row; the whole row is the click target (mockup 15).
@@ -822,8 +872,22 @@ function AgentRowItem({
 				{showActivity && (
 					<Tooltip>
 						<TooltipTrigger asChild>
-							<span className="hidden w-32 shrink-0 truncate text-[13px] text-muted-foreground lg:block xl:w-[150px]">
-								{latest}
+							<span
+								className={cn(
+									'hidden shrink-0 text-[13px] text-muted-foreground',
+									// Without a queue suffix the cell is the original single truncating span.
+									latestParts.queued ? 'lg:flex' : 'truncate lg:block',
+									LATEST_WIDTH,
+								)}
+							>
+								{latestParts.queued ? (
+									<>
+										<span className="min-w-0 truncate">{latestParts.text}</span>
+										<span className="shrink-0">{latestParts.queued}</span>
+									</>
+								) : (
+									latestParts.text
+								)}
 							</span>
 						</TooltipTrigger>
 						<TooltipContent className="max-w-xs">{latest}</TooltipContent>

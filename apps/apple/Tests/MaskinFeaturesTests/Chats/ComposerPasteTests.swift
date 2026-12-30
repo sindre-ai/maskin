@@ -33,7 +33,7 @@ struct ComposerPasteTests {
 		model.attach((0..<3).map { ComposerDrop.image(Data([0xFF, 0xD8, UInt8($0)])) })
 		#expect(model.attachments.count == 3)
 		#expect(model.notice == nil)
-		model.attach((0..<12).map { ComposerDrop.image(Data([0xFF, 0xD8, UInt8($0)])) })
+		model.attach((0..<(ChatLimits.maxAttachments + 10)).map { ComposerDrop.image(Data([0xFF, 0xD8, UInt8($0)])) })
 		#expect(model.attachments.count == ChatLimits.maxAttachments)
 		#expect(model.notice == "You can attach up to \(ChatLimits.maxAttachments) files.")
 	}

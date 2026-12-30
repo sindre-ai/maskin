@@ -13,10 +13,13 @@ contain renders. A row passing is necessary, not sufficient. Each row below stat
 ## Rules
 
 1. **Run them before opening a design PR, and paste the result in the PR body.** The "Apple must-keep UI tests"
-   workflow runs them on a hosted Mac when a PR changes the tests, the demo server or the script (it is not a
-   required check, and takes 30 to 40 minutes). Run it by hand from the Actions tab when your PR touches none of
-   those, or run `apps/apple/scripts/run-must-keep.sh` on a Mac (starts the demo server on a free port, runs the
-   tests, stops it). They do not run nightly.
+   workflow runs them on a hosted Mac when a PR changes the iPhone app code (`Apps/Maskin`, `Sources`,
+   `project.yml`), the tests, the demo server or the script, and **every night at 04:30 UTC on main**. It is not a
+   required check (a required check with path filters blocks every PR where it does not run, and each run takes
+   30 to 40 minutes on a Mac), so the nightly run is the guard for anything the path filter misses. Run it by hand
+   from the Actions tab when your PR touches none of those, or run `apps/apple/scripts/run-must-keep.sh` on a Mac
+   (starts the demo server on a free port, runs the tests, stops it). A red nightly run is listed under Actions >
+   Apple must-keep UI tests (filter: event schedule); see rule 9.
 2. **A redesign PR must not make any row fail.**
 3. **Never delete or loosen a test to get a PR through.** If a feature is removed or moved on
    purpose, change its row here **and** its test in the same PR, and say so in the PR description
@@ -69,6 +72,7 @@ contain renders. A row passing is necessary, not sufficient. Each row below stat
 | MK-19 | In the Contoso renewal thread, long-presses their own reply ("Thanks, I will raise it with Contoso."), chooses **Edit**, changes the words and taps Send | The reply bar shows the "Editing message" strip; the thread shows the new words | The "edited" mark; that the real server accepts the edit (the demo server does); that Edit is not offered on someone else's reply (unit-tested, not driven); editing the thread's first message | `testMK19_EditOwnReplyInThread` |
 | MK-20 | Opens the profile sheet from the Account button | On iPad the first row is **Switch workspace** and names the current workspace; on iPhone there is no such row and the **Switch** button on the workspace card opens the workspace picker | Switching to another workspace (the demo has one); the iPad row in portrait, which this iPhone run does not draw | `testMK20_ProfileSheetSwitchWorkspaceRow` |
 | MK-21 | Starts a live call (Live briefing), taps **Minimise call**, then **Open call** | Minimising shows the call bar above the chat with an Open call button; Open call brings the full-screen call back (End call and Minimise call show again) | That the text box shows under the bar and a typed line reaches the agent in the call (needs a real call); the swipe down, which a test cannot do on this screen; More menu rows | `testMK21_MinimiseAndOpenTheCall` |
+| MK-22 | In the Chief of Staff chat, looks at the header and taps **Agents** | The header has an Agents button and no Threads button; Agents opens the list of all agents (Outreach is in it) | Opening an agent from the list; that the Live disc is black (a look, not a tap); title width on a real iPhone | `testMK22_ChatHeaderAgentsButtonOpensAgents` Not yet run on a Mac. |
 
 ## Candidates to add next
 

@@ -28,66 +28,28 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
-	 * Gates the Readme section under a connected integration in Settings, Integrations (task: Show a
-	 * readme on each integration). Frontend only: the connected row reads it once. Off means the card
-	 * looks as it does today. The endpoint behind it (GET /api/integrations/:id/readme) is additive and
-	 * read-only. Retire once the readme is on for everyone.
+	 * Gates the "via Claude" mark next to a person's name on what an outside tool wrote through MCP
+	 * (task [Show which outside tool wrote via MCP](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/26a7b927-ccef-4af9-bff8-3d1f832bc16d)).
+	 * Actor-scoped, frontend only: one chip component reads it with useFeatureFlag. Off means
+	 * comments, changes and chat messages look as they do today. The tool name is saved with every
+	 * such write whatever the flag says (in existing free-form event data and message metadata, no
+	 * migration), so turning the flag on also shows the mark on writes made while it was off.
+	 * Retire once the mark is on for everyone.
 	 */
-	INTEGRATION_README: 'integration-readme',
+	MCP_VIA_LABEL: 'mcp-via-label',
 	/**
-	 * Gates the owner and access card in chat (an agent posts it after an integration is connected,
-	 * the person picks the owner agent and each agent's access) and the owner row on an integration
-	 * in Settings. Actor-scoped, frontend only: the message bubble and the integration row read it
-	 * with useFeatureFlag. Off means the card shows as its plain text and Settings looks as it does
-	 * today. The owner column and routes behind it are additive and inert until someone picks an
-	 * owner. Retire once the card is on for everyone.
-	 */
-	INTEGRATION_OWNER_CARD: 'integration-owner-card',
 	/**
-	 * Gates the 0 to 10 recommend question (bet
-	 * [Product analytics for web and iPhone](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/c190a11a-ca7f-4927-8a39-4dc066b0f4f7)).
-	 * Frontend only: read once, in the workspace layout. Off means the browser never sends
-	 * nps_survey_due, which is the only thing that makes the PostHog survey appear. The survey
-	 * itself lives in PostHog (rating only, shown once, signed up 14+ days ago, not our team).
-	 * Retire once the question is on for everyone.
+	 * Gates an expiry on every ask to a person (task [Give every ask to a person an expiry](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/de089cd1-19df-4c51-a1e8-8f177883243b),
+	 * bet Agents drive goals between messages). Backend only, workspace-scoped: read with
+	 * isFlagEnabledForWorkspace in routes/events.ts (a decision card an agent posts with no
+	 * expires_at gets one 48 hours out, and a default on silence when the card could not send,
+	 * spend, delete or move a status), in
+	 * services/ask-escalation.ts (a card that runs out with no answer and no default escalates once
+	 * and wakes its driver) and in services/driver-wake.ts (which then leaves those cards to the
+	 * escalation, so the driver is woken once). Off means cards behave as before. Retire once it is
+	 * on for everyone.
 	 */
-	NPS_SURVEY: 'nps-survey',
-	/**
-	 * Gates waking a driver when something it drives changes (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
-	 * rule 4): its child tasks all close, a blocker clears, its own object is moved by someone
-	 * else, or a decision card it posted expires. Backend only, workspace-scoped: read with
-	 * isFlagEnabledForWorkspace in services/driver-wake.ts. Off means no wake is started and
-	 * nothing is recorded. Turn on only after the self-start limits (cap, back-off and daily
-	 * budget) are live, because they are the only brake on a wake. Retire once the wake is on for
-	 * everyone.
-	 */
-	DRIVER_WAKE: 'driver-wake',
-	/**
-	 * Gates the sweep for overdue or missing next steps (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
-	 * rule 4, fallback half). Backend only, workspace-scoped: read with isFlagEnabledForWorkspace
-	 * in services/next-step-sweep.ts, and the sweep only visits workspaces named in
-	 * FF_WORKSPACE_FEATURES. On means the sweep runs in RECORD-ONLY mode: it writes what it would
-	 * have woken and starts nothing. Off (the default) means the sweep does not look at the
-	 * workspace and writes nothing. Nothing here starts a run until NEXT_STEP_SWEEP_WAKE is on too.
-	 */
-	NEXT_STEP_SWEEP: 'next-step-sweep',
-	/**
-	 * Lets the sweep start runs. Needs NEXT_STEP_SWEEP on for the workspace, and the sweep must
-	 * have been recording for at least 3 days (the first-run flood guard). Turn on only after the
-	 * would-wake list was compared with what is really stuck and the self-start limits are live.
-	 */
-	NEXT_STEP_SWEEP_WAKE: 'next-step-sweep-wake',
-	/**
-	 * Gates the default on silence for decision cards (bet [Agents take the lead](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/1a8c343f-7fda-4940-8d73-750f307984ef),
-	 * task [Let decision cards carry a default on silence](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/bcfed848-7a51-418e-a5d0-172999385c9c)).
-	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in routes/events.ts
-	 * (off means a card that names a default is refused, so no agent is promised a wake that
-	 * never comes) and in services/decision-default-wake.ts (off means no wake is started). The
-	 * card line on web and iOS only draws for a card that names a default. Turn on only after the
-	 * self-start limits (cap, back-off and daily budget) are live, because the wake goes through
-	 * them. Retire once it is on for everyone.
-	 */
-	DECISION_DEFAULT: 'decision-default',
+	ASK_EXPIRY: 'ask-expiry',
 	/**
 	 * Gates the mail to the billing owner when a workspace uses up its plan (task [Email when a
 	 * workspace uses up its plan](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/456ff70b-5c4a-4e2a-80c6-fded357ea84a)).
@@ -99,109 +61,47 @@ export const FLAGS = {
 	 */
 	PLAN_LIMIT_EMAIL: 'plan-limit-email',
 	/**
-	 * Gates the agents in the top row of the iOS share sheet (task [Agents show as people in the iOS share sheet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/e7484a53-3495-4654-b7c3-bded62fb9348)).
-	 * iOS app only, actor-scoped: read by AppRuntime before the app donates an agent to iOS. Off
-	 * means nothing new is donated and the row shows what it shows today. Retire once the row is
-	 * on for everyone.
+	 * Gates "Buy usage credits" on every screen, toast and mail that stops work for lack of budget
+	 * (task [Offer top-up on every stop screen](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/2bea7f72-9bba-4131-af86-4888bdaefdef)):
+	 * the amber bar at 100%, its plan dialog, the composer notice, the stop toast and the expired
+	 * trial dialog on web, and the plan-used-up mail. Actor-scoped for the web screens
+	 * (useTopUpOffer); the mail reads it per workspace with isFlagEnabledForWorkspace. Off means
+	 * every screen and the mail say what they say today. No data, API or checkout change: the
+	 * top-up itself already exists on the Billing page. Retire once it is on for everyone.
 	 */
-	IOS_SHARE_SUGGESTIONS: 'ios-share-suggestions',
+	STOP_SCREEN_TOPUP: 'stop-screen-topup',
 	/**
-	 * Gates the Model field in the trigger form (bet Choose the model per trigger and session,
-	 * task Let a trigger carry a model). Frontend only: the form reads it once. Off means the form
-	 * looks as it does today. The config field, the save check, the launch order and the MCP tools
-	 * behind it are additive and inert until a trigger names a model. Retire once the field is on
-	 * for everyone.
+	 * Gates the state of a GitHub pull request or issue in chat on the web (bet [GitHub links in chat show state and owner](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/37a0f65a-a666-4af9-aa64-03015f39a025)):
+	 * a state dot on the chip and, alone on its line, a card with author, branches and updated time.
+	 * Actor-scoped, frontend only: the message bubble reads it once. Off means a GitHub link is the
+	 * plain chip it is today and the browser never asks the server for its state. The route behind
+	 * it is additive and read-only. Retire once the card is on for everyone.
 	 */
-	TRIGGER_MODEL: 'trigger-model',
+	GITHUB_LINK_CARDS: 'github-link-cards',
 	/**
-	 * Gates the optional one-tap reason after a Skip or Hold on a decision card in For You (bet
-	 * [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
-	 * task Settle asks by rule first). Frontend only: read once, in the For You route. Off means the
-	 * receipt after a Skip or Hold looks as it does today. The endpoint behind it is additive and
-	 * safe with the flag off. Retire once the reasons are on for everyone.
+	 * Gates hidden saved keys (bet [Keys stay outside the agent's box](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a2f5a413-0d97-4ce4-b588-55707d13d773),
+	 * task [Hide saved keys behind allowed sites](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/228ab175-e1eb-4e84-ae26-3da29d8b2181)).
+	 * Workspace-scoped, read with isFlagEnabledForWorkspace in services/session-manager.ts at launch:
+	 * on means a session's box holds a stand-in for each saved key, and for each token named in a
+	 * tool server's settings, that has allowed sites; the sandbox engine puts the real value in only on
+	 * https calls to those sites. A key with no sites keeps working as today. Off means a session
+	 * launches exactly as before. Also read (actor-scoped) in the saved-key screen, which shows the
+	 * allowed-sites field and the "needs sites" mark only when on. The field behind it
+	 * (config.allowed_sites on a saved key) is additive and inert while the switch is off. Retire once
+	 * it is on for everyone.
 	 */
-	DECISION_REASON: 'decision-reason',
+	HIDDEN_SAVED_KEYS: 'hidden-saved-keys',
 	/**
-	 * Gates the Why page (bet [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
-	 * task [Build the Why page](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/998db28b-a970-4cdf-a5e0-384216465d8b)):
-	 * the screen that shows what started a gate decision, which rule applied, the checks, who
-	 * decided and the result, with Replay and the Nobody watching filter. Web and iOS, actor-scoped:
-	 * the two web routes read it once each, and the iOS app reads it before it shows the screen.
-	 * Off means no page opens. The three routes behind it are read only and safe with the flag off.
-	 * Retire once the page is on for everyone.
+	 * Gates the heartbeat running on quiet days when its owner drives open work (bet [Agents drive
+	 * goals between messages](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d0eba8a3-c185-471d-a264-db8cfa3b0c4f),
+	 * task [Heartbeat runs while an agent drives work](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/8579b46b-a367-403f-898b-05052fdb255c)).
+	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in the trigger runner, once
+	 * per heartbeat tick, before the open-work lookup. Off means today's behaviour: the idle guard
+	 * applies, a quiet day is skipped, and the wake names no bet. On means a heartbeat whose owner
+	 * drives an active bet or a task in progress runs anyway and names that object. Retire once it
+	 * is on for everyone.
 	 */
-	WHY_PAGE: 'why-page',
-	/**
-	 * Gates the one autonomy page in Settings (bet [Mandates, autonomy and trace for every actor](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/a19a6c18-9859-462b-bea9-dbe369d51eb1),
-	 * task [Build one page for the ladder](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/67df0b05-8ad6-4e19-8caf-9bf87d364287)):
-	 * the ladder per tool group, every exception row with its effective answer, the floors, the
-	 * checker's agreement per kind, the standing-rule offers and the pilot cap. Web, actor-scoped:
-	 * the route and the Settings nav read it once. Off means no page and no nav item. The routes
-	 * behind it are additive: a read, a row write, a revoke and a read-only preview. Retire once the
-	 * page is on for everyone.
-	 */
-	MANDATES_PAGE: 'mandates-page',
-	/**
-	 * Caps the pushes an agent causes at 5 a day for the person (bet Mandates, autonomy and trace
-	 * for every actor, task 5). Ask cards (needs_you) and a person's own messages are never
-	 * counted or held back. Backend only, actor-scoped on the person the push is for: read once per
-	 * notification in services/notification-push.ts and passed into evaluatePush. Off means the
-	 * pushes behave exactly as before. A held push stays in the app. Retire once it is on for
-	 * everyone.
-	 */
-	PUSH_DAY_CAP: 'push-day-cap',
-	/**
-	 * Gates the startup checklist for a newly created agent (bet [Onboarding checklist on
-	 * install](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/f5e28544-4ef2-4810-8748-0d9295f69400)):
-	 * after the hello, one parent task and six child tasks are made with the new agent as driver
-	 * and the agent is started on them, and its own opener replaces the scanned steps message.
-	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in
-	 * services/agent-intro.ts. Off means the hello and the scan follow-up work as they do today.
-	 * Retire once it is on for everyone.
-	 */
-	AGENT_STARTUP_CHECKLIST: 'agent-startup-checklist',
-	/**
-	 * Gates the Filter button and editable filter pills on the Items page, and the slimmer Display
-	 * panel that goes with them (bet: Items filter bar). Actor-scoped, frontend only: the Items
-	 * route reads it once. Off means Items looks as it does today, with filters inside Display.
-	 * Retire once it is on for everyone.
-	 */
-	ITEMS_FILTER_BAR: 'items-filter-bar',
-	/**
-	 * Gates the description length warning in the skill editor and the token count on each row of
-	 * Settings, Skills (task Cap skill description length and show cost). Actor-scoped, frontend
-	 * only: the skills page reads it once. Off means the page looks as it does today. Nothing is
-	 * blocked and no stored skill changes. Retire once it is on for everyone.
-	 */
-	SKILL_DESCRIPTION_COST: 'skill-description-cost',
-	/**
-	 * Gates the on-demand MCP tool loader on the workspace custom_llm route (task Tool loader for
-	 * workspace custom LLM route). Backend only, workspace-scoped: read with
-	 * isFlagEnabledForWorkspace in lib/llm-routing.ts when the custom route's env is built. On
-	 * means the session gets MASKIN_TOOL_LOADER=1 and sends MCP tools by name, with load_tool to
-	 * bring in a definition. Off means the custom route env is exactly what it was. The funded
-	 * route keeps its own switch (MASKIN_FALLBACK_TOOL_LOADER). Retire once the loader is on for
-	 * every custom route workspace.
-	 */
-	CUSTOM_LLM_TOOL_LOADER: 'custom-llm-tool-loader',
-	/**
-	 * Gates the EU-only toggle (and its AWS region and Bedrock token fields) in the custom model
-	 * endpoint card in Settings, Keys. Actor-scoped, frontend only: the card reads it with
-	 * useFeatureFlag. A workspace that already has EU-only saved always sees the toggle, whatever
-	 * this says. Off means the card looks as it does today. The setting behind it (custom_llm.eu_only)
-	 * is additive and does nothing until an admin of an enterprise workspace switches it on. Retire
-	 * once the toggle is on for everyone.
-	 */
-	EU_ONLY_MODEL_ROUTE: 'eu-only-model-route',
-	/**
-	 * Gates the possible-duplicate notice on the item page (bet [Warn about duplicates when creating](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/3a3da1cc-783b-4329-85bb-7db5730ce31f)):
-	 * a line under the title with the other item and Confirm and Remove buttons. Actor-scoped,
-	 * frontend only: the item page reads it once, in the shell. Off means the page looks as it does
-	 * today. The endpoint behind it (POST /api/relationships/:id/confirm) is additive and does
-	 * nothing until a duplicates link carries the pending flag. Retire once the notice is on for
-	 * everyone.
-	 */
-	CONFIRM_DUPLICATE: 'confirm-duplicate',
+	DRIVER_HEARTBEAT_OPEN_WORK: 'driver-heartbeat-open-work',
 	/**
 	 * Gates the result card and chat message of a new outside workspace's first routine, and the
 	 * Send this to a colleague page they link to (bet New owners never form a weekly habit). Actor-

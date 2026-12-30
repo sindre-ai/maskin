@@ -2,7 +2,7 @@ import { files, workspaceAiUsage, workspaces } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { readUsageBreakdown } from '../../lib/billing-usage-breakdown'
-import { debitCreditForSession } from '../../lib/credit-billing'
+import { debitCreditForAiUsage, debitCreditForSession } from '../../lib/credit-billing'
 import {
 	PlanCapExceededError,
 	checkPlanCap,
@@ -143,23 +143,59 @@ describe('workspace_ai_usage (Integration)', () => {
 	})
 
 	describe('prepaid credit overage', () => {
-		it('takes transcription spend over the cap from the balance when the next session settles', async () => {
-			// $15.00 of transcription against a $10.00 cap: $5.00 over.
-			await seedUsage({ costUsd: '15.000000' })
-			const session = await seedSession('0.00')
-			if (!session) throw new Error('session insert failed')
+		async function balance() {
+			const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+			return (ws?.settings as WorkspaceSettings).billing?.credit_balance_cents
+		}
 
+		it('charges a transcription call when it is made, and the next session settles only its own spend', async () => {
+			// $15.00 of earlier transcription against a $10.00 cap: $5.00 over, never charged and
+			// not caught up later (no backfill).
+			await seedUsage({ costUsd: '15.000000' })
+
+			// A new $1.00 call is charged by itself, in the same transaction as its usage row.
+			await debitCreditForAiUsage({
+				db,
+				workspaceId,
+				actorId,
+				costCents: 100,
+				recordUsage: async (tx) => {
+					await tx.insert(workspaceAiUsage).values({
+						workspaceId,
+						actorId,
+						kind: 'transcription',
+						model: MODEL,
+						costUsd: '1.000000',
+						audioSeconds: '60.00',
+					})
+				},
+			})
+			expect(await balance()).toBe(4_900)
+
+			// A session that spent nothing itself settles for nothing: the transcription is not
+			// charged a second time.
+			const idle = await seedSession('0.00')
+			if (!idle) throw new Error('session insert failed')
 			await debitCreditForSession({
 				db,
 				workspaceId,
-				sessionId: session.id,
+				sessionId: idle.id,
 				actorId,
-				wsSettings: billingSettings(5_000),
+				wsSettings: billingSettings(4_900),
 			})
+			expect(await balance()).toBe(4_900)
 
-			const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId))
-			const settings = ws?.settings as WorkspaceSettings
-			expect(settings.billing?.credit_balance_cents).toBe(4_500)
+			// A session that spent $0.30 settles for those 30 cents only.
+			const busy = await seedSession('0.30')
+			if (!busy) throw new Error('session insert failed')
+			await debitCreditForSession({
+				db,
+				workspaceId,
+				sessionId: busy.id,
+				actorId,
+				wsSettings: billingSettings(4_900),
+			})
+			expect(await balance()).toBe(4_870)
 		})
 	})
 

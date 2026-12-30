@@ -105,41 +105,15 @@ describe('ThreadComposer — group-chat cue', () => {
 		shownPlaceholder('Reply to Forge…')
 	})
 
-	it('says nobody will answer when a person spoke last, from the moment the box shows', async () => {
+	it('shows the neutral placeholder and no line under the box when a person spoke last', () => {
 		state.messages = [said(2, 'sam', 'human'), said(1, 'forge', 'agent')]
 		renderComposer()
 
 		shownPlaceholder('Message · @ to mention')
-		// The who-will-reply line is always under the box, not only once the box is used.
-		const hint = await screen.findByText('No agent will reply. Tag one with @.')
-		expect(hint).toHaveAttribute('aria-live', 'polite')
-		expect(box()).toHaveAttribute('aria-describedby', hint.id)
+		expect(screen.queryByText(/will reply/)).not.toBeInTheDocument()
+		expect(screen.queryByText(/Tag one with @/)).not.toBeInTheDocument()
+		expect(box()).not.toHaveAttribute('aria-describedby')
 		expect(box()).toHaveAccessibleName('Message this conversation')
-	})
-
-	it('shows the hint for typed text even after the box loses focus', async () => {
-		state.messages = [said(2, 'sam', 'human')]
-		const user = userEvent.setup()
-		renderComposer()
-
-		await user.type(box(), 'hello')
-		await user.tab()
-
-		expect(screen.getByText('No agent will reply. Tag one with @.')).toBeInTheDocument()
-	})
-
-	it('hides the hint while a send error shows', async () => {
-		state.messages = [said(2, 'sam', 'human')]
-		mockMutateAsync.mockRejectedValueOnce(new Error('boom'))
-		const user = userEvent.setup()
-		renderComposer()
-
-		await user.type(box(), 'hello')
-		expect(screen.getByText('No agent will reply. Tag one with @.')).toBeInTheDocument()
-		await user.click(screen.getByRole('button', { name: 'Send message' }))
-
-		await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
-		expect(screen.queryByText('No agent will reply. Tag one with @.')).not.toBeInTheDocument()
 	})
 
 	describe('picking a tag from the @ picker', () => {
@@ -183,12 +157,12 @@ describe('ThreadComposer — group-chat cue', () => {
 		})
 	})
 
-	it('says who will reply in a 1-1 chat too', () => {
+	it('shows no who-will-reply line in a 1-1 chat', () => {
 		state.conversation = { participants: [ME, FORGE] }
 		renderComposer()
 
 		shownPlaceholder('Reply to Forge…')
-		expect(screen.getByText('Forge will reply')).toBeInTheDocument()
+		expect(screen.queryByText('Forge will reply')).not.toBeInTheDocument()
 	})
 
 	describe('while data is still loading', () => {

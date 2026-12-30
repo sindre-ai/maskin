@@ -12,7 +12,7 @@ export const Route = createFileRoute('/tv')({
 	validateSearch: (search: Record<string, unknown>) => ({
 		code: typeof search.code === 'string' ? search.code : '',
 	}),
-	head: () => ({ meta: [{ title: 'Sign in a device — Maskin' }] }),
+	head: () => ({ meta: [{ title: 'Sign in on Apple TV — Maskin' }] }),
 	component: TvSignInPage,
 })
 
@@ -110,7 +110,7 @@ function SignedOut({ onSignedIn }: { onSignedIn: () => void }) {
 
 	return (
 		<Shell>
-			<Heading title="Sign in a device">
+			<Heading title="Sign in on Apple TV">
 				Sign in to Maskin here first, then approve your device.
 			</Heading>
 			<form onSubmit={handleSubmit} className="space-y-4">
@@ -293,7 +293,7 @@ function SignedIn({
 
 	return (
 		<Shell>
-			<Heading title="Sign in a device">
+			<Heading title="Sign in on Apple TV">
 				Type the code shown on your Apple TV or Mac. You're signed in as{' '}
 				<span className="font-medium text-foreground">{who}</span>.
 			</Heading>

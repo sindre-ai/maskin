@@ -211,3 +211,101 @@ describe('Chat-started helper waiting for a workspace slot (Integration)', () =>
 		expect(row?.sessionState).toBe('waiting_for_machine')
 	})
 })
+
+// _driveToRunning writes session_state='starting' before startSession checks capacity and writes
+// 'queued' back only when that call returns. A driver that dies in between (restart, deploy, a hang)
+// left a row at status 'queued' with session_state 'starting': queued-rescue skipped it (it reads
+// 'queued' only) and boot-stall failed it as startup_stalled after 5 minutes, although it was only
+// waiting for a slot. About 25 sessions were lost that way on 24 to 25 Dec 2026.
+describe('Capacity-queued row left in session_state starting by a dead driver (Integration)', () => {
+	let workspaceId: string
+	let actorId: string
+
+	beforeEach(async () => {
+		actorId = getTestActorId()
+		const ws = await insertWorkspace(db, actorId, {
+			settings: { max_concurrent_sessions: 1 },
+		})
+		workspaceId = ws.id
+	})
+
+	it('is not failed by boot-stall, is re-driven, and starts when a slot frees', async () => {
+		const agent = await insertActor(db, { type: 'agent' })
+		const holder = await insertActor(db, { type: 'agent' })
+		const manager = new SessionManager(db, stubStorage())
+		configureSessionLifecycle({ db, sessionManager: manager })
+		manager.setDispatchQueue({
+			async enqueue() {},
+		} as unknown as SessionDispatchQueue)
+
+		const blocker = await insertSession(db, workspaceId, holder.id, actorId, {
+			status: 'starting',
+			sessionState: 'waiting_for_machine',
+			containerId: null,
+		})
+
+		const stuckSince = new Date(Date.now() - 20 * 60 * 1000)
+		const orphan = await insertSession(db, workspaceId, agent.id, actorId, {
+			status: 'queued',
+			sessionState: 'starting',
+			stateEnteredAt: stuckSince,
+			updatedAt: stuckSince,
+			driverHeartbeatAt: stuckSince,
+			containerId: null,
+			startedAt: null,
+			config: {},
+		})
+
+		try {
+			await (manager as unknown as { runWatchdog(): Promise<void> }).runWatchdog()
+
+			// queued-rescue re-drives the row without awaiting it; wait for it to settle back.
+			await vi.waitFor(async () => {
+				const [row] = await db.select().from(sessions).where(eq(sessions.id, orphan.id))
+				expect(row?.sessionState).toBe('queued')
+				expect(row?.stateEnteredAt.getTime()).toBeGreaterThan(stuckSince.getTime())
+			})
+			const [waiting] = await db.select().from(sessions).where(eq(sessions.id, orphan.id))
+			expect(waiting?.status).toBe('queued')
+			expect(waiting?.completedAt).toBeNull()
+
+			// The slot frees; the next pass hands the row to the dispatch queue.
+			await db
+				.update(sessions)
+				.set({ status: 'completed', sessionState: 'done', completedAt: new Date() })
+				.where(eq(sessions.id, blocker.id))
+			await (manager as unknown as { runWatchdog(): Promise<void> }).runWatchdog()
+		} finally {
+			await manager.stop()
+		}
+
+		const [row] = await db.select().from(sessions).where(eq(sessions.id, orphan.id))
+		expect(row?.status).toBe('starting')
+		expect(row?.sessionState).toBe('waiting_for_machine')
+	})
+
+	it('still fails a launch that began (status starting) and went silent', async () => {
+		const agent = await insertActor(db, { type: 'agent' })
+		const manager = new SessionManager(db, stubStorage())
+		configureSessionLifecycle({ db, sessionManager: manager })
+		const stalledSince = new Date(Date.now() - 20 * 60 * 1000)
+		const stalled = await insertSession(db, workspaceId, agent.id, actorId, {
+			status: 'starting',
+			sessionState: 'starting',
+			stateEnteredAt: stalledSince,
+			updatedAt: stalledSince,
+			containerId: null,
+			startedAt: null,
+			config: { llm_route: 'claude_oauth', llm_oauth_slot: 'primary' },
+		})
+
+		try {
+			await (manager as unknown as { runWatchdog(): Promise<void> }).runWatchdog()
+		} finally {
+			await manager.stop()
+		}
+
+		const [row] = await db.select().from(sessions).where(eq(sessions.id, stalled.id))
+		expect(row?.status).toBe('failed')
+	})
+})

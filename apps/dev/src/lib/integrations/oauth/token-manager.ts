@@ -27,6 +27,32 @@ const REFRESH_BUFFER_MS = 5 * 60 * 1000
  */
 const inflightRefreshes = new Map<string, Promise<string>>()
 
+const MAX_DETAIL_LENGTH = 300
+
+function capDetail(text: string): string {
+	return text.length > MAX_DETAIL_LENGTH ? `${text.slice(0, MAX_DETAIL_LENGTH)}…` : text
+}
+
+/**
+ * Short, safe description of a provider's refusal: the status code plus the
+ * `error` and `error_description` fields of the response body. The rest of the
+ * body is dropped on purpose so no token or secret can end up in a log or audit row.
+ */
+function describeRefusal(err: TokenRequestError): string {
+	const parts = [`status ${err.status}`]
+	try {
+		const body: unknown = JSON.parse(err.responseBody)
+		if (body && typeof body === 'object') {
+			const { error, error_description: description } = body as Record<string, unknown>
+			if (typeof error === 'string') parts.push(`error=${error}`)
+			if (typeof description === 'string') parts.push(`error_description=${description}`)
+		}
+	} catch {
+		// Body was not JSON; the status code is all we can safely report.
+	}
+	return capDetail(parts.join(' '))
+}
+
 export class TokenManager {
 	/**
 	 * Get a valid access token for an integration.
@@ -132,8 +158,11 @@ export class TokenManager {
 	 *
 	 * Idempotent: re-marking a row already `revoked` is a no-op WHERE-clause
 	 * UPDATE, not an error.
+	 *
+	 * `detail` is a short, already-redacted note on why the provider refused (see
+	 * describeRefusal). It goes on the audit event and into the log, nowhere else.
 	 */
-	async markRevoked(db: Database, integrationId: string): Promise<void> {
+	async markRevoked(db: Database, integrationId: string, detail?: string): Promise<void> {
 		await db.transaction(async (tx) => {
 			const [row] = await tx
 				.select({ workspaceId: integrations.workspaceId, createdBy: integrations.createdBy })
@@ -157,12 +186,16 @@ export class TokenManager {
 					action: 'updated',
 					entityType: 'integration',
 					entityId: integrationId,
-					data: { status: 'revoked', reason: 'token_revoked' },
+					data: {
+						status: 'revoked',
+						reason: 'token_revoked',
+						...(detail ? { detail } : {}),
+					},
 				})
 			}
 		})
 
-		logger.info('Integration marked as revoked', { integrationId })
+		logger.info('Integration marked as revoked', { integrationId, ...(detail ? { detail } : {}) })
 	}
 
 	private refreshWithDedup(
@@ -231,8 +264,10 @@ export class TokenManager {
 			// row to `revoked` so subsequent calls short-circuit without re-hitting
 			// the provider. markRevoked failure must not suppress the original error.
 			if (err instanceof IntegrationAuthRevokedError) {
+				const detail = capDetail(err.message)
+				logger.warn('Custom auth reported a revoked grant', { integrationId, detail })
 				try {
-					await this.markRevoked(db, integrationId)
+					await this.markRevoked(db, integrationId, detail)
 				} catch (markErr) {
 					logger.warn('Failed to persist revoked status for integration', {
 						integrationId,
@@ -308,8 +343,10 @@ export class TokenManager {
 				// the provider — see the `status === 'revoked'` branch in getValidToken.
 				// markRevoked failure (transient DB error) must not suppress the revocation
 				// error — log and continue so the caller always gets IntegrationAuthRevokedError.
+				const detail = describeRefusal(err)
+				logger.warn('Token refresh refused by provider', { integrationId, detail })
 				try {
-					await this.markRevoked(db, integrationId)
+					await this.markRevoked(db, integrationId, detail)
 				} catch (markErr) {
 					// DB write failed — log and continue. The caller still gets
 					// IntegrationAuthRevokedError; the next call will retry markRevoked.

@@ -35,6 +35,8 @@ export type QueryTimeoutInfo = {
 	inFlight: number
 	/** The first characters of the SQL text; never its parameters. */
 	sql: string
+	/** True when the query is read-only and will be sent once more on another connection. */
+	willRetry: boolean
 }
 
 /**
@@ -104,6 +106,10 @@ type QueryGuards = {
 	/** Deadline for a query sent when `saturationAt` queries are already in flight. */
 	queuedQueryTimeoutMs?: number
 	onQueryTimeout?: (info: QueryTimeoutInfo) => void
+	/** Called when a read that got no answer is sent again on another connection. */
+	onQueryRetry?: (info: { sql: string }) => void
+	/** Send a read that got no answer once more. Off inside transactions, where the connection is fixed. */
+	retryReads?: boolean
 	/** Called when the server refuses a write because the connection is on a read-only node. */
 	onReadOnlyConnection?: (info: { sql: string }) => void
 	/** Called each time the in-flight count rises to `saturationAt`. */
@@ -117,6 +123,19 @@ const SQL_PREVIEW_CHARS = 80
 /** "cannot execute ... in a read-only transaction": a write that reached a standby or demoted primary. */
 export const READ_ONLY_SQLSTATE = '25006'
 
+/**
+ * A plain `select` can be sent again after it got no answer without changing anything. Locking
+ * reads and the advisory-lock, sequence and `set_config` calls that change state from inside a
+ * `select` are left out, as is anything that is not a `select` at all (a `with` can hold a write).
+ */
+const SELECT_START = /^\s*(\/\*[\s\S]*?\*\/\s*)*select\b/i
+const SELECT_THAT_CHANGES_STATE =
+	/\bfor\s+(no\s+key\s+)?(update|share|key\s+share)\b|\bpg_(try_)?advisory|\bnextval\s*\(|\bsetval\s*\(|\bset_config\s*\(/i
+
+export function isRetryableRead(sqlText: string): boolean {
+	return SELECT_START.test(sqlText) && !SELECT_THAT_CHANGES_STATE.test(sqlText)
+}
+
 // postgres.js queries are lazy thenables: nothing is sent until `then` runs. Time from there to
 // the result, so the figure includes any wait for a pooled connection. Past the deadline, reject
 // and cancel so the caller fails fast instead of hanging until the proxy gives up.
@@ -127,12 +146,15 @@ function timeQuery<T extends PromiseLike<unknown>>(
 		queryTimeoutMs,
 		queuedQueryTimeoutMs,
 		onQueryTimeout,
+		onQueryRetry,
 		onReadOnlyConnection,
 		onSaturated,
 		saturationAt,
 		inFlight,
 	}: QueryGuards,
 	sqlText: string,
+	// Builds the same query again on a connection of the pool; set only for reads that may be re-sent.
+	resend?: () => PromiseLike<unknown>,
 ): T {
 	const originalThen = query.then.bind(query)
 	// A query can be awaited, caught and finally-ed, and each of those reaches `then`. It is sent,
@@ -155,8 +177,13 @@ function timeQuery<T extends PromiseLike<unknown>>(
 			inFlight.count -= 1
 			onQuery?.(performance.now() - start)
 		}
-		let result: PromiseLike<unknown> = originalThen()
-		if (deadlineMs && deadlineMs > 0) {
+		// One try: the query itself, raced against the deadline. Past it, reject and cancel.
+		const attempt = (
+			sent: PromiseLike<unknown>,
+			cancelTarget: unknown,
+			willRetry: boolean,
+		): Promise<unknown> => {
+			if (!deadlineMs || deadlineMs <= 0) return Promise.resolve(sent)
 			let timer: NodeJS.Timeout | undefined
 			const deadline = new Promise<never>((_, reject) => {
 				timer = setTimeout(() => {
@@ -164,10 +191,11 @@ function timeQuery<T extends PromiseLike<unknown>>(
 						timeoutMs: deadlineMs,
 						inFlight: inFlight.count,
 						sql: sqlText.slice(0, SQL_PREVIEW_CHARS),
+						willRetry,
 					})
-					const cancel = (query as { cancel?: () => unknown }).cancel
+					const cancel = (cancelTarget as { cancel?: () => unknown }).cancel
 					try {
-						cancel?.call(query)
+						cancel?.call(cancelTarget)
 					} catch {
 						// the connection is already unusable; the rejection below is what matters
 					}
@@ -175,7 +203,23 @@ function timeQuery<T extends PromiseLike<unknown>>(
 				}, deadlineMs)
 				timer.unref?.()
 			})
-			result = Promise.race([result, deadline]).finally(() => clearTimeout(timer))
+			return Promise.race([sent, deadline]).finally(() => clearTimeout(timer))
+		}
+		const canRetry = !!resend && !!deadlineMs && deadlineMs > 0
+		let result: PromiseLike<unknown> = attempt(originalThen(), query, canRetry)
+		if (canRetry) {
+			// A connection the pooler dropped without telling us never answers, and the query that was
+			// sent on it is lost. The dead connection stays busy, so a second send lands on another one.
+			result = (result as Promise<unknown>).catch((err) => {
+				if (!(err instanceof QueryTimeoutError)) throw err
+				try {
+					onQueryRetry?.({ sql: sqlText.slice(0, SQL_PREVIEW_CHARS) })
+				} catch {
+					// logging must not decide whether the retry happens
+				}
+				const again = resend?.() as PromiseLike<unknown>
+				return attempt(again, again, false)
+			})
 		}
 		return result.then(
 			(value) => {
@@ -214,6 +258,13 @@ export type TimeQueriesOptions = {
 	queuedQueryTimeoutMs?: number
 	/** Called when a query hits the deadline, before it is cancelled and rejected. */
 	onQueryTimeout?: (info: QueryTimeoutInfo) => void
+	/**
+	 * Send a plain `select` once more, on another connection, when it got no answer. Applies to
+	 * queries outside a transaction only: inside one every query is on the same connection.
+	 */
+	retryReads?: boolean
+	/** Called when a read that got no answer is sent again. */
+	onQueryRetry?: (info: { sql: string }) => void
 	/** Called when a write is refused as read-only, i.e. the connection is on a node that is no longer the primary. */
 	onReadOnlyConnection?: (info: { sql: string }) => void
 	/** Called when the in-flight count rises to `saturationAt`, i.e. every pooled connection is busy. */
@@ -231,18 +282,44 @@ export function timeQueries<C extends object>(
 	const inFlight = options.inFlight ?? createInFlight()
 	const shared = { ...options, inFlight }
 	const guards: QueryGuards = { onQuery, ...shared }
+	// A transaction's queries all run on its one connection; sending one again there changes nothing.
+	const txShared = { ...shared, retryReads: false }
 	return new Proxy(client, {
 		get(target, prop) {
 			const value = Reflect.get(target, prop, target)
 			if (prop === 'unsafe' && typeof value === 'function') {
-				return (...args: unknown[]) =>
-					timeQuery(value.apply(target, args), guards, typeof args[0] === 'string' ? args[0] : '')
+				return (...args: unknown[]) => {
+					const sqlText = typeof args[0] === 'string' ? args[0] : ''
+					const query = value.apply(target, args)
+					if (!guards.retryReads || !isRetryableRead(sqlText))
+						return timeQuery(query, guards, sqlText)
+					// drizzle asks for rows as arrays with `.values()`; the second send has to ask the same.
+					let asValues = false
+					const values = (query as { values?: () => unknown }).values
+					if (typeof values === 'function') {
+						;(query as { values: () => unknown }).values = () => {
+							asValues = true
+							values.call(query)
+							return query
+						}
+					}
+					// Looked up again so a send after the pool was replaced goes to the new pool.
+					const resend = () => {
+						const next = Reflect.get(target, 'unsafe', target) as (...a: unknown[]) => {
+							values?: () => unknown
+						}
+						const again = next.apply(target, args)
+						if (asValues) again.values?.()
+						return again as PromiseLike<unknown>
+					}
+					return timeQuery(query, guards, sqlText, resend)
+				}
 			}
 			if ((prop === 'begin' || prop === 'savepoint') && typeof value === 'function') {
 				return (...args: unknown[]) => {
 					const last = args.length - 1
 					const scope = args[last] as (tx: object) => unknown
-					args[last] = (tx: object) => scope(timeQueries(tx, onQuery, shared))
+					args[last] = (tx: object) => scope(timeQueries(tx, onQuery, txShared))
 					return value.apply(target, args)
 				}
 			}
@@ -299,9 +376,19 @@ export function createDb(
 	} = {},
 ) {
 	const poolSize = options.poolSize ?? DEFAULT_POOL_SIZE
-	// connect_timeout, keep_alive and max_lifetime keep postgres.js's defaults (30s, 60s, 30-60min).
-	// idle_timeout retires connections the pooler may have dropped silently.
-	const openClient = () => postgres(url, { prepare: false, idle_timeout: 20, max: poolSize })
+	// connect_timeout and keep_alive keep postgres.js's defaults (30s, 60s).
+	// idle_timeout retires connections the pooler may have dropped silently. max_lifetime is
+	// 5 to 10 minutes (postgres.js's own is 30 to 60), picked per connection so they do not all
+	// retire at once: a connection the pooler closed without a word is then replaced by us soon
+	// after, instead of sitting in the pool to eat a query.
+	const openClient = () =>
+		postgres(url, {
+			prepare: false,
+			idle_timeout: 20,
+			// postgres.js calls a function once per connection (its own default is one), but types it as a number.
+			max_lifetime: (() => 60 * (5 + Math.random() * 5)) as unknown as number,
+			max: poolSize,
+		})
 	let client = openClient()
 	// What everything else holds on to, so the client behind it can be swapped.
 	const handle = new Proxy(client, {
@@ -361,6 +448,8 @@ export function createDb(
 				options.onQueryTimeout?.(info)
 				void recycleIfLost(info)
 			},
+			retryReads: options.retryReads ?? true,
+			onQueryRetry: options.onQueryRetry,
 			onReadOnlyConnection: (info) => {
 				options.onReadOnlyConnection?.(info)
 				recycleIfReadOnly(info)

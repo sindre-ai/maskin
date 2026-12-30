@@ -310,6 +310,12 @@ describe('checkTypeRules: knowledge confidence and category', () => {
 		).toEqual([])
 	})
 
+	it('accepts the decision_record doc type', () => {
+		expect(
+			checkTypeRules({ ...base, metadata: { summary: 'ok', doc_type: 'decision_record' } }),
+		).toEqual([])
+	})
+
 	it('still refuses a doc type outside the list', () => {
 		const v = checkTypeRules({ ...base, metadata: { summary: 'ok', doc_type: 'essay' } })
 		expect(v.map((x) => `${x.rule}:${x.field}`)).toEqual(['enum_value:doc_type'])
@@ -491,5 +497,48 @@ describe('parent types in the write check', () => {
 	it('does not change a type that has no parent', () => {
 		const v = checkTypeRules({ type: 'content', settings, metadata: {}, mode: 'create' })
 		expect(v.map((x) => x.field)).toEqual(['channel'])
+	})
+})
+
+describe('checkTypeRules: a bet goal fields', () => {
+	const settings = { enabled_modules: ['work'], field_definitions: {} }
+	const check = (metadata: Record<string, unknown>, mode: 'create' | 'update' = 'update') =>
+		checkTypeRules({ type: 'bet', settings, metadata, mode })
+
+	it('accepts a real date and a plan, and an empty value to clear either', () => {
+		expect(check({ deadline: '2027-01-31', plan: '1. Build\n2. Ship' })).toEqual([])
+		expect(check({ deadline: null, plan: '' })).toEqual([])
+		expect(check({ deadline: '2028-02-29' })).toEqual([])
+	})
+
+	it('refuses a deadline that is not a real YYYY-MM-DD date', () => {
+		for (const deadline of ['soon', '2027-13-01', '2027-02-30', '31-01-2027', 20270131]) {
+			const v = check({ deadline })
+			expect(v).toHaveLength(1)
+			expect(v[0]).toMatchObject({ rule: 'bet_goal', field: 'deadline' })
+		}
+	})
+
+	it('refuses a plan that is not text or is over 4000 characters', () => {
+		expect(check({ plan: 'x'.repeat(4000) })).toEqual([])
+		expect(check({ plan: 'x'.repeat(4001) })[0]).toMatchObject({ rule: 'bet_goal', field: 'plan' })
+		expect(check({ plan: ['step'] })[0]).toMatchObject({ rule: 'bet_goal', field: 'plan' })
+	})
+
+	it('checks only the fields the write sets, and only on a bet', () => {
+		expect(check({ priority: 'P1' })).toEqual([])
+		expect(
+			checkTypeRules({
+				type: 'task',
+				settings,
+				metadata: { deadline: 'soon', plan: 7 },
+				mode: 'update',
+			}),
+		).toEqual([])
+	})
+
+	it('names the broken field in the refusal', () => {
+		const refusal = typeRuleRefusal(check({ deadline: 'soon' }))
+		expect(JSON.stringify(refusal)).toContain('metadata.deadline')
 	})
 })

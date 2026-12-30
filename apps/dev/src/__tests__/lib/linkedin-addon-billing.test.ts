@@ -218,4 +218,26 @@ describe('syncLinkedInAddonQuantity', () => {
 
 		expect(res).toEqual({ status: 'synced', quantity: 1 })
 	})
+
+	// The id the removal path sends to Stripe is the stored one. The plan event
+	// handler now refreshes it (see the 4 Dec created event test in
+	// stripe-webhook.test.ts), so for Mesh Firm that is the live subscription's
+	// item, not the one on the canceled subscription.
+	it('removes the stored add-on item by its id when nothing is connected', async () => {
+		countMock.mockResolvedValue(0)
+		const { db, updates } = makeDb({
+			plan: 'standard',
+			stripe_subscription_id: 'sub_1Uiwn9K6EV92oY0mHGDwET9c',
+			linkedin_addon_item_id: 'si_VkRgHt2OeID7V1',
+		})
+		const stripe = makeStripe()
+
+		const res = await syncLinkedInAddonQuantity(db, 'ws-1', { stripe: stripe as never, env })
+
+		expect(res).toEqual({ status: 'removed' })
+		expect(stripe.subscriptionItems.del).toHaveBeenCalledTimes(1)
+		expect(stripe.subscriptionItems.del.mock.calls[0][0]).toBe('si_VkRgHt2OeID7V1')
+		const billing = (updates[0]?.settings as { billing: Record<string, unknown> }).billing
+		expect(billing.linkedin_addon_item_id).toBeNull()
+	})
 })

@@ -66,7 +66,7 @@ New specs: `apps/e2e/src/tests/<feature>.spec.ts`
 
 **Do NOT use the Playwright Healer or `--agents` flag** on the spec before committing. Only raw `playwright test` output counts as evidence. Auto-healed tests mask real failures.
 
-**CI is the hard gate.** The `verify-e2e` CI job runs all specs via the full web+api stack on every PR. The in-session web server is not required; CI executes the specs as the impartial verifier.
+**CI is the hard gate.** The `verify-e2e` CI job runs all specs via the full web+api stack on every PR into `main` and in the merge queue. A task PR into a `bet/` branch defers the browser shards to the bet PR: they report success without running, and the PR says "Browser validation deferred to the bet PR". Never read that green as a browser pass. The in-session web server is not required; CI executes the specs as the impartial verifier.
 
 ---
 

@@ -2,6 +2,7 @@ import { LoopBriefingStage, isDeckView } from '@/components/loops/loop-briefing-
 import { LoopCustomView } from '@/components/loops/loop-custom-view'
 import { LoopViewChangePrompt } from '@/components/loops/loop-view-change-prompt'
 import { LoopViewItemPanel } from '@/components/loops/loop-view-item-panel'
+import { PeriodPicker } from '@/components/loops/period-picker'
 import { Button } from '@/components/ui/button'
 import {
 	DropdownMenu,
@@ -17,7 +18,9 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { useFile } from '@/hooks/use-files'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { decodeBase64Utf8 } from '@/lib/file-utils'
+import type { FlowPeriod } from '@/lib/flow-period'
 import type { ProposedChange } from '@/lib/loop-view-bridge'
+import { readViewSources } from '@/lib/mini-app'
 import {
 	EXPORT_FAILED_MESSAGE,
 	type ExportFormat,
@@ -64,6 +67,8 @@ export function LoopViewTab({
 	onRename,
 	onRemove,
 	busy = false,
+	period,
+	onPeriodChange,
 }: {
 	workspaceId: string
 	/** Absent for a view on a list or an item page, which belongs to no flow. */
@@ -74,6 +79,9 @@ export function LoopViewTab({
 	onRename?: (name: string) => Promise<boolean> | boolean
 	onRemove?: () => void
 	busy?: boolean
+	/** The flow page's period and how to change it. The picker shows only when a source of this view reads dates from it. */
+	period?: FlowPeriod
+	onPeriodChange?: (period: FlowPeriod) => void
 }) {
 	const [failure, setFailure] = useState<string | null>(null)
 	const [openId, setOpenId] = useState<string | null>(null)
@@ -88,6 +96,11 @@ export function LoopViewTab({
 	// Shares the file's cache entry with the frame below, so this costs no second load.
 	const { data: file } = useFile(workspaceId, fileId)
 	const isDeck = useMemo(() => (file ? isDeckView(file) : false), [file])
+	const usesPeriod = useMemo(() => {
+		if (!file || !file.mimeType.toLowerCase().startsWith('text/html')) return false
+		const read = readViewSources(file.content)
+		return read.ok && read.usesPeriod
+	}, [file])
 	const trimmed = draft.trim()
 	// Filled by the view on screen; the page asks it for its pages only when Export is chosen.
 	const exportRef = useRef<(() => Promise<ExportPage[]>) | null>(null)
@@ -145,6 +158,9 @@ export function LoopViewTab({
 				name !== undefined && <h2 className="text-sm font-semibold text-foreground">{name}</h2>
 			)}
 			<span className="flex-1" />
+			{usesPeriod && period && onPeriodChange && (
+				<PeriodPicker value={period} onChange={onPeriodChange} />
+			)}
 			{exportFailed && (
 				<span role="alert" className="text-xs text-error">
 					{EXPORT_FAILED_MESSAGE}
@@ -256,6 +272,7 @@ export function LoopViewTab({
 						onRefreshingChange={setRefreshing}
 						reloadToken={reloadToken}
 						exportRef={exportRef}
+						period={period}
 					/>
 				</div>
 				{panel && !isMobile ? (

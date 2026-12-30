@@ -77,9 +77,9 @@ function measure(link: Locator) {
 			const rect = range.getBoundingClientRect()
 			comma = { top: rect.top, left: rect.left }
 		}
-		const dots = Array.from(el.querySelectorAll<HTMLElement>('span.rounded-full'))
-		const statusDot = dots[dots.length - 1]
-		const dotStyle = statusDot ? getComputedStyle(statusDot) : null
+		const rings = Array.from(el.querySelectorAll<SVGElement>('svg[viewBox="0 0 18 18"]'))
+		const statusRing = rings[rings.length - 1]
+		const ringStyle = statusRing ? getComputedStyle(statusRing) : null
 		return {
 			label: el.querySelector(':scope > span')?.textContent ?? '',
 			fontSize: style.fontSize,
@@ -95,11 +95,10 @@ function measure(link: Locator) {
 				? { top: last.top, bottom: last.bottom, left: last.left, right: last.right }
 				: null,
 			comma,
-			dotCount: dots.length,
-			dotColor: dotStyle?.color ?? null,
-			dotBackground: dotStyle?.backgroundColor ?? null,
-			dotWidth: statusDot ? statusDot.getBoundingClientRect().width : 0,
-			dotHidden: statusDot?.getAttribute('aria-hidden') ?? null,
+			ringCount: rings.length,
+			ringColor: ringStyle?.color ?? null,
+			ringWidth: statusRing ? statusRing.getBoundingClientRect().width : 0,
+			ringHidden: statusRing?.getAttribute('aria-hidden') ?? null,
 		}
 	})
 }
@@ -149,12 +148,12 @@ test.describe('Chat — a chip is a plate of text that wraps with the sentence',
 						expect(piece.right - piece.left).toBeGreaterThan(Number.parseFloat(m.fontSize) * 2)
 					}
 
-					// The status dot: 0.4em wide, in the status colour, hidden from assistive tech.
-					expect(m.dotCount).toBe(1)
-					expect(m.dotHidden).toBe('true')
-					expect(m.dotBackground).toBe(m.dotColor)
-					expect(m.dotBackground).not.toBe('rgba(0, 0, 0, 0)')
-					expect(Math.abs(m.dotWidth - Number.parseFloat(m.fontSize) * 0.4)).toBeLessThan(0.6)
+					// The status ring, not the type icon before the name: 0.95em wide, in ink, hidden from assistive tech (the
+					// chip's own name already says the status).
+					expect(m.ringCount).toBe(1)
+					expect(m.ringHidden).toBe('true')
+					expect(m.ringColor).not.toBe('rgba(0, 0, 0, 0)')
+					expect(Math.abs(m.ringWidth - Number.parseFloat(m.fontSize) * 0.95)).toBeLessThan(0.6)
 
 					// The name: whole, except a long dash (short name) and the cut at 90.
 					if (spec.shown) expect(m.label).toBe(spec.shown)

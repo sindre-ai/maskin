@@ -1,3 +1,4 @@
+import { CHIEF_ID, OUTREACH_ID, PRIYA_ID } from './actor-ids.mjs'
 import { CONTOSO_ROOM, keyConnected, mustKeepMore } from './must-keep-fixtures.mjs'
 import { addPerfRoom, perfOverrides } from './perf-fixtures.mjs'
 
@@ -5,18 +6,30 @@ import { addPerfRoom, perfOverrides } from './perf-fixtures.mjs'
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 export const WORKSPACE_ID = uuid(1)
 export const ME = { id: uuid(2), name: 'Sindre Aasen', email: 'sindre@northwind.example' }
-const CHIEF = uuid(3)
-const PRIYA = uuid(4)
-const OUTREACH_AGENT = uuid(5)
+const CHIEF = CHIEF_ID
+const PRIYA = PRIYA_ID
+const OUTREACH_AGENT = OUTREACH_ID
 
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
 const DAY = 24 * 60
 
 const actors = [
 	{ id: ME.id, name: ME.name, type: 'human', email: ME.email, isSystem: false },
-	{ id: CHIEF, name: 'Chief of Staff', type: 'agent', isSystem: true },
+	{
+		id: CHIEF,
+		name: 'Chief of Staff',
+		type: 'agent',
+		isSystem: true,
+		description: 'Keeps the work moving and asks you only when it needs a call.',
+	},
 	{ id: PRIYA, name: 'Priya Rao', type: 'human' },
-	{ id: OUTREACH_AGENT, name: 'Outreach', type: 'agent', isSystem: false },
+	{
+		id: OUTREACH_AGENT,
+		name: 'Outreach',
+		type: 'agent',
+		isSystem: false,
+		description: 'Follow-ups to open leads, and the replies that come back.',
+	},
 ]
 
 // ── For you: three decisions waiting on the reader ────────────────────────────────────────────
@@ -44,11 +57,11 @@ const decisions = [
 		obj: object(100, 'insight', 'Northwind renewal risk', 'open'),
 		at: 12,
 		content:
-			"Seven follow-ups to Northwind are drafted and approved by Sales. Sending now reaches them before Thursday's review.",
+			"Seven follow-ups to Northwind are drafted and ready to send. Sending now reaches them before Thursday's review.",
 		decision: {
 			title: 'Send 7 follow-ups to Northwind?',
 			summary:
-				"Seven follow-ups to Northwind are drafted and approved by Sales. Sending now reaches them before Thursday's review.",
+				"Seven follow-ups to Northwind are drafted and ready to send. Sending now reaches them before Thursday's review.",
 			ask: 'Send them today?',
 			options: [
 				{
@@ -70,21 +83,21 @@ const decisions = [
 		obj: object(101, 'bet', 'Q4 webinar', 'active'),
 		at: 2 * DAY,
 		content:
-			'The Q4 webinar campaign needs $2,400 for ads and a speaker fee. Signups are at 210 of 600.',
+			'The Q4 webinar campaign needs budget for ads and a speaker fee. Signups are at 210 of 600.',
 		decision: {
 			title: 'Approve the Q4 webinar spend?',
 			summary:
-				'The Q4 webinar campaign needs $2,400 for ads and a speaker fee. Signups are at 210 of 600.',
-			ask: 'Approve the spend?',
+				'The Q4 webinar campaign needs budget for ads and a speaker fee. Signups are at 210 of 600.',
+			ask: 'Approve the budget?',
 			options: [
 				{
-					label: 'Approve $2,400',
+					label: 'Approve the budget',
 					consequences: ['Charges real cards', 'Cannot be undone'],
 					recommended: true,
 					destructive: true,
 				},
 				{
-					label: 'Approve $1,200 first',
+					label: 'Approve half first',
 					consequences: ['Half now, half at 400 signups'],
 					recommended: false,
 					destructive: false,
@@ -129,6 +142,14 @@ const decisions = [
 			],
 		},
 	},
+]
+
+// Items that wait on no one, so the Items list is full. Nothing here is a decision: the For you
+// feed and its tab badge read `decisions` only.
+const extraItems = [
+	{ ...object(103, 'task', 'Onboarding checklist', 'in_progress'), unread_count: 0 },
+	{ ...object(104, 'bet', 'Support reply times', 'active'), unread_count: 0 },
+	{ ...object(105, 'insight', 'Late invoices by month', 'open'), unread_count: 0 },
 ]
 
 function unreadFeed(item) {
@@ -199,6 +220,36 @@ const flows = [
 		open: 4,
 		closed: 6,
 		headline: 'Pipeline steady',
+	},
+	{
+		n: 204,
+		name: 'Onboarding',
+		pill: 'supervised',
+		status: 'supervised',
+		waiting: 0,
+		open: 3,
+		closed: 8,
+		headline: 'Setup time halved',
+	},
+	{
+		n: 205,
+		name: 'Support',
+		pill: 'supervised',
+		status: 'supervised',
+		waiting: 0,
+		open: 5,
+		closed: 12,
+		headline: 'Replies come faster',
+	},
+	{
+		n: 206,
+		name: 'Invoicing',
+		pill: 'supervised',
+		status: 'supervised',
+		waiting: 0,
+		open: 2,
+		closed: 7,
+		headline: 'Fewer late payments',
 	},
 ]
 
@@ -458,7 +509,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 						to_status: 'in_review',
 					},
 					actionPrompt: 'Review the task and say what is missing.',
-					targetActorId: uuid(3),
+					targetActorId: CHIEF,
 					enabled: true,
 					metadata: null,
 					createdBy: uuid(2),
@@ -472,7 +523,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 					type: 'cron',
 					config: { expression: '0 9 * * 1' },
 					actionPrompt: 'Summarise the pipeline for the week.',
-					targetActorId: uuid(5),
+					targetActorId: OUTREACH_AGENT,
 					enabled: true,
 					metadata: null,
 					createdBy: uuid(2),
@@ -493,6 +544,25 @@ export function overrides({ method, path, params, query, body, base, item }) {
 		}
 	if (method === 'get' && path === '/api/actors')
 		return { body: actors.map((a) => ({ ...item, ...a })) }
+	// One actor: the agent screen opens this. The same fields the list sends, plus the detail ones.
+	const actorMatch = path.match(/^\/api\/actors\/([^/]+)$/)
+	if (method === 'get' && actorMatch) {
+		const actor = actors.find((a) => a.id === actorMatch[1])
+		if (!actor)
+			return { status: 404, body: { error: { code: 'NOT_FOUND', message: 'Actor not found' } } }
+		return {
+			body: {
+				...base,
+				...actor,
+				description: actor.description ?? null,
+				system_prompt: null,
+				tools: {},
+				memory: {},
+				skills: [],
+				agentState: 'idle',
+			},
+		}
+	}
 	// Session log reader: one finished session with a spread of envelope kinds, newest rows paged
 	// by `before` / `since` the way the real route does.
 	if (method === 'get' && path === '/api/sessions' && query.get('verbose') === 'true') {
@@ -735,6 +805,8 @@ export function overrides({ method, path, params, query, body, base, item }) {
 		}
 		const d = decisions.find((x) => x.obj.id === id)
 		if (d) return { body: { ...base, object: d.obj, events } }
+		const extra = extraItems.find((x) => x.id === id)
+		if (extra) return { body: { ...base, object: extra, events } }
 		return events.length ? { body: { ...base, events } } : null
 	}
 	if (method === 'get' && path === '/api/files') {
@@ -931,7 +1003,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 					messages: [
 						m(1, first, 'Seven follow-ups to Northwind are ready.', 30),
 						m(2, ME, 'Why not all 47 contacts?', 20),
-						m(3, first, 'Only 7 have Sales approval. The other 40 still need review.', 10),
+						m(3, first, 'Only 7 are ready to contact. The other 40 still need review.', 10),
 						...sent,
 					],
 					has_more: false,
@@ -1085,7 +1157,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 	}
 	if (method === 'get' && path === '/api/objects') {
 		return {
-			body: decisions.map((d) => ({ ...item, ...d.obj })),
+			body: [...decisions.map((d) => d.obj), ...extraItems].map((o) => ({ ...item, ...o })),
 		}
 	}
 	return null

@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useTriggers, useUpdateTrigger } from '@/hooks/use-triggers'
+import { useTriggerSummaries, useUpdateTrigger } from '@/hooks/use-triggers'
 import type { ActorResponse, TriggerResponse } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { usesItemDriverTarget } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
@@ -30,7 +31,7 @@ function sortTriggers(a: TriggerResponse, b: TriggerResponse): number {
  */
 export function AgentTriggersSection({ agent }: { agent: ActorResponse }) {
 	const { workspaceId } = useWorkspace()
-	const { data: triggers, isLoading } = useTriggers(workspaceId)
+	const { data: triggers, isLoading } = useTriggerSummaries(workspaceId)
 	const [showAll, setShowAll] = useState(false)
 	const [createOpen, setCreateOpen] = useState(false)
 	const canWrite = useCanWrite()
@@ -132,7 +133,10 @@ function TriggerCard({ trigger, workspaceId }: { trigger: TriggerResponse; works
 					onCheckedChange={(enabled) =>
 						updateTrigger.mutate(
 							{ id: trigger.id, data: { enabled } },
-							{ onError: () => toast.error(`Couldn't update ${trigger.name}`) },
+							{
+								onError: (err) =>
+									toast.error(errorSentence(err, `Couldn't update ${trigger.name}`)),
+							},
 						)
 					}
 				/>

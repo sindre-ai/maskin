@@ -15,6 +15,7 @@
 		"test:e2e": "turbo test:e2e",
 		"lint": "biome check . && node scripts/verify-billing-cap-literals.mjs",
 		"lint:fix": "biome check --write .",
+		"loops:lint": "pnpm --filter @maskin/dev loops:lint",
 		"verify:billing-caps": "node scripts/verify-billing-cap-literals.mjs",
 		"format": "biome format --write .",
 		"type-check": "turbo type-check --concurrency=4",

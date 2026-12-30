@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { StorageProvider } from '@maskin/storage'
@@ -284,6 +284,77 @@ describe('POST /sessions happy path', () => {
 
 		const skel = await readdir(join(sessionRoot, 'sess-happy'))
 		expect(skel.sort()).toEqual(['.exec-trigger', 'learnings', 'memory', 'skills', 'workspace'])
+	})
+})
+
+describe('POST /sessions with secrets', () => {
+	const REAL = 'sk_live_REAL_VALUE_0123456789'
+	const post = (
+		app: ReturnType<typeof buildApp>,
+		secretBody: unknown,
+		env: { AGENT_SERVER_SECRET: string },
+	) =>
+		app.request('/sessions', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				authorization: `Bearer ${env.AGENT_SERVER_SECRET}`,
+			},
+			body: JSON.stringify({
+				sessionId: 'sess-secret',
+				image: 'maskin/agent-base:latest',
+				env: { FOO: 'bar', KEY_X: REAL },
+				secrets: secretBody,
+			}),
+		})
+
+	it('declares a key to the engine and leaves no real value in the arguments or the session folder', async () => {
+		const seen: Array<{ args: readonly string[]; env?: Record<string, string> }> = []
+		const run = async (
+			_bin: string,
+			args: readonly string[],
+			options?: { env?: Record<string, string> },
+		) => {
+			seen.push({ args, env: options?.env })
+			return args[0] === 'list'
+				? { stdout: JSON.stringify([{ name: 'sess-secret', status: 'Running' }]), stderr: '' }
+				: { stdout: '', stderr: '' }
+		}
+		const env = makeEnv({ AGENT_SESSION_ROOT: sessionRoot })
+		const app = buildApp({
+			env,
+			storage: null,
+			msb: { msbBin: '/usr/local/bin/msb', run, sleep: async () => {}, now: () => 0 },
+		})
+		const res = await post(app, [{ name: 'KEY_X', value: REAL, hosts: ['api.example.com'] }], env)
+		expect(res.status).toBe(201)
+
+		const create = seen.find((c) => c.args[0] === 'create')
+		expect(create?.args).toContain('--secret')
+		expect(create?.args).toContain('KEY_X@api.example.com')
+		expect(create?.args.join('\n')).not.toContain(REAL)
+		expect(create?.env).toEqual({ KEY_X: REAL })
+
+		// Every file the session folder holds, the spill file included, is free of the real value.
+		const walk = async (dir: string): Promise<string[]> =>
+			(
+				await Promise.all(
+					(
+						await readdir(dir, { withFileTypes: true })
+					).map(async (e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)])),
+				)
+			).flat()
+		for (const file of await walk(join(sessionRoot, 'sess-secret'))) {
+			expect(await readFile(file, 'utf8')).not.toContain(REAL)
+		}
+	})
+
+	it('rejects a site that is not a host name with 400', async () => {
+		const { run } = makeRunner()
+		const env = makeEnv({ AGENT_SESSION_ROOT: sessionRoot })
+		const app = buildApp({ env, storage: null, msb: { msbBin: '/x', run } })
+		const res = await post(app, [{ name: 'KEY_X', value: REAL, hosts: ['10.0.0.1'] }], env)
+		expect(res.status).toBe(400)
 	})
 })
 
@@ -2101,6 +2172,52 @@ describe('stall detection wiring', () => {
 			body: JSON.stringify({ content: 'are you there?' }),
 		})
 		expect(res.status).toBe(200)
+
+		advance(60_000)
+		expect(stallTracker.counts().undelivered).toBe(1)
+	})
+
+	it('counts a turn the guest acks over POST /input/ack as delivered, with no re-dial', async () => {
+		// A healthy guest holds one heartbeated connection for the whole session
+		// and never re-dials, so `after` on a dial is not its only chance to ack.
+		const { app, stallTracker, advance } = setup()
+		stallTracker.trackSession('sess-wire-ack', { interactive: true })
+		await app.request('/sessions/sess-wire-ack/input', {
+			method: 'POST',
+			headers: auth,
+			body: JSON.stringify({ content: 'are you there?' }),
+		})
+
+		const ack = await app.request('/sessions/sess-wire-ack/input/ack?after=1', { method: 'POST' })
+		expect(ack.status).toBe(200)
+		expect(await ack.json()).toEqual({ ok: true, applied: true })
+
+		advance(60_000)
+		expect(stallTracker.counts().undelivered).toBe(0)
+	})
+
+	it('ignores an ack from another seq space and rejects a malformed one', async () => {
+		const { app, stallTracker, advance } = setup()
+		stallTracker.trackSession('sess-wire-stale', { interactive: true })
+		await app.request('/sessions/sess-wire-stale/input', {
+			method: 'POST',
+			headers: auth,
+			body: JSON.stringify({ content: 'are you there?' }),
+		})
+
+		const stale = await app.request(
+			'/sessions/sess-wire-stale/input/ack?after=1&epoch=old-process',
+			{
+				method: 'POST',
+			},
+		)
+		expect(await stale.json()).toEqual({ ok: true, applied: false })
+		for (const query of ['', '?after=0', '?after=abc']) {
+			const bad = await app.request(`/sessions/sess-wire-stale/input/ack${query}`, {
+				method: 'POST',
+			})
+			expect(bad.status).toBe(400)
+		}
 
 		advance(60_000)
 		expect(stallTracker.counts().undelivered).toBe(1)

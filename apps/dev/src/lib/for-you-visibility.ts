@@ -10,6 +10,7 @@ import {
 import { FOR_YOU_KIND, parseCommentDecision, parseForYouMetadata } from '@maskin/shared'
 import { and, eq, gte, inArray, sql } from 'drizzle-orm'
 import { TERMINAL_STATUSES } from '../services/session-lifecycle'
+import { foldCommentAmendments } from './comment-amendments'
 
 /**
  * Object statuses after which an ask about the object no longer needs anyone.
@@ -278,10 +279,13 @@ export async function loadForYouContext(
 		x.meta.source_comment_id !== undefined ? [x.meta.source_comment_id] : [],
 	)
 	const sourceRows = sourceIds.length
-		? await db
-				.select()
-				.from(events)
-				.where(and(eq(events.workspaceId, workspaceId), inArray(events.id, sourceIds)))
+		? await foldCommentAmendments(
+				db,
+				await db
+					.select()
+					.from(events)
+					.where(and(eq(events.workspaceId, workspaceId), inArray(events.id, sourceIds))),
+			)
 		: []
 	const sourceById = new Map(sourceRows.map((e) => [e.id, e]))
 

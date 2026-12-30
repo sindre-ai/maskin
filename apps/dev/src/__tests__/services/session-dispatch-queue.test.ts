@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
 	type DispatchFn,
 	type DispatchResult,
+	PREVIOUS_RUN_RETRY_MS,
+	PREVIOUS_RUN_WAIT_CAP_MS,
 	SessionDispatchQueue,
 	dispatchIdempotencyKey,
 } from '../../services/session-dispatch-queue'
@@ -305,6 +307,14 @@ vi.mock('@maskin/db/schema', () => {
 		events: {
 			_: { name: 'events' },
 		},
+		// work-read-service builds its column map from workItems when session-lifecycle loads, and
+		// work-service names both tables. The queue never reads them, so any column name is a stub.
+		workItems: new Proxy({ _: { name: 'work_items' } } as Record<string, unknown>, {
+			get: (target, prop) => (prop in target ? target[prop as string] : col(String(prop))),
+		}),
+		workItemClaims: new Proxy({ _: { name: 'work_item_claims' } } as Record<string, unknown>, {
+			get: (target, prop) => (prop in target ? target[prop as string] : col(String(prop))),
+		}),
 		// chat-notifications reads actors.metadata when it loads (the support relay marker), so the
 		// stub needs the column even though this queue never touches the actors table.
 		actors: {
@@ -449,6 +459,21 @@ describe('SessionDispatchQueue.tick — outcomes', () => {
 		expect(updated.nextAttemptAt.getTime()).toBe(Date.now() + 5_000)
 	})
 
+	it('parks the row for the delay a held launch asks for', async () => {
+		const row = aDispatchRow({ attempt: 1 })
+		const { db, dispatchRows } = makeFakeDb({ dispatchRows: [row] })
+		const queue = makeQueue(db, async () => ({ kind: 'no_capacity', retryInMs: 15_000 }), {
+			noCapacityBackoffMs: 5_000,
+		})
+
+		await queue.tick()
+
+		const updated = dispatchRows[0]
+		if (!updated) throw new Error('row missing')
+		expect(updated.attempt).toBe(1)
+		expect(updated.nextAttemptAt.getTime()).toBe(Date.now() + 15_000)
+	})
+
 	it('schedules an exponential-backoff retry on transient_failure', async () => {
 		const row = aDispatchRow({ attempt: 0 })
 		const { db, dispatchRows } = makeFakeDb({ dispatchRows: [row] })
@@ -466,6 +491,50 @@ describe('SessionDispatchQueue.tick — outcomes', () => {
 		expect(after1.lastError).toBe('connection refused')
 		// attempt 1 → 1000ms backoff
 		expect(after1.nextAttemptAt.getTime()).toBe(Date.now() + 1_000)
+	})
+
+	it('keeps waiting without spending attempts while the previous run is still ending', async () => {
+		const row = aDispatchRow({ attempt: 2, maxAttempts: 3 })
+		const { db, dispatchRows, sessionRows } = makeFakeDb({
+			dispatchRows: [row],
+			sessionRows: [aSessionRow()],
+		})
+		const queue = makeQueue(db, async () => ({
+			kind: 'transient_failure',
+			error: 'agent-server returned 409: previous_run_still_ending',
+			previousRunEnding: true,
+		}))
+
+		await queue.tick()
+
+		const after = dispatchRows[0]
+		if (!after) throw new Error('row missing')
+		expect(after.status).toBe('pending')
+		expect(after.attempt).toBe(2) // the attempt claimed for this try was handed back
+		expect(after.nextAttemptAt.getTime()).toBe(Date.now() + PREVIOUS_RUN_RETRY_MS)
+		expect(sessionRows[0]?.status).not.toBe('failed')
+	})
+
+	it('spends attempts again once the previous run has not ended within the wait cap', async () => {
+		const row = aDispatchRow({
+			attempt: 2,
+			maxAttempts: 3,
+			createdAt: new Date(Date.now() - PREVIOUS_RUN_WAIT_CAP_MS - 1_000),
+		})
+		const { db, dispatchRows, sessionRows } = makeFakeDb({
+			dispatchRows: [row],
+			sessionRows: [aSessionRow()],
+		})
+		const queue = makeQueue(db, async () => ({
+			kind: 'transient_failure',
+			error: 'agent-server returned 409: previous_run_still_ending',
+			previousRunEnding: true,
+		}))
+
+		await queue.tick()
+
+		expect(dispatchRows[0]?.status).toBe('failed')
+		expect(sessionRows[0]?.status).toBe('failed')
 	})
 
 	it('exhausting maxAttempts marks the row and the session failed', async () => {
@@ -730,6 +799,72 @@ describe('SessionDispatchQueue.tick — outcomes', () => {
 		await queue.tick()
 
 		expect(session.status).toBe('running')
+	})
+
+	// A start the agent server accepted can look failed here (lost answer, or a write that failed
+	// after it), and every retry is then refused while that first run is still going. Giving up
+	// has to end that run, or its VM stays until the server restarts.
+	it('stops the agent-server run when it gives up after exhausted retries', async () => {
+		const row = aDispatchRow({ attempt: 2, maxAttempts: 3 })
+		const session = aSessionRow()
+		const { db } = makeFakeDb({ dispatchRows: [row], sessionRows: [session] })
+		const stopRemoteRun = vi.fn().mockResolvedValue(undefined)
+		const queue = makeQueue(
+			db,
+			async () => ({ kind: 'transient_failure', error: 'previous_run_still_ending' }),
+			{ stopRemoteRun },
+		)
+
+		await queue.tick()
+
+		expect(session.status).toBe('failed')
+		expect(stopRemoteRun).toHaveBeenCalledTimes(1)
+		expect(stopRemoteRun).toHaveBeenCalledWith(session.id)
+	})
+
+	it('does not stop the run while retries are left', async () => {
+		const row = aDispatchRow({ attempt: 1, maxAttempts: 3 })
+		const { db } = makeFakeDb({ dispatchRows: [row], sessionRows: [aSessionRow()] })
+		const stopRemoteRun = vi.fn().mockResolvedValue(undefined)
+		const queue = makeQueue(db, async () => ({ kind: 'transient_failure', error: 'refused' }), {
+			stopRemoteRun,
+		})
+
+		await queue.tick()
+
+		expect(stopRemoteRun).not.toHaveBeenCalled()
+	})
+
+	it('does not stop the run of a session that already left the dispatchable states', async () => {
+		const row = aDispatchRow({ attempt: 2, maxAttempts: 3 })
+		const { db } = makeFakeDb({
+			dispatchRows: [row],
+			sessionRows: [aSessionRow({ status: 'running' })],
+		})
+		const stopRemoteRun = vi.fn().mockResolvedValue(undefined)
+		const queue = makeQueue(db, async () => ({ kind: 'transient_failure', error: 'boom' }), {
+			stopRemoteRun,
+		})
+
+		await queue.tick()
+
+		expect(stopRemoteRun).not.toHaveBeenCalled()
+	})
+
+	it('still fails the session when stopping the run throws', async () => {
+		const row = aDispatchRow({ attempt: 2, maxAttempts: 3 })
+		const session = aSessionRow()
+		const { db, dispatchRows } = makeFakeDb({ dispatchRows: [row], sessionRows: [session] })
+		const stopRemoteRun = vi.fn().mockRejectedValue(new Error('agent server unreachable'))
+		const queue = makeQueue(db, async () => ({ kind: 'transient_failure', error: 'boom' }), {
+			stopRemoteRun,
+		})
+
+		await queue.tick()
+
+		expect(stopRemoteRun).toHaveBeenCalledTimes(1)
+		expect(session.status).toBe('failed')
+		expect(dispatchRows[0]?.status).toBe('failed')
 	})
 
 	// Regression: the UPDATE and the `session_failed` insert used to share one

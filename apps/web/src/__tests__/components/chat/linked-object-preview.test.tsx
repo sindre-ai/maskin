@@ -370,7 +370,8 @@ describe('LinkedObjectCard', () => {
 		renderCard({ conversationId: CHAT, agentId: AGENT })
 		// A task starts folded.
 		expect(screen.queryByLabelText('Status')).not.toBeInTheDocument()
-		expect(screen.getByText('in review')).toBeInTheDocument()
+		expect(screen.getByText('In review', { selector: 'span' })).toBeInTheDocument()
+		expect(screen.getByRole('img', { name: 'Status in review' })).toBeInTheDocument()
 		await expand()
 		expect(screen.getByLabelText('Status')).toBeInTheDocument()
 	})
@@ -828,7 +829,7 @@ describe('LinkedObjectCard folded cards', () => {
 		await userEvent.click(screen.getByText('LinkedIn note to Catja'))
 		expect(screen.getByText(/tillykke med fusionen/)).toBeInTheDocument()
 		// Open: the quiet line above the title names who has it.
-		expect(screen.getByText('Driver Developer')).toBeInTheDocument()
+		expect(screen.getByText('Developer')).toBeInTheDocument()
 	})
 
 	it('keeps a draft that waits for Approve open as the draft card', () => {

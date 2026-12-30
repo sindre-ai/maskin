@@ -1,13 +1,9 @@
+import { compareTags } from '@maskin/shared'
+
 /** The catch-all team for an agent with no tags. */
 export const NO_TEAM = 'No team'
 
-/** Tags compare without regard to case, digits by value: "team 2" before "Team 10". */
-export function compareTags(a: string, b: string): number {
-	return (
-		a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }) ||
-		(a < b ? -1 : a > b ? 1 : 0)
-	)
-}
+export { compareTags }
 
 /**
  * Each agent's team: its first tag (see `compareTags`), else the catch-all. Tags that differ

@@ -1,0 +1,20 @@
+{
+	"name": "maskin",
+	"displayName": "Maskin",
+	"version": "1.0.0",
+	"description": "Connect Claude to your Maskin workspace and run the product discovery flow: customer signal becomes insights, shaped bets and tasks on one graph. Includes a skill on how to work in a Maskin workspace.",
+	"author": {
+		"name": "Maskin",
+		"email": "ai@maskin.io",
+		"url": "https://maskin.io/?utm_source=claude"
+	},
+	"homepage": "https://maskin.io/?utm_source=claude",
+	"repository": "https://github.com/sindre-ai/maskin",
+	"license": "Apache-2.0",
+	"keywords": ["maskin", "mcp", "product-discovery", "bets", "tasks", "insights", "flows"],
+	"icon": "./assets/logo.svg",
+	"documentationUrl": "https://maskin.io/docs/?utm_source=claude",
+	"supportUrl": "https://maskin.io/support?utm_source=claude",
+	"privacyPolicyUrl": "https://maskin.io/privacy?utm_source=claude",
+	"termsOfServiceUrl": "https://maskin.io/terms?utm_source=claude"
+}

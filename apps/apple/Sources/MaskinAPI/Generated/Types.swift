@@ -11,6 +11,13 @@ public import struct Foundation.Date
 #endif
 /// A type that performs HTTP operations defined by the OpenAPI document.
 public protocol APIProtocol: Sendable {
+    /// Look up the state of a GitHub pull request or issue
+    ///
+    /// Answers only for an owner this workspace has an active GitHub connection for. Every other case is { ok: false }, with no reason given.
+    ///
+    /// - Remark: HTTP `GET /api/github-link-lookup`.
+    /// - Remark: Generated from `#/paths//api/github-link-lookup/get`.
+    func get_sol_api_sol_github_hyphen_link_hyphen_lookup(_ input: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input) async throws -> Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output
     /// List objects
     ///
     /// - Remark: HTTP `GET /api/objects`.
@@ -554,6 +561,16 @@ public protocol APIProtocol: Sendable {
     /// - Remark: HTTP `POST /api/sessions`.
     /// - Remark: Generated from `#/paths//api/sessions/post`.
     func post_sol_api_sol_sessions(_ input: Operations.post_sol_api_sol_sessions.Input) async throws -> Operations.post_sol_api_sol_sessions.Output
+    /// Per-agent session counts, cost and latest status for the workspace
+    ///
+    /// - Remark: HTTP `GET /api/sessions/stats`.
+    /// - Remark: Generated from `#/paths//api/sessions/stats/get`.
+    func get_sol_api_sol_sessions_sol_stats(_ input: Operations.get_sol_api_sol_sessions_sol_stats.Input) async throws -> Operations.get_sol_api_sol_sessions_sol_stats.Output
+    /// Sessions that are pending, queued, starting, running or snapshotting
+    ///
+    /// - Remark: HTTP `GET /api/sessions/active`.
+    /// - Remark: Generated from `#/paths//api/sessions/active/get`.
+    func get_sol_api_sol_sessions_sol_active(_ input: Operations.get_sol_api_sol_sessions_sol_active.Input) async throws -> Operations.get_sol_api_sol_sessions_sol_active.Output
     /// Get session details
     ///
     /// - Remark: HTTP `GET /api/sessions/{id}`.
@@ -772,6 +789,21 @@ public protocol APIProtocol: Sendable {
 
 /// Convenience overloads for operation inputs.
 extension APIProtocol {
+    /// Look up the state of a GitHub pull request or issue
+    ///
+    /// Answers only for an owner this workspace has an active GitHub connection for. Every other case is { ok: false }, with no reason given.
+    ///
+    /// - Remark: HTTP `GET /api/github-link-lookup`.
+    /// - Remark: Generated from `#/paths//api/github-link-lookup/get`.
+    public func get_sol_api_sol_github_hyphen_link_hyphen_lookup(
+        query: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Query,
+        headers: Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input.Headers
+    ) async throws -> Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Output {
+        try await get_sol_api_sol_github_hyphen_link_hyphen_lookup(Operations.get_sol_api_sol_github_hyphen_link_hyphen_lookup.Input(
+            query: query,
+            headers: headers
+        ))
+    }
     /// List objects
     ///
     /// - Remark: HTTP `GET /api/objects`.
@@ -2164,6 +2196,20 @@ extension APIProtocol {
             headers: headers,
             body: body
         ))
+    }
+    /// Per-agent session counts, cost and latest status for the workspace
+    ///
+    /// - Remark: HTTP `GET /api/sessions/stats`.
+    /// - Remark: Generated from `#/paths//api/sessions/stats/get`.
+    public func get_sol_api_sol_sessions_sol_stats(headers: Operations.get_sol_api_sol_sessions_sol_stats.Input.Headers) async throws -> Operations.get_sol_api_sol_sessions_sol_stats.Output {
+        try await get_sol_api_sol_sessions_sol_stats(Operations.get_sol_api_sol_sessions_sol_stats.Input(headers: headers))
+    }
+    /// Sessions that are pending, queued, starting, running or snapshotting
+    ///
+    /// - Remark: HTTP `GET /api/sessions/active`.
+    /// - Remark: Generated from `#/paths//api/sessions/active/get`.
+    public func get_sol_api_sol_sessions_sol_active(headers: Operations.get_sol_api_sol_sessions_sol_active.Input.Headers) async throws -> Operations.get_sol_api_sol_sessions_sol_active.Output {
+        try await get_sol_api_sol_sessions_sol_active(Operations.get_sol_api_sol_sessions_sol_active.Input(headers: headers))
     }
     /// Get session details
     ///

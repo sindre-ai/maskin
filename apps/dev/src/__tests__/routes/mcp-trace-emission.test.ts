@@ -421,6 +421,84 @@ describe('MCP tool-call trace emission via /mcp', () => {
 		expect(trace?.responseBytes).toBeGreaterThan(0)
 	})
 
+	it('reads the status and a class from an API error a tool rethrew, and records request size', async () => {
+		// create_file rethrows "API error N: message", and until now that landed as 'unclassified'
+		// with no status, so the failures could not be told apart.
+		mockHandleRequest.mockImplementation(
+			async (_req: unknown, res: { end: (s: string) => void }) => {
+				res.end(
+					JSON.stringify({
+						jsonrpc: '2.0',
+						id: 1,
+						result: {
+							isError: true,
+							content: [
+								{
+									type: 'text',
+									text: 'API error 400: Request validation failed. Fields: content: Content must be base64-encoded (received 15001 characters; length is not a multiple of 4)',
+								},
+							],
+						},
+					}),
+				)
+			},
+		)
+		const app = await createApp()
+		const payload = toolCall(1, 'create_file', { name: 'a.png' })
+		await post(app, payload, {
+			'X-Maskin-Session-Id': MASKIN_SESSION_ID,
+			'Content-Length': String(JSON.stringify(payload).length),
+		})
+		const trace = traces()[0]
+		expect(trace?.ok).toBe(false)
+		expect(trace?.errorClass).toBe('invalid_base64')
+		expect(trace?.httpStatus).toBe(400)
+		expect(trace?.requestBytes).toBe(JSON.stringify(payload).length)
+	})
+
+	it('leaves the status null and the class unchanged for a failure that never reached the API', async () => {
+		mockHandleRequest.mockImplementation(
+			async (_req: unknown, res: { end: (s: string) => void }) => {
+				res.end(
+					JSON.stringify({
+						jsonrpc: '2.0',
+						id: 1,
+						result: {
+							isError: true,
+							content: [{ type: 'text', text: 'update_objects wrote nothing' }],
+						},
+					}),
+				)
+			},
+		)
+		const app = await createApp()
+		await post(app, toolCall(1, 'update_objects', {}), {
+			'X-Maskin-Session-Id': MASKIN_SESSION_ID,
+		})
+		const trace = traces()[0]
+		expect(trace?.errorClass).toBe('unclassified')
+		expect(trace?.httpStatus).toBeNull()
+	})
+
+	it('does not attribute the batch request size to each call in the batch', async () => {
+		mockHandleRequest.mockImplementation(
+			async (_req: unknown, res: { end: (s: string) => void }) => {
+				res.end(
+					JSON.stringify([
+						{ jsonrpc: '2.0', id: 1, result: { content: [] } },
+						{ jsonrpc: '2.0', id: 2, result: { content: [] } },
+					]),
+				)
+			},
+		)
+		const app = await createApp()
+		await post(app, [toolCall(1, 'list_objects', {}), toolCall(2, 'get_objects', {})], {
+			'X-Maskin-Session-Id': MASKIN_SESSION_ID,
+			'Content-Length': '120',
+		})
+		expect(traces().map((t) => t.requestBytes)).toEqual([null, null])
+	})
+
 	it('excludes the actor lookup from duration_ms', async () => {
 		// `duration_ms` must measure the tool call, not our own actor-cache
 		// miss. The lookup is awaited inside the emitter; if the clock were read
