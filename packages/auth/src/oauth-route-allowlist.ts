@@ -204,6 +204,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/mandates/rows',
 	'DELETE /api/mandates/rows/:id',
 	'POST /api/mandates/replay-preview',
+	'POST /api/mandates/tools/:id/approve-changes',
 	'GET /api/actors/:actorId/use-cases',
 	'POST /api/actors/:actorId/use-cases',
 	'DELETE /api/actors/:actorId/use-cases/:key',
