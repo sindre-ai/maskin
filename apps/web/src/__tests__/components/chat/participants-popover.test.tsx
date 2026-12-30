@@ -103,7 +103,7 @@ describe('ParticipantsPopover', () => {
 
 		expect(screen.getByText('People · 2')).toBeInTheDocument()
 		expect(screen.getByText('Agents · 2')).toBeInTheDocument()
-		expect(screen.getByText('Working now · pricing options')).toBeInTheDocument()
+		expect(screen.getByText('Working · pricing options')).toBeInTheDocument()
 		expect(screen.getAllByText('Idle').length).toBeGreaterThan(0)
 		expect(screen.getByText('You · owner of this chat')).toBeInTheDocument()
 
