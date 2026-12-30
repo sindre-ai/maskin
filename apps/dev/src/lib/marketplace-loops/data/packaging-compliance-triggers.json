@@ -1,0 +1,14 @@
+{
+	"b3a8e7d2-4c19-4e6f-9d05-7f2a1c8e3b60": {
+		"id": "b3a8e7d2-4c19-4e6f-9d05-7f2a1c8e3b60",
+		"workspaceId": "00000000-0000-0000-0000-000000000000",
+		"name": "Weekly packaging sweep (Mondays 05:00 UTC)",
+		"type": "cron",
+		"config": {
+			"expression": "0 5 * * 1"
+		},
+		"actionPrompt": "Purpose: the weekly rule and deadline sweep of the flow named Packaging compliance (find it with list_loops). You are the Packaging Compliance Manager and the flow driver. The cron is UTC (Monday 05:00 UTC). Load packaging-rules-and-deadlines and follow it. Read the Rules page titled Packaging rules and sources, linked to this flow: its Sources list is what you read. If the page does not exist yet, create it as a knowledge page linked to this flow with an empty Sources list and an empty Lines list. If the Sources list is empty, post one line on the flow the first time only, asking the owner to list the official pages to read, and stop. Read every source, save a dated copy with a hash, compare with the previous copy, update the Rules page lines (confirmed only from an official source, with link), file one insight per real change, rebuild the deadline list from confirmed lines only, and post one comment on the flow only if something changed, a source could not be read, or a deadline is inside the next 90 days. If nothing changed, say nothing. Never send anything to anyone, never give legal advice, never state a rule or date the Rules page does not mark confirmed. If a source cannot be read, name it as a gap, never as no change. If this run starts more than 6 hours after its scheduled time, do nothing and say so in one line.",
+		"targetActorId": "6c1d2f4e-9b7a-4f3e-8a52-1e5d7c0b9a41",
+		"enabled": true
+	}
+}

@@ -39,6 +39,9 @@ import marketWatchTriggersData from './data/market-watch-triggers.json'
 import meetingLoopActorsData from './data/meeting-loop-actors.json'
 import meetingLoopSkillsData from './data/meeting-loop-skills.json'
 import meetingLoopTriggersData from './data/meeting-loop-triggers.json'
+import packagingComplianceActorsData from './data/packaging-compliance-actors.json'
+import packagingComplianceSkillsData from './data/packaging-compliance-skills.json'
+import packagingComplianceTriggersData from './data/packaging-compliance-triggers.json'
 import presentationDesignerActorsData from './data/presentation-designer-actors.json'
 import presentationDesignerSkillsData from './data/presentation-designer-skills.json'
 import productDeliveryActorsData from './data/product-delivery-actors.json'
@@ -132,6 +135,7 @@ const actorsById: Record<string, ActorData> = {
 	...(productUsageActorsData as Record<string, ActorData>),
 	...(signalIntakeActorsData as Record<string, ActorData>),
 	...(supplierWatchActorsData as Record<string, ActorData>),
+	...(packagingComplianceActorsData as Record<string, ActorData>),
 }
 
 const triggersById: Record<string, TriggerData> = {
@@ -147,6 +151,7 @@ const triggersById: Record<string, TriggerData> = {
 	...(productUsageTriggersData as Record<string, TriggerData>),
 	...(signalIntakeTriggersData as Record<string, TriggerData>),
 	...(supplierWatchTriggersData as Record<string, TriggerData>),
+	...(packagingComplianceTriggersData as Record<string, TriggerData>),
 	...(workspaceImprovementsTriggersData as Record<string, TriggerData>),
 }
 
@@ -164,6 +169,7 @@ const skillsById: Record<string, SkillData> = {
 	...(productUsageSkillsData as Record<string, SkillData>),
 	...(signalIntakeSkillsData as Record<string, SkillData>),
 	...(supplierWatchSkillsData as Record<string, SkillData>),
+	...(packagingComplianceSkillsData as Record<string, SkillData>),
 	...(workspaceImprovementsSkillsData as Record<string, SkillData>),
 }
 

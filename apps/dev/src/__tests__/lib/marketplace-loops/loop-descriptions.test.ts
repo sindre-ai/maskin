@@ -6,6 +6,7 @@ import { DISCOVERY_LOOP } from '../../../lib/marketplace-loops/discovery-loop'
 import { KNOWLEDGE_WIKI_LOOP } from '../../../lib/marketplace-loops/knowledge-wiki-loop'
 import { MARKET_WATCH_LOOP } from '../../../lib/marketplace-loops/market-watch-loop'
 import { MEETING_LOOP } from '../../../lib/marketplace-loops/meeting-loop'
+import { PACKAGING_COMPLIANCE_LOOP } from '../../../lib/marketplace-loops/packaging-compliance-loop'
 import { PRESENTATION_DESIGNER_LOOP } from '../../../lib/marketplace-loops/presentation-designer-loop'
 import { PRODUCT_DELIVERY_LOOP } from '../../../lib/marketplace-loops/product-delivery-loop'
 import { PRODUCT_RELEASE_LOOP } from '../../../lib/marketplace-loops/product-release-loop'
@@ -28,6 +29,7 @@ const BUNDLES = [
 	PRODUCT_USAGE_LOOP,
 	SIGNAL_INTAKE_LOOP,
 	SUPPLIER_WATCH_LOOP,
+	PACKAGING_COMPLIANCE_LOOP,
 	WORKSPACE_IMPROVEMENTS_LOOP,
 ]
 

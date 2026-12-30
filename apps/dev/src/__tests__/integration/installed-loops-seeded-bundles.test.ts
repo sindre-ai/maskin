@@ -142,6 +142,7 @@ describe('Marketplace install — seeded bundle end-to-end', () => {
 		'accounting-loop',
 		'signal-intake-flow',
 		'supplier-watch-loop',
+		'packaging-compliance-loop',
 	] as const
 
 	for (const slug of BUNDLE_SLUGS) {
