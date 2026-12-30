@@ -13,10 +13,13 @@ contain renders. A row passing is necessary, not sufficient. Each row below stat
 ## Rules
 
 1. **Run them before opening a design PR, and paste the result in the PR body.** The "Apple must-keep UI tests"
-   workflow runs them on a hosted Mac when a PR changes the tests, the demo server or the script (it is not a
-   required check, and takes 30 to 40 minutes). Run it by hand from the Actions tab when your PR touches none of
-   those, or run `apps/apple/scripts/run-must-keep.sh` on a Mac (starts the demo server on a free port, runs the
-   tests, stops it). They do not run nightly.
+   workflow runs them on a hosted Mac when a PR changes the iPhone app code (`Apps/Maskin`, `Sources`,
+   `project.yml`), the tests, the demo server or the script, and **every night at 04:30 UTC on main**. It is not a
+   required check (a required check with path filters blocks every PR where it does not run, and each run takes
+   30 to 40 minutes on a Mac), so the nightly run is the guard for anything the path filter misses. Run it by hand
+   from the Actions tab when your PR touches none of those, or run `apps/apple/scripts/run-must-keep.sh` on a Mac
+   (starts the demo server on a free port, runs the tests, stops it). A red nightly run is listed under Actions >
+   Apple must-keep UI tests (filter: event schedule); see rule 9.
 2. **A redesign PR must not make any row fail.**
 3. **Never delete or loosen a test to get a PR through.** If a feature is removed or moved on
    purpose, change its row here **and** its test in the same PR, and say so in the PR description

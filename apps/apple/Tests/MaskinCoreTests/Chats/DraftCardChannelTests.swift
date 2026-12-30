@@ -138,14 +138,14 @@ struct DraftCardChannelTests {
 		for kind in ["linkedin_post", "instagram_post", "facebook_post"] {
 			#expect(post(kind).declineLabel == "Don't post")
 			#expect(post(kind).readFullLabel == "Read full post to approve")
-			#expect(post(kind).progressLabel == "Approving...")
+			#expect(post(kind).progressLabel == "Approving\u{2026}")
 		}
 		#expect(post("email").declineLabel == "Don't send")
 		#expect(post("email").readFullLabel == "Read full draft to send")
-		#expect(post("email").progressLabel == "Sending...")
+		#expect(post("email").progressLabel == "Sending\u{2026}")
 		#expect(DraftCardChannel.overLimitLine(63) == "This is 63 characters over the limit. Shorten it to approve.")
 		#expect(DraftCardChannel.dontSendLabel == "Don't send")
-		#expect(DraftCardChannel.sendingLabel == "Sending...")
+		#expect(DraftCardChannel.sendingLabel == "Sending\u{2026}")
 		#expect(DraftCardChannel.previewLineLimit == 2)
 		#expect(DraftCardChannel.showFullDraftLabel == "Show full draft")
 		#expect(DraftCardChannel.hideDraftLabel == "Hide draft")

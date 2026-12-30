@@ -519,7 +519,8 @@ describe('MessageBubble', () => {
 		)
 		expect(screen.queryByText(address, { exact: false })).not.toBeInTheDocument()
 		const chip = screen.getByRole('link', { name: 'Settings: Billing' })
-		expect(chip).toHaveAttribute('href', '/ws-1/settings/billing')
+		// The router mock leaves the route pattern unfilled.
+		expect(chip).toHaveAttribute('href', '/$workspaceId/settings/billing')
 		expect(chip).toHaveAttribute('target', '_blank')
 		expect(container.querySelector('.bg-secondary')).toContainElement(chip)
 	})
@@ -537,7 +538,7 @@ describe('MessageBubble', () => {
 			const { unmount } = renderBubble(own)
 			expect(screen.getByRole('link', { name: 'Settings: Keys' })).toHaveAttribute(
 				'href',
-				'/ws-1/settings/keys',
+				'/$workspaceId/settings/keys',
 			)
 			unmount()
 			workspaceState.enterprise = false
@@ -561,8 +562,28 @@ describe('MessageBubble', () => {
 			}),
 		)
 		expect(screen.queryByText(address, { exact: false })).not.toBeInTheDocument()
-		const chip = screen.getByRole('link', { name: 'Launch plan' })
+		const chip = screen.getByRole('link', { name: 'Chat: Launch plan' })
 		expect(container.querySelector('.bg-secondary')).toContainElement(chip)
+		// The same muted plate an agent's message draws, opening in a new tab.
+		expect(chip.className).toContain('bg-(--chip-plate,var(--color-muted))')
+		expect(chip.className).not.toContain('bg-foreground/10')
+		expect(chip).toHaveAttribute('target', '_blank')
+	})
+
+	it('draws a flow link in your own message as the same chip an agent message draws', () => {
+		const id = '9b1c7a3e-52d4-4c0e-8f11-6a2d3e4f5a6b'
+		renderBubble(
+			buildMessage({
+				actorId: 'me',
+				actorName: 'Me',
+				actorType: 'human',
+				content: `see https://maskin.io/ws-1/loops/${id}`,
+			}),
+		)
+		// Until the flow loads the chip is its own link, on the muted plate, in a new tab.
+		const chip = screen.getByRole('link', { name: 'Flow' })
+		expect(chip.className).toContain('bg-(--chip-plate,var(--color-muted))')
+		expect(chip).toHaveAttribute('target', '_blank')
 	})
 
 	it('draws a chat link alone on its line as a chat card, and one in a sentence as a chip', () => {

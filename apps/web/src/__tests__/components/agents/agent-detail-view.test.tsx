@@ -31,12 +31,7 @@ vi.mock('@/hooks/use-sessions', async (importOriginal) => ({
 	useStopSession: () => ({ mutate: vi.fn(), isPending: false }),
 	useActiveWorkspaceSessions: () => ({ data: undefined }),
 }))
-vi.mock('@/hooks/use-triggers', () => ({ useTriggerSummaries: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-loops', () => ({ useLoops: () => ({ data: [] }) }))
-vi.mock('@/hooks/use-objects', async (importOriginal) => ({
-	...(await importOriginal<typeof import('@/hooks/use-objects')>()),
-	useObjectFacets: () => ({ data: { total: 8 } }),
-}))
 
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@tanstack/react-router')>()),
@@ -48,9 +43,6 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 // asserted where it actually surfaces to the user.
 vi.mock('@/components/agents/agent-usage-block', () => ({
 	AgentUsageBlock: () => null,
-}))
-vi.mock('@/components/agents/agent-sessions-section', () => ({
-	AgentSessionsSection: () => null,
 }))
 vi.mock('@/components/agents/agent-triggers-section', () => ({
 	AgentTriggersSection: () => null,
@@ -84,9 +76,6 @@ vi.mock('@/components/agents/agent-setup-line', () => ({
 		</button>
 	),
 }))
-vi.mock('@/components/agents/agent-composer', () => ({
-	AgentComposer: () => <textarea aria-label="Message composer" />,
-}))
 
 beforeEach(() => {
 	sessionsMock.data = []
@@ -97,23 +86,33 @@ beforeEach(() => {
 	navigateMock.mockReset()
 })
 
+const renderView = (
+	agent: ReturnType<typeof buildActorResponse>,
+	props: Partial<React.ComponentProps<typeof AgentDetailView>> = {},
+	workspace: Record<string, unknown> = {},
+) =>
+	render(<AgentDetailView agent={agent} {...props} />, {
+		wrapper: createWorkspaceWrapper(workspace, { renderPageHeader: true }),
+	})
+
+const openMenu = (user: ReturnType<typeof userEvent.setup>) =>
+	user.click(screen.getByRole('button', { name: 'More actions' }))
+
 describe('AgentDetailView delete action', () => {
-	it('exposes a Delete agent icon-button next to the enable/disable switch', () => {
-		const agent = buildActorResponse({ id: 'agent-1', type: 'agent', name: 'Planner' })
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
-		expect(screen.getByRole('button', { name: 'Delete agent' })).toBeInTheDocument()
+	it('keeps Delete agent in the ··· menu, not as a bar button', async () => {
+		const user = userEvent.setup()
+		renderView(buildActorResponse({ id: 'agent-1', type: 'agent', name: 'Planner' }))
+		expect(screen.queryByRole('button', { name: 'Delete agent' })).toBeNull()
+		await openMenu(user)
+		expect(await screen.findByRole('menuitem', { name: 'Delete agent' })).toBeInTheDocument()
 	})
 
 	it('asks for inline confirmation before firing the mutation', async () => {
 		const user = userEvent.setup()
-		const agent = buildActorResponse({ id: 'agent-2', type: 'agent', name: 'Planner' })
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
+		renderView(buildActorResponse({ id: 'agent-2', type: 'agent', name: 'Planner' }))
 
-		await user.click(screen.getByRole('button', { name: 'Delete agent' }))
+		await openMenu(user)
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete agent' }))
 
 		expect(screen.getByText('Delete this agent?')).toBeInTheDocument()
 		expect(deleteMutate).not.toHaveBeenCalled()
@@ -127,12 +126,14 @@ describe('AgentDetailView delete action', () => {
 	it('closes the confirm and navigates to the agents index right away, without waiting for the delete', async () => {
 		const user = userEvent.setup()
 		const workspaceId = '11111111-1111-4111-8111-111111111111'
-		const agent = buildActorResponse({ id: 'agent-3', type: 'agent', name: 'Planner' })
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({ id: workspaceId }, { renderPageHeader: true }),
-		})
+		renderView(
+			buildActorResponse({ id: 'agent-3', type: 'agent', name: 'Planner' }),
+			{},
+			{ id: workspaceId },
+		)
 
-		await user.click(screen.getByRole('button', { name: 'Delete agent' }))
+		await openMenu(user)
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete agent' }))
 		await user.click(screen.getByRole('button', { name: 'Confirm' }))
 
 		// deleteMutate never calls back, so this navigation is not tied to onSuccess.
@@ -144,31 +145,31 @@ describe('AgentDetailView delete action', () => {
 		expect(screen.queryByText('Delete this agent?')).toBeNull()
 	})
 
-	it('cancels back to the trash icon without firing the mutation', async () => {
+	it('cancels the confirm without firing the mutation', async () => {
 		const user = userEvent.setup()
-		const agent = buildActorResponse({ id: 'agent-4', type: 'agent', name: 'Planner' })
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
+		renderView(buildActorResponse({ id: 'agent-4', type: 'agent', name: 'Planner' }))
 
-		await user.click(screen.getByRole('button', { name: 'Delete agent' }))
+		await openMenu(user)
+		await user.click(await screen.findByRole('menuitem', { name: 'Delete agent' }))
 		await user.click(screen.getByRole('button', { name: 'Cancel' }))
 
 		expect(deleteMutate).not.toHaveBeenCalled()
-		expect(screen.getByRole('button', { name: 'Delete agent' })).toBeInTheDocument()
+		expect(screen.queryByText('Delete this agent?')).toBeNull()
 	})
 
-	it('hides the delete affordance for system agents', () => {
-		const agent = buildActorResponse({
-			id: 'system-agent',
-			type: 'agent',
-			name: 'Workspace Coach',
-			isSystem: true,
-		})
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
-		expect(screen.queryByRole('button', { name: 'Delete agent' })).toBeNull()
+	it('hides the delete affordance for system agents', async () => {
+		const user = userEvent.setup()
+		renderView(
+			buildActorResponse({
+				id: 'system-agent',
+				type: 'agent',
+				name: 'Workspace Coach',
+				isSystem: true,
+			}),
+		)
+		await openMenu(user)
+		expect(await screen.findByRole('menuitem', { name: 'Disable agent' })).toBeInTheDocument()
+		expect(screen.queryByRole('menuitem', { name: 'Delete agent' })).toBeNull()
 	})
 })
 
@@ -176,10 +177,11 @@ describe('AgentDetailView message and disabled banner', () => {
 	it('sends the header Message button to the agent chat', async () => {
 		const user = userEvent.setup()
 		const workspaceId = '11111111-1111-4111-8111-111111111111'
-		const agent = buildActorResponse({ id: 'agent-5', type: 'agent', name: 'Planner' })
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({ id: workspaceId }, { renderPageHeader: true }),
-		})
+		renderView(
+			buildActorResponse({ id: 'agent-5', type: 'agent', name: 'Planner' }),
+			{},
+			{ id: workspaceId },
+		)
 
 		await user.click(screen.getByRole('button', { name: 'Message' }))
 
@@ -191,22 +193,13 @@ describe('AgentDetailView message and disabled banner', () => {
 	})
 
 	it('explains a disabled agent and shows nothing for an active one', () => {
-		const paused = buildActorResponse({
-			id: 'agent-6',
-			type: 'agent',
-			name: 'Planner',
-			agentState: 'paused',
-		})
-		const { unmount } = render(<AgentDetailView agent={paused} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
+		const { unmount } = renderView(
+			buildActorResponse({ id: 'agent-6', type: 'agent', name: 'Planner', agentState: 'paused' }),
+		)
 		expect(screen.getByText(/Disabled\. Running sessions were held/)).toBeInTheDocument()
 		unmount()
 
-		const active = buildActorResponse({ id: 'agent-7', type: 'agent', name: 'Planner' })
-		render(<AgentDetailView agent={active} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
+		renderView(buildActorResponse({ id: 'agent-7', type: 'agent', name: 'Planner' }))
 		expect(screen.queryByText(/Disabled\. Running sessions/)).toBeNull()
 	})
 })
@@ -214,17 +207,13 @@ describe('AgentDetailView message and disabled banner', () => {
 describe('AgentDetailView tabs and status', () => {
 	const agent = buildActorResponse({ id: 'agent-8', type: 'agent', name: 'Reviewer' })
 
-	it('offers the five tabs and opens the one the route asks for', () => {
-		render(<AgentDetailView agent={agent} tab="computer" />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
-		expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-			'Setup',
-			'Triggers',
-			'Items8',
-			'Sessions',
-			'Computer',
-		])
+	it('draws Overview, Setup, Triggers, Items and Computer as tabs, with no Sessions tab and no counts', () => {
+		sessionsMock.data = [buildSessionResponse({ id: 's1', actorId: agent.id, status: 'completed' })]
+		renderView(agent, { tab: 'computer' })
+		const tabs = within(screen.getByRole('tablist', { name: 'Agent sections' }))
+			.getAllByRole('tab')
+			.map((t) => t.textContent)
+		expect(tabs).toEqual(['Overview', 'Setup', 'Triggers', 'Items', 'Computer'])
 		expect(screen.getByRole('tab', { name: 'Computer' })).toHaveAttribute('aria-selected', 'true')
 		expect(screen.getByText('Computer section')).toBeInTheDocument()
 	})
@@ -232,47 +221,25 @@ describe('AgentDetailView tabs and status', () => {
 	it('reports a tab change to the route', async () => {
 		const user = userEvent.setup()
 		const onTabChange = vi.fn()
-		render(<AgentDetailView agent={agent} tab="setup" onTabChange={onTabChange} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
+		renderView(agent, { tab: 'setup', onTabChange })
 		await user.click(screen.getByRole('tab', { name: 'Triggers' }))
 		expect(onTabChange).toHaveBeenCalledWith('triggers')
 	})
 
-	it('opens Setup when the route carries no tab, not the tab left open on the previous agent', async () => {
+	it('opens Overview when the route carries no tab, not the tab left open on the previous agent', async () => {
 		const user = userEvent.setup()
 		const onTabChange = vi.fn()
 		const wrapper = createWorkspaceWrapper({}, { renderPageHeader: true })
 		const { rerender } = render(
-			<AgentDetailView agent={agent} tab="sessions" onTabChange={onTabChange} />,
+			<AgentDetailView agent={agent} tab="triggers" onTabChange={onTabChange} />,
 			{ wrapper },
 		)
-		expect(screen.getByRole('tab', { name: /Sessions/ })).toHaveAttribute('aria-selected', 'true')
+		expect(screen.getByRole('tab', { name: 'Triggers' })).toHaveAttribute('aria-selected', 'true')
 		// Another agent, opened without ?tab=: the route's tab is undefined.
 		rerender(<AgentDetailView agent={agent} onTabChange={onTabChange} />)
-		expect(screen.getByRole('tab', { name: 'Setup' })).toHaveAttribute('aria-selected', 'true')
+		expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
 		await user.click(screen.getByRole('tab', { name: 'Triggers' }))
 		expect(onTabChange).toHaveBeenCalledWith('triggers')
-	})
-
-	it('shows the Working-now card for a live run', () => {
-		sessionsMock.data = [
-			buildSessionResponse({
-				id: 's-live',
-				actorId: agent.id,
-				status: 'running',
-				actionPrompt: 'Fix duplicate bookings',
-				createdAt: new Date().toISOString(),
-				startedAt: new Date().toISOString(),
-			}),
-		]
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
-		const card = screen.getByTestId('agent-working-now')
-		expect(within(card).getByText('Fix duplicate bookings')).toBeInTheDocument()
-		expect(within(card).getByRole('button', { name: 'Watch' })).toBeInTheDocument()
-		expect(within(card).getByRole('button', { name: 'Stop' })).toBeInTheDocument()
 	})
 
 	it('shows the failed banner for the newest failed run and Retry starts the same prompt again', async () => {
@@ -294,9 +261,7 @@ describe('AgentDetailView tabs and status', () => {
 				createdAt: '2026-01-02T10:00:00Z',
 			}),
 		]
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
+		renderView(agent)
 		const banner = screen.getByTestId('agent-failed-banner')
 		expect(within(banner).getByText('Reviewer stopped on its last run')).toBeInTheDocument()
 
@@ -324,123 +289,54 @@ describe('AgentDetailView tabs and status', () => {
 				createdAt: '2026-01-02T10:00:00Z',
 			}),
 		]
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
+		renderView(agent)
 		expect(screen.queryByTestId('agent-failed-banner')).toBeNull()
 	})
 
-	it('has no stats row; the counts ride on the tabs', () => {
-		sessionsMock.data = [
-			buildSessionResponse({ id: 'a', actorId: agent.id, status: 'completed' }),
-			buildSessionResponse({ id: 'b', actorId: agent.id, status: 'failed' }),
-		]
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
-		expect(screen.queryByText('Finished well')).toBeNull()
-		expect(screen.getByRole('tab', { name: 'Items 8' })).toBeInTheDocument()
-		expect(screen.getByRole('tab', { name: 'Sessions 2' })).toBeInTheDocument()
-	})
-
-	it('opens on Setup', () => {
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
-		expect(screen.getByRole('tab', { name: 'Setup' })).toHaveAttribute('aria-selected', 'true')
-	})
-})
-
-describe('AgentDetailView disable action', () => {
-	it('shows the reason the server gave when disabling fails', async () => {
-		const user = userEvent.setup()
-		const agent = buildActorResponse({ id: 'agent-3', type: 'agent', name: 'Planner' })
-		pauseMutate.mockImplementation((_id, opts) =>
-			opts.onError(new ApiError(400, 'Agent is already paused')),
-		)
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
-
-		await user.click(screen.getByRole('button', { name: 'Disable agent' }))
-		expect(toast.error).toHaveBeenCalledWith('Agent is already paused')
-	})
-
-	it('falls back to the generic line when the error has no server message', async () => {
-		const user = userEvent.setup()
-		const agent = buildActorResponse({ id: 'agent-4', type: 'agent', name: 'Planner' })
-		pauseMutate.mockImplementation((_id, opts) => opts.onError(new Error('boom')))
-		render(<AgentDetailView agent={agent} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
-
-		await user.click(screen.getByRole('button', { name: 'Disable agent' }))
-		expect(toast.error).toHaveBeenCalledWith("Couldn't disable Planner")
-	})
-})
-
-describe('AgentDetailView simpler page', () => {
-	const renderSimpler = (props: Partial<React.ComponentProps<typeof AgentDetailView>> = {}) => {
-		const agent = buildActorResponse({ id: 'agent-9', type: 'agent', name: 'Planner' })
-		return render(<AgentDetailView agent={agent} simplified tab="overview" {...props} />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
-	}
-
-	it('draws Overview, Setup, Triggers, Items and Computer as tabs, with no Sessions tab and no counts', () => {
-		sessionsMock.data = [
-			buildSessionResponse({ id: 's1', actorId: 'agent-9', status: 'completed' }),
-		]
-		renderSimpler()
-		const tabs = within(screen.getByRole('tablist', { name: 'Agent sections' }))
-			.getAllByRole('tab')
-			.map((t) => t.textContent)
-		expect(tabs).toEqual(['Overview', 'Setup', 'Triggers', 'Items', 'Computer'])
+	it('opens on Overview', () => {
+		renderView(agent)
+		expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
 		expect(screen.getByText('Overview section')).toBeInTheDocument()
-	})
-
-	it('keeps the current tabs, with no Overview, when the page is not simplified', () => {
-		const agent = buildActorResponse({ id: 'agent-9', type: 'agent', name: 'Planner' })
-		render(<AgentDetailView agent={agent} tab="setup" />, {
-			wrapper: createWorkspaceWrapper({}, { renderPageHeader: true }),
-		})
-		const tabs = within(screen.getByRole('tablist', { name: 'Agent sections' }))
-			.getAllByRole('tab')
-			.map((t) => t.textContent)
-		expect(tabs.map((t) => t?.replace(/\d+$/, ''))).toEqual([
-			'Setup',
-			'Triggers',
-			'Items',
-			'Sessions',
-			'Computer',
-		])
-		expect(screen.queryByText('Setup line')).toBeNull()
 	})
 
 	it('opens Setup from the setup line under the name', async () => {
 		const user = userEvent.setup()
 		const onTabChange = vi.fn()
-		renderSimpler({ onTabChange })
+		renderView(agent, { tab: 'overview', onTabChange })
 		await user.click(screen.getByRole('button', { name: 'Setup line' }))
 		expect(onTabChange).toHaveBeenCalledWith('setup')
 	})
+})
 
-	it('moves Disable and Delete into the ··· menu', async () => {
+describe('AgentDetailView disable action', () => {
+	it('disables the agent from the ··· menu', async () => {
 		const user = userEvent.setup()
-		renderSimpler()
-		expect(screen.queryByRole('button', { name: 'Delete agent' })).toBeNull()
-		await user.click(screen.getByRole('button', { name: 'More actions' }))
+		renderView(buildActorResponse({ id: 'agent-9', type: 'agent', name: 'Planner' }))
+		await openMenu(user)
 		await user.click(await screen.findByRole('menuitem', { name: 'Disable agent' }))
 		expect(pauseMutate).toHaveBeenCalledTimes(1)
 		expect(pauseMutate.mock.calls[0][0]).toBe('agent-9')
 	})
 
-	it('asks before deleting from the menu', async () => {
+	it('shows the reason the server gave when disabling fails', async () => {
 		const user = userEvent.setup()
-		renderSimpler()
-		await user.click(screen.getByRole('button', { name: 'More actions' }))
-		await user.click(await screen.findByRole('menuitem', { name: 'Delete agent' }))
-		expect(screen.getByText('Delete this agent?')).toBeInTheDocument()
-		expect(deleteMutate).not.toHaveBeenCalled()
+		pauseMutate.mockImplementation((_id, opts) =>
+			opts.onError(new ApiError(400, 'Agent is already paused')),
+		)
+		renderView(buildActorResponse({ id: 'agent-3', type: 'agent', name: 'Planner' }))
+
+		await openMenu(user)
+		await user.click(await screen.findByRole('menuitem', { name: 'Disable agent' }))
+		expect(toast.error).toHaveBeenCalledWith('Agent is already paused')
+	})
+
+	it('falls back to the generic line when the error has no server message', async () => {
+		const user = userEvent.setup()
+		pauseMutate.mockImplementation((_id, opts) => opts.onError(new Error('')))
+		renderView(buildActorResponse({ id: 'agent-4', type: 'agent', name: 'Planner' }))
+
+		await openMenu(user)
+		await user.click(await screen.findByRole('menuitem', { name: 'Disable agent' }))
+		expect(toast.error).toHaveBeenCalledWith("Couldn't disable Planner")
 	})
 })

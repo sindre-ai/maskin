@@ -6,10 +6,10 @@ import { QueryStateError } from '@/components/shared/query-state'
 import { RouteError } from '@/components/shared/route-error'
 import { useActor, useAgent, useCreateActor, useUpdateActor } from '@/hooks/use-actors'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { type AgentTab, parseAgentTab, resolveAgentTab } from '@/lib/agent-detail'
 import { trackAgentOpened } from '@/lib/analytics'
 import { ApiError } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
@@ -17,8 +17,7 @@ import { toast } from 'sonner'
 
 export const Route = createFileRoute('/_authed/$workspaceId/agents/$agentId')({
 	component: AgentDetailPage,
-	// `?tab=sessions` opens a tab directly; anything else is the page's first tab (Setup, or Overview on
-	// the simpler page).
+	// `?tab=setup` opens a tab directly; anything else is the page's first tab (Overview).
 	validateSearch: (search: Record<string, unknown>): { tab?: AgentTab } => ({
 		tab: parseAgentTab(search.tab),
 	}),
@@ -29,11 +28,9 @@ function AgentDetailPage() {
 	const { agentId } = Route.useParams()
 	const { tab } = Route.useSearch()
 	const navigate = Route.useNavigate()
-	// Read once, here: the simpler page and the current one are two draws of the same view.
-	const simplified = useFeatureFlag('simpler-agent-page')
 	const onTabChange = (next: AgentTab) =>
 		navigate({
-			search: { tab: next === resolveAgentTab(undefined, simplified) ? undefined : next },
+			search: { tab: next === resolveAgentTab(undefined) ? undefined : next },
 			replace: true,
 		})
 	const { workspaceId } = useWorkspace()
@@ -82,20 +79,13 @@ function AgentDetailPage() {
 	const handleUpdate = (data: Record<string, unknown>) => {
 		updateActor.mutate(
 			{ id: agentId, data },
-			{ onError: () => toast.error("Couldn't save that change") },
+			{ onError: (err) => toast.error(errorSentence(err, "Couldn't save that change")) },
 		)
 	}
 
 	// Once created, render the full document editor (fetches full detail)
 	if (isCreated) {
-		return (
-			<AgentDetailLoaded
-				agentId={agentId}
-				tab={tab}
-				onTabChange={onTabChange}
-				simplified={simplified}
-			/>
-		)
+		return <AgentDetailLoaded agentId={agentId} tab={tab} onTabChange={onTabChange} />
 	}
 
 	// Create mode — show form with all sections
@@ -118,12 +108,10 @@ function AgentDetailLoaded({
 	agentId,
 	tab,
 	onTabChange,
-	simplified,
 }: {
 	agentId: string
 	tab?: AgentTab
 	onTabChange: (tab: AgentTab) => void
-	simplified: boolean
 }) {
 	const { data: agent, isLoading, isError, error, refetch } = useActor(agentId)
 
@@ -170,12 +158,5 @@ function AgentDetailLoaded({
 		)
 	}
 
-	return (
-		<AgentDetailView
-			agent={agent}
-			tab={resolveAgentTab(tab, simplified)}
-			onTabChange={onTabChange}
-			simplified={simplified}
-		/>
-	)
+	return <AgentDetailView agent={agent} tab={resolveAgentTab(tab)} onTabChange={onTabChange} />
 }

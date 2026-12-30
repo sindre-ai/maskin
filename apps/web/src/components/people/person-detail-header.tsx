@@ -6,6 +6,7 @@ import { useUpdateActor } from '@/hooks/use-actors'
 import { useWorkspaceMembers } from '@/hooks/use-workspaces'
 import type { ActorResponse, MemberResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { ACTOR_DESCRIPTION_MAX_LENGTH } from '@maskin/shared'
 import { toast } from 'sonner'
@@ -72,7 +73,10 @@ export function PersonDetailHeader({
 						onSave={(next) =>
 							updateActor.mutate(
 								{ id: person.id, data: { description: next } },
-								{ onError: () => toast.error(`Couldn't save focus for ${person.name}`) },
+								{
+									onError: (err) =>
+										toast.error(errorSentence(err, `Couldn't save focus for ${person.name}`)),
+								},
 							)
 						}
 						fill

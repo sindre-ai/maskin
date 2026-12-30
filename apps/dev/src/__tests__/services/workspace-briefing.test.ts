@@ -22,6 +22,15 @@ describe('buildWorkspaceStartupBlock', () => {
 		expect(block).not.toContain('SESSION_LEARNING.md')
 	})
 
+	it('tells every session to own a goal, not just the turn, interactive or not', () => {
+		for (const interactive of [false, true]) {
+			const block = buildWorkspaceStartupBlock({ ...args, interactive })
+			expect(block).toContain('Own the goal, not just the turn.')
+			expect(block).toContain('leave a next step on it (set_next_step)')
+			expect(block).toContain('say what you will do if they stay silent')
+		}
+	})
+
 	it('tells unwatched runs to go ahead on reversible steps and not end on a plan, question or promise', () => {
 		const block = buildWorkspaceStartupBlock(args)
 		expect(block).toContain('Nobody is watching this run and nobody can answer mid-run')

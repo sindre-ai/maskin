@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures/auth.fixture'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
 /**
- * Items Filter button and editable pills (flag items-filter-bar): pick a custom field and two
+ * Items Filter button and editable pills: pick a custom field and two
  * values from the Filter menu, read the result as a pill, switch it to "is not", remove it.
  */
 
@@ -32,8 +32,6 @@ for (const viewport of SHIP_GATE_VIEWPORTS) {
 				})
 			}
 
-			// Test-only override, read synchronously by useFeatureFlag.
-			await page.addInitScript(() => localStorage.setItem('ff:items-filter-bar', 'on'))
 			await page.goto(`/${account.workspaceId}/objects?type=bet`)
 			await expect(page.getByText('Filter bar bet 1')).toBeVisible({ timeout: 15000 })
 

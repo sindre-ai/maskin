@@ -8,6 +8,7 @@
  * short lesson. Then one "Open Maskin" button. The rows come from digest-email-data.ts. No AI
  * call, and no message text: a chat row is the chat's name and how many new messages.
  */
+import { briefingBlockParts } from './briefing-blocks-text'
 import type {
 	DigestData,
 	DigestGroup,
@@ -197,6 +198,11 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 	const period = input.rhythm === 'weekly' ? 'week' : 'day'
 	const footerNote = `One email a ${period} instead of one per notification. It lists what is still unread when it goes out, at ${input.sendTime}.`
 
+	const briefing = briefingBlockParts(digest.briefing ?? { lastDay: null, goals: [] }, {
+		timezone,
+		urlFor: (path) => rowUrl(path, 'goals'),
+	})
+
 	const text = [
 		subject,
 		...(digest.waitingCount > 0
@@ -231,6 +237,8 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 			: []),
 		...(nextStep ? ['', 'Next step', `- ${nextStep}`] : []),
 		...(lesson ? ['', lesson] : []),
+		...(briefing.lastDay.text.length > 0 ? ['', ...briefing.lastDay.text] : []),
+		...(briefing.goals.text.length > 0 ? ['', ...briefing.goals.text] : []),
 		'',
 		`${BUTTON_LABEL}: ${buttonUrl}`,
 		...(pick
@@ -294,6 +302,8 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		...updates,
 		...(nextStep ? [sectionHeading('Next step'), nextStepLine(nextStep)] : []),
 		...(lesson ? [softBox(lesson)] : []),
+		...briefing.lastDay.html,
+		...briefing.goals.html,
 		spacer(),
 		button(buttonUrl, BUTTON_LABEL),
 		...(pick

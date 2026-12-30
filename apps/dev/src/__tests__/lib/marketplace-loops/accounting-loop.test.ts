@@ -35,7 +35,7 @@ describe('Accounting loop definition', () => {
 		expect(ACCOUNTING_LOOP.slug).toBe('accounting-loop')
 		expect(ACCOUNTING_LOOP.name).toBe('Accounting')
 		expect(ACCOUNTING_LOOP.useCase).toBe('Finance')
-		expect(ACCOUNTING_LOOP.version).toBe('1.11.0')
+		expect(ACCOUNTING_LOOP.version).toBe('1.12.0')
 		expect(ACCOUNTING_LOOP.body.length).toBeGreaterThan(0)
 	})
 
@@ -928,7 +928,7 @@ describe('Accounting loop definition', () => {
 			expect(text).toMatch(/The owner signs and files themselves: the flow does not/)
 			expect(text).toMatch(/the flow has no other review step/)
 			expect(text).toMatch(/The rule check \(skill accounting-rule-check\) is the control/)
-			expect(text).toMatch(/5\. What the owner still does\./)
+			expect(text).toMatch(/6\. What the owner still does\./)
 			expect(text).toMatch(/Prepare, sign and file the annual report/)
 			expect(text).toMatch(/you sign and file yourself/)
 			expect(yearEndTrigger()?.actionPrompt).toMatch(/the owner signs and files themselves/)
@@ -946,9 +946,35 @@ describe('Accounting loop definition', () => {
 			expect(pack()).toMatch(/Never state that anything was booked, signed, filed or approved/)
 		})
 
-		it('keeps one set of figures: none are computed in this pack', () => {
-			expect(pack()).toMatch(/Figures are not part of this version of the pack/)
-			expect(pack()).toMatch(/Do not compute figures/)
+		it('keeps one set of figures: the year_end block of get_vat_report, never a second set', () => {
+			const text = pack()
+			expect(text).toMatch(
+				/The figures come from the tool get_vat_report for the whole accounting year/,
+			)
+			expect(text).toMatch(/do not build a second set of figures/)
+			expect(text).toMatch(/get_vat_report is not a Dinero tool/)
+			expect(text).toMatch(/Do not add, subtract, round or convert anything yourself/)
+			expect(text).toMatch(/do not calculate a result, a tax amount or an annual report/)
+			expect(text).toMatch(/figures are the year_end block of get_vat_report unchanged/)
+			expect(text).toContain('| figure | amount with VAT | amount without VAT | lines |')
+			expect(text).not.toMatch(/Figures are not part of this version of the pack/)
+			expect(actorTexts().join('\n')).toMatch(/exactly as get_vat_report gives them for the year/)
+		})
+
+		it('marks each of five close-the-year checks pass or open, with what the owner does', () => {
+			const text = pack()
+			expect(text).toContain('| check | pass or open | what the owner does |')
+			expect(text).toMatch(/Five checks, each marked pass or open, never anything else/)
+			expect(text).toMatch(/1\. Bank settled\./)
+			expect(text).toMatch(/2\. Receipts and accounts in place\./)
+			expect(text).toMatch(/3\. No draft left\./)
+			expect(text).toMatch(/4\. Accruals entered\./)
+			expect(text).toMatch(/5\. VAT report complete\./)
+			expect(text).toMatch(/A check passes only on what you actually read/)
+			expect(text).toMatch(/If you could not read it, it is open and says so/)
+			expect(text).toMatch(/Say what the owner does about every open one/)
+			expect(text).toMatch(/never write that the VAT is agreed or settled/)
+			expect(text).toMatch(/Monthly close YYYY-MM/)
 		})
 
 		it('starts 60 days before the year end, once per accounting year', () => {
@@ -976,6 +1002,8 @@ describe('Accounting loop definition', () => {
 
 		it('uses only Dinero tools that are on the allowed list', () => {
 			const allowed = new Set([
+				// The gateway's own read of the flow's books, not a Dinero tool.
+				'get_vat_report',
 				'CreatePurchaseVoucher',
 				'upload_file',
 				'list_organizations',

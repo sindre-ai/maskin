@@ -5,12 +5,14 @@ import { hashFigures } from '../../../owner-approval'
 import { figuresOf, isIsoDate, readReviewLog } from './review'
 import { buildVatCheck } from './vat-check'
 import { buildVatReport } from './vat-report'
+import { buildYearEndFigures } from './year-end-figures'
 
 /**
  * get_vat_report: the one Dinero tool our gateway answers from our own books, not from Dinero.
  * The VAT report routes are for a signed-in owner, so the flow's Bookkeeper reads the same report
  * and its check through this tool when it writes the VAT check note. It reads the review log and
- * writes nothing. It returns the report lines without the receipts, plus the check.
+ * writes nothing. It returns the report lines without the receipts, plus the check, plus the same
+ * lines re-grouped as year-end figures, which the year-end pack shows (one set of figures).
  */
 
 export const DINERO_VAT_REPORT_TOOL_NAME = 'get_vat_report'
@@ -19,7 +21,7 @@ export const DINERO_APP_TOOLS = [
 	{
 		name: DINERO_VAT_REPORT_TOOL_NAME,
 		description:
-			'Reads the draft VAT report for a period and its check: the booked lines of the flow summed per VAT code, and the findings (foreign suppliers, odd rates, private costs) ranked by kroner at stake. Read only. It is a draft for checking, not the VAT return, and it files nothing: the amounts to report are the ones Dinero shows in its own VAT filing.',
+			'Reads the draft VAT report for a period and its check: the booked lines of the flow summed per VAT code, and the findings (foreign suppliers, odd rates, private costs) ranked by kroner at stake. It also returns year_end, the same lines re-grouped into sales, purchases and VAT balance, for the year-end pack. Read only. It is a draft for checking, not the VAT return, and it files nothing: the amounts to report are the ones Dinero shows in its own VAT filing.',
 		inputSchema: {
 			type: 'object',
 			properties: {
@@ -60,7 +62,11 @@ export async function answerDineroAppTool(
 	const lines = report.lines.map(({ entries, ...line }) => ({ ...line, entries: entries.length }))
 	return {
 		isError: false,
-		text: JSON.stringify({ report: { ...report, lines }, check }),
+		text: JSON.stringify({
+			report: { ...report, lines },
+			check,
+			year_end: buildYearEndFigures(report),
+		}),
 	}
 }
 

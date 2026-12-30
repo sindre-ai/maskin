@@ -62,29 +62,33 @@ test.describe('Agent detail v11 — tabs, crumb bar, banners', () => {
 			await account.api.addWorkspaceMember(account.workspaceId, agent.id)
 			await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
 
-			for (const tab of ['setup', 'triggers', 'items', 'sessions', 'computer'] as const) {
+			for (const tab of ['overview', 'setup', 'triggers', 'items', 'computer'] as const) {
 				await openAgentTab(page, tab)
 			}
 			await expect(page).toHaveURL(/tab=computer/)
 
-			// The retired Overview link lands on Setup, the first tab.
-			await page.goto(`/${account.workspaceId}/agents/${agent.id}?tab=overview`)
-			await expect(page.getByRole('tab', { name: /^Setup/ })).toHaveAttribute(
-				'aria-selected',
-				'true',
-				{ timeout: 10_000 },
-			)
-			await expect(page.getByRole('tab', { name: /^Overview/ })).toHaveCount(0)
+			// The retired Sessions link lands on Overview, the first tab. Below 640px the tab
+			// strip is hidden and Overview lists the sections instead.
+			await page.goto(`/${account.workspaceId}/agents/${agent.id}?tab=sessions`)
+			if (vp.width < 640) {
+				await expect(page.getByRole('navigation', { name: 'Agent sections' })).toBeVisible({
+					timeout: 10_000,
+				})
+			} else {
+				await expect(page.getByRole('tab', { name: /^Overview/ })).toHaveAttribute(
+					'aria-selected',
+					'true',
+					{ timeout: 10_000 },
+				)
+				await expect(page.getByRole('tab', { name: /^Sessions/ })).toHaveCount(0)
+			}
 			await expectNoHorizontalOverflow(page)
 
 			// The tab is in the URL, so a reload and a shared link land on it.
-			await page.goto(`/${account.workspaceId}/agents/${agent.id}?tab=sessions`)
-			await expect(page.getByRole('tab', { name: /^Sessions/ })).toHaveAttribute(
-				'aria-selected',
-				'true',
-				{ timeout: 10_000 },
-			)
-			await expect(page.getByRole('region', { name: 'Sessions', exact: true })).toBeVisible()
+			await page.goto(`/${account.workspaceId}/agents/${agent.id}?tab=setup`)
+			await expect(page.getByRole('region', { name: 'System prompt' })).toBeVisible({
+				timeout: 10_000,
+			})
 		})
 
 		test(`trigger switch persists and empty state offers New trigger @ ${vp.label}`, async ({
@@ -133,7 +137,7 @@ test.describe('Agent detail v11 — tabs, crumb bar, banners', () => {
 			await account.api.addWorkspaceMember(account.workspaceId, agent.id)
 			await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
 
-			// The crumb bar carries Message, Live and the enable/disable switch.
+			// The crumb bar carries Message, Live and the ··· menu.
 			const bar = page.locator('header')
 			await expect(bar.getByRole('button', { name: 'Message', exact: true })).toBeVisible({
 				timeout: 10_000,
@@ -144,7 +148,8 @@ test.describe('Agent detail v11 — tabs, crumb bar, banners', () => {
 				'Disabled. Running sessions were held where they stopped. Enable the agent to continue.',
 			)
 			await expect(banner).toHaveCount(0)
-			await page.getByRole('button', { name: 'Disable agent' }).click()
+			await page.getByRole('button', { name: 'More actions' }).click()
+			await page.getByRole('menuitem', { name: 'Disable agent' }).click()
 			await expect(banner).toBeVisible()
 
 			for (const scheme of ['light', 'dark'] as const) {
@@ -155,58 +160,6 @@ test.describe('Agent detail v11 — tabs, crumb bar, banners', () => {
 
 			await bar.getByRole('button', { name: 'Message', exact: true }).click()
 			await expect(page).toHaveURL(/\/chats\/new\?.*agentId=/, { timeout: 10_000 })
-		})
-
-		test(`Working-now card shows a live run @ ${vp.label}`, async ({ page, account }) => {
-			await page.setViewportSize({ width: vp.width, height: vp.height })
-			const agent = await account.api.createAgentActor('Live Lena')
-			await account.api.addWorkspaceMember(account.workspaceId, agent.id)
-			await mockSessions(page, agent.id, [
-				{
-					id: 'sess-live',
-					status: 'running',
-					actionPrompt: 'Fix duplicate bookings',
-					createdAt: new Date(Date.now() - 12 * 60_000).toISOString(),
-				},
-				{
-					id: 'sess-done',
-					status: 'completed',
-					actionPrompt: 'Open the pull request',
-					createdAt: '2026-01-01T00:00:00Z',
-				},
-			])
-			await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
-
-			const card = page.getByTestId('agent-working-now')
-			await expect(card).toBeVisible({ timeout: 10_000 })
-			await expect(card.getByText('Fix duplicate bookings')).toBeVisible()
-			await expect(card.getByText(/Running for/)).toBeVisible()
-			await expect(card.getByRole('button', { name: 'Watch' })).toBeVisible()
-			await expect(card.getByRole('button', { name: 'Message' })).toBeVisible()
-			await expect(card.getByRole('button', { name: 'Stop' })).toBeVisible()
-			await expectNoHorizontalOverflow(page)
-
-			for (const scheme of ['light', 'dark'] as const) {
-				await page.emulateMedia({ colorScheme: scheme })
-				await expect(card).toBeVisible()
-				await expect(card.getByRole('button', { name: 'Stop' })).toBeVisible()
-			}
-			await page.emulateMedia({ colorScheme: 'light' })
-
-			// The Sessions tab lists the runs with a status word each.
-			await openAgentTab(page, 'sessions')
-			await expect(
-				page
-					.getByRole('button', { name: /^Open Fix duplicate bookings/ })
-					.locator('..')
-					.getByText('Running', { exact: true }),
-			).toBeVisible()
-			await expect(
-				page
-					.getByRole('button', { name: /^Open Open the pull request/ })
-					.locator('..')
-					.getByText('Done'),
-			).toBeVisible()
 		})
 
 		test(`failed banner offers Retry and See log @ ${vp.label}`, async ({ page, account }) => {

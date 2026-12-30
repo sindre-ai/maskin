@@ -55,9 +55,9 @@ struct LinkedTargetCard: View {
 	/// "loop", "trigger" or "object": what the deleted card says was deleted.
 	private static func deletedKind(of target: LinkedTarget) -> String {
 		switch target.kind {
-		case .loop: "loop"
+		case .loop: "flow"
 		case .trigger: "trigger"
-		case .object, .file, .agent, .chat: "object"
+		case .object, .file, .agent, .chat: "item"
 		}
 	}
 }

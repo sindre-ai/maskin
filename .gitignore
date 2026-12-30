@@ -26,3 +26,6 @@ coverage/
 
 # Keychain local-file KEK (apps/dev/README.md, "Keychain"). Never commit.
 .data/
+
+# The Claude plugin ships its connector as .mcp.json.
+!plugins/claude/.mcp.json
