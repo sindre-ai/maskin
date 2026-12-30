@@ -1,6 +1,7 @@
 import { RelativeTime } from '@/components/shared/relative-time'
 import { Badge } from '@/components/ui/badge'
 import type { ObjectResponse } from '@/lib/api'
+import { booleanValueLabel } from '@/lib/items-filter-bar'
 import type { ColumnDef, Table } from '@tanstack/react-table'
 import { type ObjectsTableMeta, SortableHeader } from './columns'
 
@@ -40,7 +41,7 @@ function renderFieldValue(value: unknown, type: string, fieldName: string): Reac
 		case 'date':
 			return <RelativeTime date={String(value)} className="text-sm text-muted-foreground" />
 		case 'boolean':
-			return <span className="text-sm">{value ? 'Yes' : 'No'}</span>
+			return <span className="text-sm">{booleanValueLabel(value ? 'true' : 'false')}</span>
 		case 'number':
 			return <span className="text-sm tabular-nums">{String(value)}</span>
 		default:

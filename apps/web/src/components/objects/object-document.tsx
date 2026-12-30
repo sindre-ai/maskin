@@ -42,6 +42,7 @@ import { CHROME_KEY } from '@maskin/shared'
 import { useNavigate } from '@tanstack/react-router'
 import { Check, PanelRight } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ActionBanner } from '../activity/action-banner'
 import { ObjectActivity } from '../activity/object-activity'
 import { PageHeader } from '../layout/page-header'
@@ -110,15 +111,13 @@ function KnowledgeReferencesChip({
 	workspaceId: string
 	objectId: string
 }) {
+	const { t } = useTranslation('objects')
 	const { data } = useKnowledgeReferences(workspaceId, objectId)
 	const count = data?.unique_contexts ?? 0
 	if (count <= 0) return null
 	return (
-		<span
-			className="text-[11px] text-muted-foreground"
-			title="Unique bets/tasks/insights that cited this knowledge item in the last 7 days (rolling window)"
-		>
-			Referenced by {count} {count === 1 ? 'context' : 'contexts'}/week
+		<span className="text-[11px] text-muted-foreground" title={t('detail.doc.refTitle')}>
+			{t('detail.doc.refs', { count })}
 		</span>
 	)
 }
@@ -148,6 +147,7 @@ export function ObjectDocumentView({
 	contentLoaded = true,
 	heroIdentityRef,
 }: ObjectDocumentViewProps) {
+	const { t } = useTranslation('objects')
 	const canWrite = useCanWrite()
 	const [titleDraft, setTitleDraft] = useState(object.title ?? '')
 	// Reset the local title draft when navigating to a different object — this
@@ -246,7 +246,7 @@ export function ObjectDocumentView({
 						}}
 						onBlur={handleTitleBlur}
 						onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-						placeholder="Untitled"
+						placeholder={t('detail.doc.untitled')}
 						readOnly={!canWrite}
 						rows={1}
 						className="w-full text-2xl font-semibold tracking-[-0.022em] bg-transparent border-none outline-none text-foreground resize-none overflow-hidden p-0 focus:outline-none"
@@ -259,7 +259,7 @@ export function ObjectDocumentView({
 					/>
 					{showSaved && (
 						<span className="flex items-center gap-1 text-xs text-muted-foreground mt-1.5">
-							<Check size={14} /> Saved
+							<Check size={14} /> {t('detail.doc.saved')}
 						</span>
 					)}
 				</div>
@@ -285,9 +285,7 @@ export function ObjectDocumentView({
 						objectId={object.id}
 					/>
 				) : (
-					<p className="text-sm text-muted-foreground italic">
-						Content not included in this response.
-					</p>
+					<p className="text-sm text-muted-foreground italic">{t('detail.doc.noContent')}</p>
 				)}
 			</div>
 
@@ -323,6 +321,7 @@ export function ObjectDocumentView({
 }
 
 export function ObjectDocument({ object }: { object: ObjectResponse }) {
+	const { t } = useTranslation('objects')
 	const { workspaceId, workspace } = useWorkspace()
 	const navigate = useNavigate()
 	const updateObject = useUpdateObject(workspaceId)
@@ -653,7 +652,7 @@ export function ObjectDocument({ object }: { object: ObjectResponse }) {
 	const stickyIdentity =
 		object.type === 'bet' && !heroVisible ? (
 			<StickyBetIdentity
-				title={object.title ?? 'Untitled'}
+				title={object.title ?? t('detail.doc.untitled')}
 				status={object.status}
 				onScrollBack={scrollBackToHero}
 			/>
@@ -670,7 +669,7 @@ export function ObjectDocument({ object }: { object: ObjectResponse }) {
 				size="icon"
 				className="h-7 w-7"
 				onClick={handleToggleSidebar}
-				aria-label="Properties"
+				aria-label={t('detail.doc.properties')}
 				aria-expanded={sidebarExpanded}
 			>
 				<PanelRight size={15} />
@@ -774,22 +773,24 @@ export function DeleteConfirmDialog({
 	onConfirm: () => void
 	isPending: boolean
 }) {
+	const { t } = useTranslation('objects')
+	const type = t(`detail.typeName.${objectType}`, { defaultValue: objectType })
 	const description = objectTitle
-		? `This will permanently delete the ${objectType} '${objectTitle}'. This can't be undone.`
-		: `This will permanently delete this ${objectType}. This can't be undone.`
+		? t('detail.doc.deleteDescNamed', { type, title: objectTitle })
+		: t('detail.doc.deleteDesc', { type })
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="max-w-sm">
 				<DialogHeader>
-					<DialogTitle>Delete this {objectType}?</DialogTitle>
+					<DialogTitle>{t('detail.doc.deleteTitle', { type })}</DialogTitle>
 					<DialogDescription>{description}</DialogDescription>
 				</DialogHeader>
 				<DialogFooter className="gap-2 sm:gap-0">
 					<Button variant="ghost" onClick={() => onOpenChange(false)} disabled={isPending}>
-						Cancel
+						{t('detail.doc.cancel')}
 					</Button>
 					<Button variant="destructive" onClick={onConfirm} disabled={isPending}>
-						{isPending ? 'Deleting...' : 'Delete'}
+						{isPending ? t('detail.doc.deleting') : t('detail.doc.delete')}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

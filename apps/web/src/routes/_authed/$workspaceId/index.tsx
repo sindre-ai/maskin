@@ -53,16 +53,17 @@ import {
 	recommendedAction,
 } from '@/lib/foryou-card-kind'
 import {
-	FEED_KIND_LABEL,
 	type FeedBucket,
 	bucketRank,
 	dismissableItems,
 	feedItemKey,
 	feedKindFilter,
+	feedKindLabel,
 	feedKindOf,
 	feedTailLabel,
 	isObjectlessCard,
 } from '@/lib/foryou-feed'
+import i18n from '@/lib/i18n'
 import { queryKeys } from '@/lib/query-keys'
 import { useWorkspace } from '@/lib/workspace-context'
 import { CHROME_KEY, isSkipOrHoldLabel } from '@maskin/shared'
@@ -70,6 +71,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { CheckCircle2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export const Route = createFileRoute('/_authed/$workspaceId/')({
@@ -102,7 +104,8 @@ export function feedModeToForyouViewMode(
  * open one. Nothing leaves the column until it is answered or dismissed.
  */
 function ForYouFeed() {
-	useDocumentTitle('For You')
+	const { t } = useTranslation('objects')
+	useDocumentTitle(t('foryou.title'))
 	const { workspaceId } = useWorkspace()
 	const queryClient = useQueryClient()
 	const { data, isLoading, isError, error, refetch } = useForYou(workspaceId)
@@ -363,7 +366,7 @@ function ForYouFeed() {
 				.catch(() => {
 					restorePending(feedItemKey(item))
 					onFailed?.()
-					toast.error("Couldn't mark that as read — it's back in your feed.")
+					toast.error(i18n.t('objects:foryou.toast.markReadFailed'))
 				})
 			return true
 		},
@@ -381,7 +384,7 @@ function ForYouFeed() {
 			dismiss.mutateAsync({ body }).catch(() => {
 				restorePending(feedItemKey(item))
 				onFailed?.()
-				toast.error("Couldn't dismiss that — it's back in your feed.")
+				toast.error(i18n.t('objects:foryou.toast.dismissFailed'))
 			})
 			return true
 		},
@@ -395,7 +398,7 @@ function ForYouFeed() {
 			if (!body) return
 			dismiss
 				.mutateAsync({ body, undo: true })
-				.catch(() => toast.error("Couldn't undo that — the card stayed dismissed."))
+				.catch(() => toast.error(i18n.t('objects:foryou.toast.undoFailed')))
 		},
 		[dismiss],
 	)
@@ -494,8 +497,12 @@ function ForYouFeed() {
 					if (statusAction && !statusAction.applied) {
 						toast.warning(
 							statusAction.reason === 'moved_on'
-								? `Not changed: it is already ${statusAction.current_status ?? 'in another status'}.`
-								: "Couldn't change the status. Open the item to change it.",
+								? statusAction.current_status
+									? i18n.t('objects:foryou.toast.alreadyStatus', {
+											status: statusAction.current_status,
+										})
+									: i18n.t('objects:foryou.toast.alreadyOtherStatus')
+								: i18n.t('objects:foryou.toast.statusFailed'),
 						)
 					}
 					// A thread with no high-water mark can't be marked read, so the
@@ -503,7 +510,7 @@ function ForYouFeed() {
 					// refetch carrying the reader's own answer. Say so rather than
 					// leaving a receipt that implies the thread is settled.
 					if (!markItemRead(item)) {
-						toast.warning('Reply sent, but the thread stayed unread.')
+						toast.warning(i18n.t('objects:foryou.toast.stayedUnread'))
 					}
 				})
 				.catch((error: unknown) => {
@@ -511,8 +518,8 @@ function ForYouFeed() {
 					undoDecision(key)
 					toast.error(
 						error instanceof DraftChangedError
-							? 'The draft changed while you were editing it. Nothing was sent; check the new text.'
-							: "Couldn't send your reply — try again.",
+							? i18n.t('objects:foryou.toast.draftChanged')
+							: i18n.t('objects:foryou.toast.sendFailed'),
 					)
 				})
 		},
@@ -526,10 +533,10 @@ function ForYouFeed() {
 			setDecided((prev) =>
 				new Map(prev).set(feedItemKey(item), {
 					item,
-					option: { id: 'drafts', label: 'Dealt with every message' },
+					option: { id: 'drafts', label: i18n.t('objects:foryou.draft.dealtWith') },
 				}),
 			)
-			if (!markItemRead(item)) toast.warning('Replies sent, but the thread stayed unread.')
+			if (!markItemRead(item)) toast.warning(i18n.t('objects:foryou.toast.repliesStayedUnread'))
 		},
 		[markItemRead],
 	)
@@ -574,7 +581,7 @@ function ForYouFeed() {
 				setAnsweredAt((prev) => new Map(prev).set(key, item.latest_event_id ?? 0))
 			} else {
 				forget()
-				toast.warning('Reply sent, but the thread stayed unread.')
+				toast.warning(i18n.t('objects:foryou.toast.stayedUnread'))
 			}
 		},
 		[markItemRead],
@@ -618,7 +625,7 @@ function ForYouFeed() {
 				return marked
 			})
 			if (dismissed.length === 0) {
-				toast.error("Couldn't dismiss those — they're still in your feed.")
+				toast.error(i18n.t('objects:foryou.toast.dismissManyFailed'))
 				return
 			}
 			const keys = new Set(dismissed.map(feedItemKey))
@@ -644,7 +651,7 @@ function ForYouFeed() {
 			toast(label, {
 				duration: UNDO_WINDOW_MS,
 				action: {
-					label: 'Undo',
+					label: i18n.t('objects:foryou.toast.undo'),
 					onClick: () => {
 						for (const item of dismissed) undismissItem(item)
 						setPendingKeys((prev) => {
@@ -713,15 +720,16 @@ function ForYouFeed() {
 	const bulkActions: ForYouBulkAction[] = [
 		{
 			id: 'suggested',
-			label: 'Take every suggested option',
+			label: t('foryou.bulk.takeSuggested'),
 			count: suggested.targets.length,
 			onSelect: () => {
-				if (suggested.targets.length > 0) setBulkConfirm(suggested.targets.map((t) => t.item))
+				if (suggested.targets.length > 0)
+					setBulkConfirm(suggested.targets.map((target) => target.item))
 			},
 		},
 		{
 			id: 'all',
-			label: 'Dismiss all',
+			label: t('foryou.bulk.dismissAll'),
 			count: dismissable.length,
 			destructive: true,
 			onSelect: () => setDismissAllConfirm(true),
@@ -734,7 +742,7 @@ function ForYouFeed() {
 		function onKeydown(event: KeyboardEvent) {
 			if (!isMarkAllReadShortcut(event)) return
 			event.preventDefault()
-			dismissAll(dismissable, 'All caught up')
+			dismissAll(dismissable, i18n.t('objects:foryou.toast.allCaughtUp'))
 		}
 		window.addEventListener('keydown', onKeydown)
 		return () => window.removeEventListener('keydown', onKeydown)
@@ -787,8 +795,8 @@ function ForYouFeed() {
 		return (
 			<div className="flex flex-1 min-w-0 flex-col" data-testid="foryou-feed-root">
 				<QueryStateError
-					title="Couldn't load your feed"
-					error={error instanceof Error ? error : new Error('Unknown error')}
+					title={t('foryou.loadFailed')}
+					error={error instanceof Error ? error : new Error(t('foryou.brief.unknownError'))}
 					onRetry={() => refetch()}
 				/>
 			</div>
@@ -804,7 +812,7 @@ function ForYouFeed() {
 	const tail = feedIsEmpty
 		? feedTailLabel({
 				filtered: Boolean(typeFilter),
-				kindLabel: typeFilter ? FEED_KIND_LABEL[typeFilter] : undefined,
+				kindLabel: typeFilter ? feedKindLabel(typeFilter) : undefined,
 			})
 		: null
 
@@ -840,22 +848,22 @@ function ForYouFeed() {
 				<ResponsiveDialog open onOpenChange={(open) => !open && setDismissAllConfirm(false)}>
 					<ResponsiveDialogContent>
 						<ResponsiveDialogHeader>
-							<ResponsiveDialogTitle>Dismiss everything in For you?</ResponsiveDialogTitle>
+							<ResponsiveDialogTitle>{t('foryou.dismissAll.title')}</ResponsiveDialogTitle>
 							<ResponsiveDialogDescription>
-								Every open card leaves the feed. You can undo from the toast that follows.
+								{t('foryou.dismissAll.description')}
 							</ResponsiveDialogDescription>
 						</ResponsiveDialogHeader>
 						<ResponsiveDialogFooter>
 							<Button variant="outline" onClick={() => setDismissAllConfirm(false)}>
-								Cancel
+								{t('shared:action.cancel')}
 							</Button>
 							<Button
 								onClick={() => {
 									setDismissAllConfirm(false)
-									dismissAll(dismissable, 'All caught up')
+									dismissAll(dismissable, t('foryou.toast.allCaughtUp'))
 								}}
 							>
-								Dismiss all
+								{t('foryou.bulk.dismissAll')}
 							</Button>
 						</ResponsiveDialogFooter>
 					</ResponsiveDialogContent>
@@ -905,16 +913,16 @@ function ForYouFeed() {
 										id={`foryou-section-${bucket}`}
 										className="whitespace-nowrap text-[20px] font-bold tracking-[-0.03em] text-foreground"
 									>
-										{SECTION_LABEL[bucket]}
+										{t(`foryou.section.${bucket}`)}
 									</h2>
 									{sectionIndex === 0 && <ForYouBulkMenu bulkActions={bulkActions} />}
 									{bucket === 'fyi' && (
 										<Button
 											variant="ghost"
 											size="sm"
-											onClick={() => dismissAll(sectionItems, 'Marked as read')}
+											onClick={() => dismissAll(sectionItems, t('foryou.toast.markedRead'))}
 										>
-											Mark all read
+											{t('foryou.markAllRead')}
 										</Button>
 									)}
 								</div>
@@ -945,7 +953,7 @@ function ForYouFeed() {
 												replied={replied.has(key) && bucketOf(item) === 'waiting'}
 												repliedText={replied.get(key)?.text}
 												onReplied={(text) => handleReplied(item, text)}
-												onMarkRead={() => dismissAll([item], 'Marked as read')}
+												onMarkRead={() => dismissAll([item], t('foryou.toast.markedRead'))}
 												scrollRootRef={feedScrollRef}
 											/>
 										)
@@ -959,15 +967,11 @@ function ForYouFeed() {
 						<EmptyState
 							icon={<CheckCircle2 size={24} aria-hidden="true" />}
 							title={tail}
-							description={
-								typeFilter
-									? 'Nothing matches this filter.'
-									: 'New items that need your OK show up here.'
-							}
+							description={typeFilter ? t('foryou.empty.filtered') : t('foryou.empty.default')}
 							action={
 								typeFilter ? (
 									<Button variant="outline" size="sm" onClick={() => setTypeFilter(undefined)}>
-										Show everything
+										{t('foryou.empty.showEverything')}
 									</Button>
 								) : undefined
 							}
@@ -979,33 +983,25 @@ function ForYouFeed() {
 	)
 }
 
-const SECTION_LABEL: Record<FeedBucket, string> = {
-	needs: 'Decisions',
-	waiting: 'Waiting on an agent',
-	fyi: 'Updates for you',
-	done: 'Handled today',
-}
-
 export function greetingFor(name: string | undefined, now: Date): string {
 	const hour = now.getHours()
-	const part =
+	const part = i18n.t(
 		hour < 5
-			? 'Good night'
+			? 'objects:foryou.greeting.night'
 			: hour < 12
-				? 'Good morning'
+				? 'objects:foryou.greeting.morning'
 				: hour < 18
-					? 'Good afternoon'
-					: 'Good evening'
+					? 'objects:foryou.greeting.afternoon'
+					: 'objects:foryou.greeting.evening',
+	)
 	const first = name?.trim().split(/\s+/)[0]
 	return first ? `${part}, ${first}` : part
 }
 
 export function leadLine(decisions: number, updates: number): string {
-	if (decisions === 1) return 'One decision is waiting on you'
-	if (decisions > 1) return `${decisions} decisions are waiting on you`
-	if (updates > 0)
-		return `Nothing to decide, ${updates} ${updates === 1 ? 'update' : 'updates'} for you`
-	return 'You are clear'
+	if (decisions > 0) return i18n.t('objects:foryou.lead.decisions', { count: decisions })
+	if (updates > 0) return i18n.t('objects:foryou.lead.updates', { count: updates })
+	return i18n.t('objects:foryou.lead.clear')
 }
 
 // One message of a stacked card, per ask: the key the stack and the card's own bar share.

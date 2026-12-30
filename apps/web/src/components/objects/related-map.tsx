@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn'
 import { getStatusColor, getTypeColor, statusLabel } from '@/lib/constants'
 import { Link } from '@tanstack/react-router'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
 	type MapLaneKey,
 	type RelatedMapLane,
@@ -17,10 +18,10 @@ import {
 	resolveRelatedRows,
 } from './related-tab-utils'
 
-function rowTitle(row: RelatedWorkRow): string {
+function rowTitle(row: RelatedWorkRow, untitled: string): string {
 	return row.resolved.kind === 'file'
 		? row.resolved.file.name
-		: (row.resolved.object.title ?? 'Untitled')
+		: (row.resolved.object.title ?? untitled)
 }
 
 /** A link is drawn dashed in the blocked colour when it is a Blocked by link. */
@@ -37,7 +38,8 @@ function MapNode({
 	selected: boolean
 	onSelect: () => void
 }) {
-	const title = rowTitle(row)
+	const { t } = useTranslation('objects')
+	const title = rowTitle(row, t('related.tab.untitled'))
 	const type = row.resolved.kind === 'file' ? 'file' : row.resolved.object.type
 	return (
 		<button
@@ -90,6 +92,7 @@ function Lane({
 	selectedId: string | null
 	onSelect: (id: string) => void
 }) {
+	const { t } = useTranslation('objects')
 	if (lane.nodes.length === 0) return null
 	return (
 		<div className="flex min-w-0 flex-col gap-1.5">
@@ -110,17 +113,12 @@ function Lane({
 				</div>
 			))}
 			{lane.more > 0 && (
-				<span className="text-[11px] text-muted-foreground">+ {lane.more} more in the list</span>
+				<span className="text-[11px] text-muted-foreground">
+					{t('related.map.moreInList', { count: lane.more })}
+				</span>
 			)}
 		</div>
 	)
-}
-
-const LANE_TITLES: Record<MapLaneKey, string> = {
-	incoming: 'Coming in',
-	outgoing: 'Going out',
-	sideways: 'Related',
-	files: 'Files',
 }
 
 /**
@@ -145,7 +143,14 @@ export function RelatedMap({
 	selectedId: string | null
 	onSelect: (id: string | null) => void
 }) {
+	const { t } = useTranslation('objects')
 	const lanes = useMemo(() => buildRelatedMap(rows), [rows])
+	const laneTitles: Record<MapLaneKey, string> = {
+		incoming: t('related.map.incoming'),
+		outgoing: t('related.map.outgoing'),
+		sideways: t('related.map.sideways'),
+		files: t('related.group.files'),
+	}
 	const selected = rows.find((row) => row.endpointId === selectedId) ?? null
 	const toggle = (id: string) => onSelect(id === selectedId ? null : id)
 
@@ -156,7 +161,7 @@ export function RelatedMap({
 					<div className="min-w-0 max-lg:empty:hidden">
 						<Lane
 							lane={lanes.incoming}
-							title={LANE_TITLES.incoming}
+							title={laneTitles.incoming}
 							side="left"
 							selectedId={selectedId}
 							onSelect={toggle}
@@ -165,13 +170,13 @@ export function RelatedMap({
 					<div className="flex min-w-0 items-center gap-2 rounded-lg border-2 border-border-strong bg-muted/40 px-3 py-2">
 						<TypeBadge type={object.type} variant="mono" className="shrink-0 text-[8.5px]" />
 						<span className="min-w-0 flex-1 truncate text-[12.5px] font-bold text-foreground">
-							{object.title ?? 'Untitled'}
+							{object.title ?? t('related.tab.untitled')}
 						</span>
 					</div>
 					<div className="min-w-0 max-lg:empty:hidden">
 						<Lane
 							lane={lanes.outgoing}
-							title={LANE_TITLES.outgoing}
+							title={laneTitles.outgoing}
 							side="right"
 							selectedId={selectedId}
 							onSelect={toggle}
@@ -181,14 +186,14 @@ export function RelatedMap({
 						<div className="col-span-1 grid grid-cols-1 gap-4 lg:col-span-3 border-t border-border pt-3 md:grid-cols-2">
 							<Lane
 								lane={lanes.sideways}
-								title={LANE_TITLES.sideways}
+								title={laneTitles.sideways}
 								side="none"
 								selectedId={selectedId}
 								onSelect={toggle}
 							/>
 							<Lane
 								lane={lanes.files}
-								title={LANE_TITLES.files}
+								title={laneTitles.files}
 								side="none"
 								selectedId={selectedId}
 								onSelect={toggle}
@@ -223,6 +228,7 @@ function NodePanel({
 	actors: ActorListItem[] | undefined
 	workspaceId: string
 }) {
+	const { t } = useTranslation('objects')
 	const resolved = row.resolved
 	const isObject = resolved.kind === 'object'
 	// The one extra request: this node's own links, fetched when the node is selected.
@@ -269,7 +275,7 @@ function NodePanel({
 					params={{ workspaceId, objectId: object.id }}
 					className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-foreground hover:underline"
 				>
-					{object.title ?? 'Untitled'}
+					{object.title ?? t('related.tab.untitled')}
 				</Link>
 				{driver && (
 					<span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -289,12 +295,14 @@ function NodePanel({
 			</div>
 			<div className="mt-2 border-t border-border pt-2">
 				<span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.09em] text-muted-foreground">
-					Its other links
+					{t('related.map.otherLinks')}
 				</span>
 				{isLoading ? (
-					<p className="mt-1 text-[11.5px] text-muted-foreground">Loading…</p>
+					<p className="mt-1 text-[11.5px] text-muted-foreground">{t('shared:state.loading')}</p>
 				) : others.length === 0 ? (
-					<p className="mt-1 text-[11.5px] text-muted-foreground">No other links.</p>
+					<p className="mt-1 text-[11.5px] text-muted-foreground">
+						{t('related.map.noOtherLinks')}
+					</p>
 				) : (
 					<ul className="mt-1 flex flex-col gap-1">
 						{others.map((other) => (
@@ -302,7 +310,9 @@ function NodePanel({
 								<span className="w-[84px] shrink-0 truncate text-[11px] text-muted-foreground">
 									{other.edges[0].label}
 								</span>
-								<span className="min-w-0 flex-1 truncate text-foreground">{rowTitle(other)}</span>
+								<span className="min-w-0 flex-1 truncate text-foreground">
+									{rowTitle(other, t('related.tab.untitled'))}
+								</span>
 								{other.resolved.kind === 'object' && (
 									<span
 										className={cn(

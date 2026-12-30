@@ -10,6 +10,7 @@ import {
 } from '@maskin/shared'
 import { Undo2 } from 'lucide-react'
 import { useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 // Rendered next to the timeline description on any Knowledge Author write for
@@ -59,6 +60,7 @@ interface UndoWriteChipProps {
 }
 
 export function UndoWriteChip({ event, objectId, workspaceId, actor, now }: UndoWriteChipProps) {
+	const { t } = useTranslation('objects')
 	const { data: members } = useWorkspaceMembers(workspaceId)
 	const mutation = useUndoKnowledgeWrite(workspaceId)
 	const canUndo = canUndoKnowledgeWrite(members)
@@ -68,16 +70,17 @@ export function UndoWriteChip({ event, objectId, workspaceId, actor, now }: Undo
 		mutation.mutate(
 			{ id: objectId, eventId: event.id },
 			{
-				onSuccess: () => toast.success('Write reverted'),
-				onError: (err) => toast.error(err instanceof Error ? err.message : 'Undo failed'),
+				onSuccess: () => toast.success(t('related.comments.writeReverted')),
+				onError: (err) =>
+					toast.error(err instanceof Error ? err.message : t('related.comments.undoFailed')),
 			},
 		)
-	}, [canUndo, mutation, objectId, event.id])
+	}, [canUndo, mutation, objectId, event.id, t])
 
 	if (!isKnowledgeAuthorWriteEvent(event, actor)) return null
 	if (!isUndoWindowOpen(event.createdAt, now ?? Date.now())) return null
 
-	const label = 'Undo'
+	const label = t('related.comments.undo')
 	const chipClass = cn(
 		'gap-1 px-1.5 py-0 text-[10px] font-medium',
 		'bg-transparent text-muted-foreground hover:bg-muted max-md:min-h-8 max-md:px-2.5',
@@ -85,10 +88,8 @@ export function UndoWriteChip({ event, objectId, workspaceId, actor, now }: Undo
 	)
 
 	const commonProps = {
-		'aria-label': canUndo ? 'Undo this Knowledge Author write' : 'Undo (workspace admins only)',
-		title: canUndo
-			? 'Undo this write (available for 7 days)'
-			: 'Only workspace admins/owners can undo writes',
+		'aria-label': canUndo ? t('related.comments.undoAria') : t('related.comments.undoAdminsAria'),
+		title: canUndo ? t('related.comments.undoTitle') : t('related.comments.undoAdminsTitle'),
 	}
 
 	if (!canUndo) {

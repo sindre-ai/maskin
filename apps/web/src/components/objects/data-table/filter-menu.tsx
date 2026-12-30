@@ -11,6 +11,7 @@ import { cn } from '@/lib/cn'
 import { compareLabels } from '@/lib/items-filter-bar'
 import { Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { type DisplayFilterOption, pinToken } from './display-filter-section'
 
 /** One field the Filter menu can narrow by: an Item field (Status, Driver, Updated) or a
@@ -88,9 +89,10 @@ export function FilterMenu({
 	onFieldView,
 	onApplied,
 	footerHint,
-	companyGroupLabel = 'Company fields',
+	companyGroupLabel,
 	align = 'end',
 }: FilterMenuProps) {
+	const { t } = useTranslation('objects')
 	const isMobile = useIsMobile()
 	const listId = useId()
 	const inputRef = useRef<HTMLInputElement>(null)
@@ -218,12 +220,12 @@ export function FilterMenu({
 			<ResponsivePopoverTrigger asChild>{trigger}</ResponsivePopoverTrigger>
 			<ResponsivePopoverContent
 				align={align}
-				accessibleTitle="Filter"
+				accessibleTitle={t('list.filterMenu.title')}
 				// The sheet has its own Done, so the corner close would sit on top of it.
 				hideCloseButton
 				// biome-ignore lint/a11y/useSemanticElements: the popover content is the dialog
 				role="dialog"
-				aria-label="Filter"
+				aria-label={t('list.filterMenu.title')}
 				className="md:w-75 md:rounded-xl md:p-1.25 md:shadow-lg"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault()
@@ -243,7 +245,7 @@ export function FilterMenu({
 							{field && !lockToField && (
 								<button
 									type="button"
-									aria-label="Back to fields"
+									aria-label={t('list.filterMenu.backToFields')}
 									onClick={() => goTo(null)}
 									className="inline-flex h-8 items-center gap-1 rounded-md px-1.5 text-[13px] font-semibold text-foreground hover:bg-muted"
 								>
@@ -254,7 +256,7 @@ export function FilterMenu({
 							<span className="flex-1" />
 							{isMobile && (
 								<Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
-									Done
+									{t('shared:action.done')}
 								</Button>
 							)}
 						</div>
@@ -271,7 +273,7 @@ export function FilterMenu({
 									dirtyRef.current = field.id
 									field.onInputChange?.(value || undefined)
 								}}
-								placeholder="Any"
+								placeholder={t('list.filterMenu.any')}
 								autoFocus
 							/>
 						</div>
@@ -283,8 +285,12 @@ export function FilterMenu({
 								aria-expanded="true"
 								aria-controls={listId}
 								aria-activedescendant={activeDescendant}
-								aria-label={field ? 'Search values' : 'Filter by…'}
-								placeholder={field ? 'Search values' : 'Filter by…'}
+								aria-label={
+									field ? t('list.filterMenu.searchValues') : t('list.filterMenu.filterBy')
+								}
+								placeholder={
+									field ? t('list.filterMenu.searchValues') : t('list.filterMenu.filterBy')
+								}
 								value={search}
 								onChange={(event) => {
 									setSearch(event.target.value)
@@ -302,28 +308,38 @@ export function FilterMenu({
 								role="listbox"
 								tabIndex={-1}
 								aria-multiselectable={field && !field.singleChoice ? true : undefined}
-								aria-label={field ? `${field.label} values` : 'Fields'}
+								aria-label={
+									field
+										? t('list.filterMenu.valuesOf', { field: field.label })
+										: t('list.filterMenu.fields')
+								}
 								className="min-h-0 flex-1 overflow-y-auto"
 							>
 								{!field && (
 									<>
-										{itemFields.length > 0 && <GroupHeading>Item</GroupHeading>}
+										{itemFields.length > 0 && (
+											<GroupHeading>{t('list.filterMenu.itemGroup')}</GroupHeading>
+										)}
 										{itemFields.map(fieldRow)}
-										{companyFields.length > 0 && <GroupHeading>{companyGroupLabel}</GroupHeading>}
+										{companyFields.length > 0 && (
+											<GroupHeading>
+												{companyGroupLabel ?? t('list.filterMenu.companyFields')}
+											</GroupHeading>
+										)}
 										{companyFields.map(fieldRow)}
 										{visibleFields.length === 0 && (
 											<p className="px-2.5 py-3 text-[13px] text-muted-foreground">
-												No field matches “{search.trim()}”.
+												{t('list.filterMenu.noField', { search: search.trim() })}
 											</p>
 										)}
 									</>
 								)}
 								{field?.loadError && (
 									<div className="flex items-center gap-2 px-2.5 py-3 text-[13px] text-muted-foreground">
-										<span>Couldn't load values.</span>
+										<span>{t('list.filterMenu.loadFailed')}</span>
 										{field.onRetry && (
 											<Button variant="ghost" size="sm" onClick={field.onRetry}>
-												Try again
+												{t('shared:action.retry')}
 											</Button>
 										)}
 									</div>
@@ -378,7 +394,14 @@ export function FilterMenu({
 													<button
 														type="button"
 														aria-pressed={pinned}
-														aria-label={`${pinned ? 'Unpin' : 'Pin'} ${option.label}`}
+														aria-label={t(
+															pinned
+																? 'list.filterSection.unpinLabel'
+																: 'list.filterSection.pinLabel',
+															{
+																label: option.label,
+															},
+														)}
 														onClick={() => onTogglePin(token)}
 														className={cn(
 															'shrink-0 rounded px-1 py-0.5 text-[10.5px] font-semibold transition-colors hover:bg-border hover:text-foreground focus-visible:opacity-100',
@@ -387,7 +410,7 @@ export function FilterMenu({
 																: 'text-muted-foreground opacity-0 group-hover:opacity-100 max-md:opacity-100',
 														)}
 													>
-														{pinned ? 'Pinned' : 'Pin'}
+														{pinned ? t('list.filterMenu.pinned') : t('list.filterSection.pin')}
 													</button>
 												)}
 											</div>
@@ -395,7 +418,9 @@ export function FilterMenu({
 									})}
 								{field && !field.loadError && visibleOptions.length === 0 && (
 									<p className="px-2.5 py-3 text-[13px] text-muted-foreground">
-										{needle ? `No value matches “${search.trim()}”.` : 'No values yet.'}
+										{needle
+											? t('list.filterMenu.noValue', { search: search.trim() })
+											: t('list.filterMenu.noValues')}
 									</p>
 								)}
 							</div>
@@ -405,7 +430,7 @@ export function FilterMenu({
 					{field?.active && (
 						<div className="flex justify-end border-t px-1 pt-1">
 							<Button variant="ghost" size="sm" onClick={() => clearField(field)}>
-								Clear
+								{t('list.filterMenu.clear')}
 							</Button>
 						</div>
 					)}
