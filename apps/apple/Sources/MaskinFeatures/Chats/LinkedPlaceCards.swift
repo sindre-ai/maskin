@@ -10,8 +10,8 @@ struct LinkedPlaceFace {
 	struct Badge {
 		var text: String
 		var colors: MaskinColorPair
-		/// A pulsing dot before the words ("Working now").
-		var pulses = false
+		/// The Working mark (bars and the word) in place of the words in a capsule.
+		var working = false
 	}
 
 	struct Fact {
@@ -50,7 +50,7 @@ struct LinkedPlaceFace {
 extension LinkedPlaceFace {
 	init(agent: LinkedAgent) {
 		let badge: Badge? = agent.isWorking.map {
-			$0 ? Badge(text: "Working now", colors: MaskinStatus.patina, pulses: true)
+			$0 ? Badge(text: "Working", colors: MaskinStatus.patina, working: true)
 				: Badge(text: "Idle", colors: MaskinStatus.fallback)
 		}
 		self.init(
@@ -225,20 +225,21 @@ struct LinkedPlaceCard: View {
 		}
 	}
 
-	/// The state in words and a tone, never the tone alone.
+	/// The state in words and a tone, never the tone alone. Working is the one Working mark.
 	@ViewBuilder
 	private var badge: some View {
 		if let badge = face.badge {
-			HStack(spacing: MaskinSpace.s2) {
-				if badge.pulses { LinkedPulsingDot(color: badge.colors.fg) }
+			if badge.working {
+				WorkingMark()
+			} else {
 				Text(badge.text)
 					.maskinText(.caption).fontWeight(.semibold)
 					.foregroundStyle(badge.colors.fg)
 					.lineLimit(1)
+					.padding(.horizontal, MaskinSpace.s4)
+					.padding(.vertical, MaskinSpace.s1)
+					.background(badge.colors.bg, in: Capsule())
 			}
-			.padding(.horizontal, MaskinSpace.s4)
-			.padding(.vertical, MaskinSpace.s1)
-			.background(badge.colors.bg, in: Capsule())
 		}
 	}
 
@@ -353,26 +354,5 @@ struct LinkedPlaceCard: View {
 		} else {
 			withAnimation(MaskinMotion.standard) { folded.toggle() }
 		}
-	}
-}
-
-/// The dot before "Working now": pulses at the design's 1.2s, still under Reduce Motion.
-private struct LinkedPulsingDot: View {
-	let color: Color
-	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-	@State private var dimmed = false
-
-	var body: some View {
-		Circle()
-			.fill(color)
-			.frame(width: MaskinSpace.s3, height: MaskinSpace.s3)
-			.opacity(dimmed ? 0.35 : 1)
-			.onAppear {
-				guard !reduceMotion else { return }
-				withAnimation(.easeInOut(duration: MaskinDuration.pulse).repeatForever(autoreverses: true)) {
-					dimmed = true
-				}
-			}
-			.accessibilityHidden(true)
 	}
 }

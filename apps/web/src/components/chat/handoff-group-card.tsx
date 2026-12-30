@@ -2,6 +2,7 @@ import { outsideChatLinkedCards } from '@/components/chat/linked-object-preview'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { CardBodyClamp } from '@/components/shared/chat-card-look'
 import { MarkdownContent } from '@/components/shared/markdown-content'
+import { WorkingMark } from '@/components/shared/working-mark'
 import { Button } from '@/components/ui/button'
 import { useDuration } from '@/hooks/use-duration'
 import type { SpawnedSession } from '@/lib/api'
@@ -132,11 +133,18 @@ function HandoffRow({
 						<span className="min-w-0 truncate text-[13px] font-semibold text-foreground">
 							{session.actorName}
 						</span>
-						<span
-							className={cn('shrink-0 text-[13px] font-medium', STATE_TEXT_CLASSES[display.label])}
-						>
-							{word}
-						</span>
+						{display.label === 'WORKING' ? (
+							<WorkingMark className="text-[13px]" />
+						) : (
+							<span
+								className={cn(
+									'shrink-0 text-[13px] font-medium',
+									STATE_TEXT_CLASSES[display.label],
+								)}
+							>
+								{word}
+							</span>
+						)}
 					</span>
 					<span className="truncate text-[13px] text-muted-foreground">
 						{session.currentActivity && pill === 'WORKING' ? session.currentActivity : task}

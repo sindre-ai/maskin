@@ -147,6 +147,10 @@ describe('HandoffGroupCard', () => {
 		const row = screen.getByRole('button', { name: /working$/ })
 		expect(row).toHaveTextContent('Reading the brief')
 		expect(screen.getByText('Working').className).toMatch(/text-brand/)
+		// The one Working mark: three bars before the word, no capsule or pill.
+		const mark = screen.getByText('Working')
+		expect(mark.querySelectorAll('[aria-hidden="true"] > span')).toHaveLength(3)
+		expect(mark.className).not.toMatch(/uppercase|font-mono|bg-/)
 	})
 
 	it('colours Waiting and Failed in the warning colour', () => {
