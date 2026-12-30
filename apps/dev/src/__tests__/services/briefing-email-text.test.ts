@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { AutoActionRow, AutoActionsBlock } from '../../services/briefing-auto-actions-data'
 import {
 	buildSummaryEmail,
 	dayLabel,
@@ -548,5 +549,99 @@ describe('emailRole', () => {
 		expect(emailRole('member')).toBe('member')
 		expect(emailRole(null)).toBe('member')
 		expect(emailRole(undefined)).toBe('member')
+	})
+})
+
+describe('Done on their own', () => {
+	const briefing = {
+		lastDay: {
+			anchorWorkspaceId: WS,
+			tiles: { tasksDone: 3, inReview: 0, findingsFiled: 0, contactsAdded: 0 },
+			touched: { done: 3, inProgress: 0, inReview: 0, blocked: 0 },
+			agents: [],
+		},
+		goals: [
+			{
+				title: 'Municipalities reached',
+				actual: 44,
+				target: 67,
+				percent: 66,
+				state: 'stalled' as const,
+				changedAt: new Date('2026-12-22T10:00:00Z'),
+				deadline: new Date('2027-03-31T00:00:00Z'),
+				daysLeft: 97,
+				path: `/${WS}/objects/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`,
+			},
+		],
+	}
+	const row = (over: Partial<AutoActionRow> = {}): AutoActionRow => ({
+		actionId: 'a1',
+		workspaceId: WS,
+		workspaceName: 'Vaerksted',
+		agentName: 'Sales Rep',
+		kind: 'email',
+		state: 'done',
+		at: new Date('2026-12-24T05:20:00Z'),
+		whyPath: `/${WS}/why/cccccccc-cccc-4ccc-8ccc-cccccccccccc`,
+		tap: 'not_gone',
+		...over,
+	})
+	const block = (rows: AutoActionRow[], more = 0): AutoActionsBlock => ({
+		rows,
+		more,
+		anchorWorkspaceId: WS,
+	})
+
+	it('shows the row with its Why link and tap, between Last 24 hours and Goals', () => {
+		const m = mail(digest([section()], { briefing, autoActions: block([row()]) }))
+		for (const body of [m.html, m.text]) {
+			const order = ['Last 24 hours', 'Done on their own', 'Goals'].map((n) => body.indexOf(n))
+			expect(order.every((i) => i >= 0)).toBe(true)
+			expect([...order].sort((a, b) => a - b)).toEqual(order)
+		}
+		expect(m.text).toContain('Sales Rep sent an email on its own.')
+		expect(m.text).toContain('Why and review: https://app.maskin.test/')
+		expect(m.text).not.toContain('It should not have gone')
+		expect(m.html).toContain('surface=email&amp;block=auto-actions')
+		expect(m.html).toContain('>Why and review</a>')
+	})
+
+	it('a dropped row offers review; a cancelled one has only Why; a sent-back one asks for a yes', () => {
+		const m = mail(
+			digest([section()], {
+				autoActions: block([
+					row({ state: 'dropped', tap: 'put_back' }),
+					row({ actionId: 'a2', state: 'cancelled', tap: null }),
+					row({ actionId: 'a3', state: 'back_to_ask', tap: null }),
+				]),
+			}),
+		)
+		expect(m.text).toContain('Why and review: ')
+		expect(m.text).not.toContain('Put back')
+		expect(m.text).toContain("Sales Rep's email came back to you for a yes.")
+		expect(m.html).toContain('</b>&#39;s email came back to you for a yes.')
+		expect(m.text).toContain('Sales Rep now asks first for email actions.')
+		expect(m.text).toContain('Sales Rep had an email cancelled before it went.')
+		expect(m.text.match(/Why and review/g)).toHaveLength(1)
+	})
+
+	it('names the rest in a more link', () => {
+		const m = mail(digest([section()], { autoActions: block([row()], 4) }))
+		expect(m.text).toContain('4 more actions: https://app.maskin.test/')
+		expect(m.html).toContain('4 more actions')
+	})
+
+	it('is left out, heading included, when there is no block', () => {
+		for (const autoActions of [undefined, null, block([])]) {
+			const m = mail(digest([section()], { briefing, autoActions }))
+			expect(m.html).not.toContain('Done on their own')
+			expect(m.text).not.toContain('Done on their own')
+		}
+	})
+
+	it('never prints message text, a recipient or an id', () => {
+		const m = mail(digest([section()], { autoActions: block([row({ kind: 'weird_kind' })]) }))
+		expect(m.text).toContain('Sales Rep sent an action on its own.')
+		expect(m.text).not.toContain('a1')
 	})
 })

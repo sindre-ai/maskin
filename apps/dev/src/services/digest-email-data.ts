@@ -50,6 +50,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { CHIEF_OF_STAFF_NAME } from '../lib/chief-of-staff'
 import { buildForYouItems } from '../lib/for-you-items'
 import { logger } from '../lib/logger'
+import { type AutoActionsBlock, loadAutoActions } from './briefing-auto-actions-data'
 import { type BriefingBlocks, loadBriefingBlocks } from './briefing-blocks-data'
 import { clipAtWord as clip } from './email-layout'
 
@@ -173,6 +174,8 @@ export interface DigestData {
 	movedAnchor?: { workspaceId: string; workspaceName: string } | null
 	/** The "Last 24 hours" and "Goals" blocks. Absent or empty parts are left out of the mail. */
 	briefing?: BriefingBlocks
+	/** What agents did on their own in the last 24 hours. Owners and admins only; null leaves the block out. */
+	autoActions?: AutoActionsBlock | null
 }
 
 export interface LoadDigestInput {
@@ -183,6 +186,8 @@ export interface LoadDigestInput {
 	lookbackMs: number
 	/** What headed the last mail, as read for this person: question key to fingerprint. */
 	lastHeaded?: Record<string, string>
+	/** The person's IANA timezone, for the Monday sample of the auto-actions digest. */
+	timezone?: string | null
 }
 
 type Meta = Record<string, unknown>
@@ -314,7 +319,12 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 	const muted = new Set(input.mutedWorkspaceIds)
 
 	const memberships = await db
-		.select({ id: workspaces.id, name: workspaces.name, joinedAt: workspaceMembers.joinedAt })
+		.select({
+			id: workspaces.id,
+			name: workspaces.name,
+			joinedAt: workspaceMembers.joinedAt,
+			role: workspaceMembers.role,
+		})
 		.from(workspaceMembers)
 		.innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
 		.where(eq(workspaceMembers.actorId, actorId))
@@ -584,6 +594,16 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		return { lastDay: null, goals: [] } satisfies BriefingBlocks
 	})
 
+	// What agents did on their own: workspace-wide rows, so owners and admins only.
+	const autoActions = await loadAutoActions(db, {
+		workspaces: memberships.filter((w) => !muted.has(w.id)),
+		now,
+		timezone: input.timezone ?? null,
+	}).catch((err) => {
+		logger.warn('Digest auto-actions block failed', { actorId, error: String(err) })
+		return null
+	})
+
 	// Nothing waits and no mention, but agents moved work: the mail still goes, naming the busiest workspace.
 	const movedWorkspaceId = briefing.lastDay?.anchorWorkspaceId ?? null
 	const movedName = memberships.find((w) => w.id === movedWorkspaceId)?.name
@@ -603,5 +623,6 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		anchorWorkspaceId: sections[0]?.workspaceId ?? movedAnchor?.workspaceId ?? null,
 		movedAnchor,
 		briefing,
+		autoActions,
 	}
 }

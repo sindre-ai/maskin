@@ -20,7 +20,7 @@
  * Every link carries surface=email and a block name. The app copies the marker onto the
  * card-answer event, so a card answered from the mail counts as "from the mail".
  */
-import { briefingBlockParts } from './briefing-blocks-text'
+import { autoActionsHtml, autoActionsText, briefingBlockParts } from './briefing-blocks-text'
 import type { DigestData, DigestMentions, DigestQuestion, DigestSection } from './digest-email-data'
 import {
 	blockTitle,
@@ -202,6 +202,13 @@ function securityLine(section: DigestSection, timezone: string): { label: string
 	}
 }
 
+function autoActionsMoreUrl(
+	digest: DigestData,
+	homeUrl: (workspaceId: string, block: string) => string,
+): string {
+	return homeUrl(digest.autoActions?.anchorWorkspaceId ?? '', 'auto-actions')
+}
+
 export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 	const { digest, appUrl, timezone, now, stopUrl, pick } = input
 	const subject = digestSubject(digest)
@@ -281,12 +288,23 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		urlFor: (path) => link(path, 'goals'),
 	})
 
+	// Done on their own: owners and admins only (the loader leaves it null for anyone else). The
+	// rows' links open the Why page in the app; nothing is sent from the mail.
+	const autoActionArgs = {
+		timezone,
+		urlFor: (path: string) => link(path, 'auto-actions'),
+		moreUrl: autoActionsMoreUrl(digest, homeUrl),
+	}
+	const autoActionsTextLines = autoActionsText(digest.autoActions, autoActionArgs)
+	const autoActionsBlocks = autoActionsHtml(digest.autoActions, autoActionArgs)
+
 	const text = [
 		subject,
 		'',
 		`${topLabel} · ${when}`,
 		...sections.flatMap(textSection),
 		...(briefing.lastDay.text.length > 0 ? ['', ...briefing.lastDay.text] : []),
+		...(autoActionsTextLines.length > 0 ? ['', ...autoActionsTextLines] : []),
 		...(briefing.goals.text.length > 0 ? ['', ...briefing.goals.text] : []),
 		...(digest.hiddenSections > 0
 			? [
@@ -378,6 +396,7 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		spacer(16),
 		...sections.flatMap(htmlSection),
 		...briefing.lastDay.html,
+		...autoActionsBlocks,
 		...briefing.goals.html,
 		...(digest.hiddenSections > 0
 			? [

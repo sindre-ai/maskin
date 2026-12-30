@@ -389,6 +389,7 @@ export class BriefingEmailScheduler {
 			now,
 			lookbackMs,
 			lastHeaded: row.emailLastHeaded ?? {},
+			timezone: row.timezone,
 		})
 		const anchorWorkspaceId = digest.anchorWorkspaceId
 		// Nothing waits, no mention and no work moved in the Last 24 hours: no mail, and the step is
