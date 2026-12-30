@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface AgentCreateFormProps {
 	onAutoCreate: (data: { name: string }) => void
@@ -28,6 +29,7 @@ export function AgentCreateForm({
 	isPending = false,
 	error,
 }: AgentCreateFormProps) {
+	const { t } = useTranslation('agents')
 	const canWrite = useCanWrite()
 	const [name, setName] = useState('')
 	const hasAutoCreatedRef = useRef(false)
@@ -110,7 +112,7 @@ export function AgentCreateForm({
 						if (e.key === 'Enter') e.currentTarget.blur()
 						handleEscape(e, () => setName(agent?.name ?? ''))
 					}}
-					placeholder={canWrite ? 'Agent name' : VIEWER_READ_ONLY_MESSAGE}
+					placeholder={canWrite ? t('agentForm.namePlaceholder') : VIEWER_READ_ONLY_MESSAGE}
 					disabled={!canWrite}
 					// biome-ignore lint/a11y/noAutofocus: focus title on create
 					autoFocus
@@ -136,9 +138,7 @@ export function AgentCreateForm({
 						if (e.key === 'Enter') e.currentTarget.blur()
 						handleEscape(e, () => setDescriptionDraft(agent?.description ?? ''))
 					}}
-					placeholder={
-						canWrite ? 'Short description shown on the Agents page' : VIEWER_READ_ONLY_MESSAGE
-					}
+					placeholder={canWrite ? t('agentForm.descriptionPlaceholder') : VIEWER_READ_ONLY_MESSAGE}
 					disabled={!canWrite}
 					maxLength={80}
 					className="mb-3 border-none bg-transparent px-0 text-sm text-muted-foreground shadow-none focus-visible:ring-0"
@@ -148,22 +148,24 @@ export function AgentCreateForm({
 			{/* Metadata badges row */}
 			<div className="flex flex-wrap items-center gap-2 mb-6">
 				<span className="inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium text-type-agent-text bg-type-agent-bg">
-					agent
+					{t('agentForm.badgeAgent')}
 				</span>
 				<span className="flex items-center gap-1.5 text-xs">
 					<span className="h-1.5 w-1.5 rounded-full bg-text-muted" />
-					<span className="text-muted-foreground">idle</span>
+					<span className="text-muted-foreground">{t('agentForm.statusIdle')}</span>
 				</span>
 			</div>
 
 			{/* Instructions */}
-			<Section title="Instructions">
+			<Section title={t('agentForm.instructions')}>
 				<ViewerTooltip className="flex w-full">
 					<Textarea
 						value={systemPromptDraft}
 						onChange={(e) => setSystemPromptDraft(e.target.value)}
 						onBlur={handleSystemPromptBlur}
-						placeholder={canWrite ? 'Instructions for the agent...' : VIEWER_READ_ONLY_MESSAGE}
+						placeholder={
+							canWrite ? t('agentForm.instructionsPlaceholder') : VIEWER_READ_ONLY_MESSAGE
+						}
 						disabled={!canWrite}
 						className="min-h-[120px] font-mono text-sm"
 					/>
@@ -171,10 +173,10 @@ export function AgentCreateForm({
 			</Section>
 
 			{/* LLM Configuration */}
-			<Section title="LLM Configuration">
+			<Section title={t('agentForm.llmConfig')}>
 				<div className="flex flex-col sm:flex-row gap-3">
 					<div className="flex-1">
-						<Label>Provider</Label>
+						<Label>{t('agentForm.provider')}</Label>
 						<ViewerTooltip className="flex w-full">
 							<Select value={llmProvider} onValueChange={handleProviderChange} disabled={!canWrite}>
 								<SelectTrigger>
@@ -188,14 +190,14 @@ export function AgentCreateForm({
 						</ViewerTooltip>
 					</div>
 					<div className="flex-1">
-						<Label>Model</Label>
+						<Label>{t('agentForm.model')}</Label>
 						<ViewerTooltip className="flex w-full">
 							<Input
 								type="text"
 								value={modelDraft}
 								onChange={(e) => setModelDraft(e.target.value)}
 								onBlur={handleModelBlur}
-								placeholder={canWrite ? 'e.g. claude-sonnet-5-5' : VIEWER_READ_ONLY_MESSAGE}
+								placeholder={canWrite ? t('agentForm.modelPlaceholder') : VIEWER_READ_ONLY_MESSAGE}
 								disabled={!canWrite}
 							/>
 						</ViewerTooltip>
@@ -203,11 +205,11 @@ export function AgentCreateForm({
 				</div>
 			</Section>
 
-			{isPending && <p className="text-xs text-muted-foreground">Creating...</p>}
+			{isPending && <p className="text-xs text-muted-foreground">{t('agentForm.creating')}</p>}
 
 			{error && (
 				<div className="rounded bg-error/10 px-3 py-2 text-sm text-error">
-					{error.message || 'Failed to create agent'}
+					{error.message || t('agentForm.createFailed')}
 				</div>
 			)}
 		</div>

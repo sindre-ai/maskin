@@ -8,6 +8,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import { useNavigate } from '@tanstack/react-router'
 import { forwardRef, useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * "Change by talking" composer, sticky at the bottom of the loop reader column
@@ -34,6 +35,7 @@ export const LoopUtteranceInput = forwardRef<
 		onUtterance?: (utterance: string) => boolean
 	}
 >(function LoopUtteranceInput({ loop, children, placeholder, agent, listening, onUtterance }, ref) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const navigate = useNavigate()
@@ -71,7 +73,7 @@ export const LoopUtteranceInput = forwardRef<
 							className="size-1.5 shrink-0 animate-pulse rounded-full bg-error"
 						/>
 						<span className="text-[11.5px] font-semibold text-muted-foreground">
-							Listening — speak in plain words
+							{t('flowView.utterance.listening')}
 						</span>
 					</div>
 				)}
@@ -84,7 +86,7 @@ export const LoopUtteranceInput = forwardRef<
 						surface="pulse-bar"
 						placeholder={
 							canWrite
-								? (placeholder ?? 'Say what should change about this flow')
+								? (placeholder ?? t('flowView.utterance.sayChange'))
 								: VIEWER_READ_ONLY_MESSAGE
 						}
 						selection={EMPTY_CHAT_SELECTION}
@@ -93,7 +95,7 @@ export const LoopUtteranceInput = forwardRef<
 						onRemoveNotification={() => {}}
 						onRemoveFile={() => {}}
 						alignStart
-						textareaLabel="Say what should change about this flow"
+						textareaLabel={t('flowView.utterance.sayChange')}
 					/>
 				</ViewerTooltip>
 			</div>

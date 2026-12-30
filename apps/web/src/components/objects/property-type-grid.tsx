@@ -1,7 +1,9 @@
 import { RadioGroup } from '@/components/ui/radio-group'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import * as RadioGroupPrimitive from '@radix-ui/react-radio-group'
 import { AlignLeft, CalendarDays, CheckSquare, Hash, Layers } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 export type PropertyType = 'text' | 'number' | 'date' | 'enum' | 'boolean'
 
@@ -17,7 +19,8 @@ const PROPERTY_TYPES: { value: PropertyType; label: string; icon: typeof Hash }[
 
 /** Label a stored field type the way the grid names it. */
 export function propertyTypeLabel(type: PropertyType): string {
-	return PROPERTY_TYPES.find((t) => t.value === type)?.label ?? type
+	const found = PROPERTY_TYPES.find((t) => t.value === type)
+	return found ? i18n.t(`objects:detail.propType.${type}`, { defaultValue: found.label }) : type
 }
 
 /** The Add property dialog's type picker: one tile per field type, three to a row. */
@@ -25,19 +28,20 @@ export function PropertyTypeGrid({
 	value,
 	onChange,
 	disabled,
-	'aria-label': ariaLabel = 'Type',
+	'aria-label': ariaLabel,
 }: {
 	value: PropertyType
 	onChange: (value: PropertyType) => void
 	disabled?: boolean
 	'aria-label'?: string
 }) {
+	const { t } = useTranslation('objects')
 	return (
 		<RadioGroup
 			value={value}
 			onValueChange={(next) => onChange(next as PropertyType)}
 			disabled={disabled}
-			aria-label={ariaLabel}
+			aria-label={ariaLabel ?? t('detail.propType.label')}
 			className="grid-cols-3 gap-2"
 		>
 			{PROPERTY_TYPES.map(({ value: type, label, icon: Icon }) => (
@@ -52,7 +56,7 @@ export function PropertyTypeGrid({
 					)}
 				>
 					<Icon size={15} aria-hidden />
-					{label}
+					{t(`detail.propType.${type}`, { defaultValue: label })}
 				</RadioGroupPrimitive.Item>
 			))}
 		</RadioGroup>

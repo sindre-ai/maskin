@@ -18,11 +18,14 @@ import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import type { ActorListItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
+import { statusPhrase, typeKeyLabel } from '@/lib/items-filter-bar'
 import { DEFAULT_ORDER, DEFAULT_SORT } from '@/lib/objects-filter-model'
 import { SAFE_METADATA_FIELD_NAME_RE } from '@maskin/shared'
 import type { VisibilityState } from '@tanstack/react-table'
 import { Check, ChevronDown, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { forwardRef, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { DisplayFilterSection, type DisplayFilterSectionModel } from './display-filter-section'
 
 export interface DisplayPanelColumn {
@@ -174,8 +177,10 @@ function CheckRow({
 const DATE_SORT_RE = /(at|date|created|updated|activity|latest|seen)$/i
 function orderLabel(sort: string | undefined, order: 'asc' | 'desc' | undefined): string {
 	const date = !!sort && DATE_SORT_RE.test(sort)
-	if (order === 'asc') return date ? 'Oldest first ↑' : 'Ascending ↑'
-	return date ? 'Newest first ↓' : 'Descending ↓'
+	if (order === 'asc') {
+		return i18n.t(date ? 'objects:list.display.oldestFirst' : 'objects:list.display.ascendingArrow')
+	}
+	return i18n.t(date ? 'objects:list.display.newestFirst' : 'objects:list.display.descendingArrow')
 }
 
 const DROPDOWN_CLS = 'min-w-[10rem] max-h-64 overflow-y-auto'
@@ -217,12 +222,16 @@ export function DisplayPanel({
 	viewChoices,
 	viewChoice,
 	onViewChoiceChange,
-	filtersLabel = 'Filters',
-	resetFiltersLabel = 'Reset',
-	resetLabel = 'Reset all',
+	filtersLabel: filtersLabelProp,
+	resetFiltersLabel: resetFiltersLabelProp,
+	resetLabel: resetLabelProp,
 	activeFilterCount: activeFilterCountOverride,
 	hideFilters = false,
 }: DisplayPanelProps) {
+	const { t } = useTranslation('objects')
+	const filtersLabel = filtersLabelProp ?? t('list.display.filters')
+	const resetFiltersLabel = resetFiltersLabelProp ?? t('list.display.reset')
+	const resetLabel = resetLabelProp ?? t('list.display.resetAll')
 	// Switching View closes the panel — on mobile it renders as a full-width
 	// bottom Sheet that would otherwise sit on top of the just-switched-to
 	// surface (e.g. Board), swallowing pointer events meant for it. The other
@@ -279,7 +288,10 @@ export function DisplayPanel({
 			: columns
 	const orderingColumns =
 		view === 'board'
-			? [{ id: BOARD_MANUAL_SORT, label: 'Manual', canHide: false }, ...activeOrderingColumns]
+			? [
+					{ id: BOARD_MANUAL_SORT, label: t('list.display.manual'), canHide: false },
+					...activeOrderingColumns,
+				]
 			: activeOrderingColumns
 	const groupingColumns =
 		groupingColumnsOverride && groupingColumnsOverride.length > 0
@@ -322,17 +334,18 @@ export function DisplayPanel({
 
 	const statusTriggerLabel =
 		activeStatuses.length === 0
-			? '+ Status'
+			? t('list.display.addStatus')
 			: activeStatuses.length === 1
-				? activeStatuses[0]?.replace(/_/g, ' ')
-				: `${activeStatuses.length} statuses`
+				? statusPhrase(activeStatuses[0] ?? '')
+				: t('list.display.statusCount', { count: activeStatuses.length })
 
 	const driverTriggerLabel =
 		activeDrivers.length === 0
-			? '+ Driver'
+			? t('list.display.addDriver')
 			: activeDrivers.length === 1
-				? (driverOptions.find((a) => a.id === activeDrivers[0])?.name ?? '1 driver')
-				: `${activeDrivers.length} drivers`
+				? (driverOptions.find((a) => a.id === activeDrivers[0])?.name ??
+					t('list.display.driverCount', { count: 1 }))
+				: t('list.display.driverCount', { count: activeDrivers.length })
 
 	// Inline sort/group reading rendered as a sibling next to the Display
 	// trigger — Linear's Display-options pattern. Filter chips communicate
@@ -354,8 +367,8 @@ export function DisplayPanel({
 					variant="ghost"
 					size="icon"
 					className="relative h-8 w-8 shrink-0 rounded-full border border-border bg-background text-foreground hover:bg-accent"
-					title="Display"
-					aria-label="Display"
+					title={t('list.display.title')}
+					aria-label={t('list.display.title')}
 				>
 					<SlidersHorizontal size={14} aria-hidden="true" />
 					{hasActiveFilters && (
@@ -367,7 +380,7 @@ export function DisplayPanel({
 			</ResponsivePopoverTrigger>
 			<ResponsivePopoverContent
 				align="end"
-				accessibleTitle="Display"
+				accessibleTitle={t('list.display.title')}
 				className="md:w-87.5 md:rounded-xl md:p-1.25 md:shadow-lg"
 			>
 				<div className="min-h-0 overflow-y-auto text-left md:max-h-112">
@@ -384,7 +397,7 @@ export function DisplayPanel({
 											setOpen(false)
 										}}
 									>
-										View: {choice.label}
+										{t('list.display.viewChoice', { view: choice.label })}
 									</CheckRow>
 								))}
 							</div>
@@ -395,20 +408,16 @@ export function DisplayPanel({
 						<>
 							<div>
 								<CheckRow checked={view === 'list'} onClick={() => handleViewChange('list')}>
-									View: List
+									{t('list.display.viewList')}
 								</CheckRow>
 								<CheckRow
 									checked={view === 'board'}
 									disabled={!boardSupported}
-									hint={boardSupported ? undefined : 'needs one type with statuses'}
-									title={
-										boardSupported
-											? undefined
-											: 'Board view needs configured statuses for this type'
-									}
+									hint={boardSupported ? undefined : t('list.display.boardNeedsStatuses')}
+									title={boardSupported ? undefined : t('list.display.boardNeedsStatusesLong')}
 									onClick={boardSupported ? () => handleViewChange('board') : undefined}
 								>
-									View: Board
+									{t('list.display.viewBoard')}
 								</CheckRow>
 							</div>
 							<Separator className="my-1" />
@@ -419,10 +428,13 @@ export function DisplayPanel({
 					{showOrdering && (
 						<>
 							<div>
-								<SectionHeader>Ordering</SectionHeader>
+								<SectionHeader>{t('list.display.ordering')}</SectionHeader>
 								<DropdownMenu>
 									<DropdownMenuTrigger asChild>
-										<ValueRow label="Sort by" value={sortLabel ?? defaultSortLabel} />
+										<ValueRow
+											label={t('list.display.sortBy')}
+											value={sortLabel ?? defaultSortLabel}
+										/>
 									</DropdownMenuTrigger>
 									<DropdownMenuContent align="end" className={DROPDOWN_CLS}>
 										{orderingColumns.map((col) => (
@@ -439,11 +451,18 @@ export function DisplayPanel({
 								</DropdownMenu>
 								{sort !== BOARD_MANUAL_SORT && (
 									<ValueRow
-										label="Order"
+										label={t('list.display.order')}
 										value={orderLabel(sort, order)}
 										caret={<span />}
-										aria-label={`Order, ${order === 'asc' ? 'ascending' : 'descending'}`}
-										title={order === 'asc' ? 'Ascending' : 'Descending'}
+										aria-label={t('list.display.orderAria', {
+											order: (order === 'asc'
+												? t('list.display.ascending')
+												: t('list.display.descending')
+											).toLowerCase(),
+										})}
+										title={
+											order === 'asc' ? t('list.display.ascending') : t('list.display.descending')
+										}
 										onClick={() => onOrderChange?.(order === 'asc' ? 'desc' : 'asc')}
 									/>
 								)}
@@ -456,14 +475,17 @@ export function DisplayPanel({
 					{showGrouping && (
 						<>
 							<div>
-								<SectionHeader>Grouping</SectionHeader>
+								<SectionHeader>{t('list.display.grouping')}</SectionHeader>
 								<DropdownMenu>
 									<DropdownMenuTrigger asChild>
-										<ValueRow label="Group by" value={groupLabel ?? 'None'} />
+										<ValueRow
+											label={t('list.display.groupBy')}
+											value={groupLabel ?? t('list.display.none')}
+										/>
 									</DropdownMenuTrigger>
 									<DropdownMenuContent align="end" className={DROPDOWN_CLS}>
 										<DropdownMenuItem onClick={() => onGroupByChange?.(undefined)}>
-											<span className="flex-1">None</span>
+											<span className="flex-1">{t('list.display.none')}</span>
 											{!groupBy && <Check size={12} className="opacity-60" />}
 										</DropdownMenuItem>
 										{groupingColumns.map((col) => (
@@ -515,9 +537,11 @@ export function DisplayPanel({
 											<DropdownMenu>
 												<DropdownMenuTrigger asChild disabled={!hasStatuses}>
 													<ValueRow
-														label="Status"
+														label={t('list.display.status')}
 														value={
-															activeStatuses.length === 0 ? 'Any' : (statusTriggerLabel ?? 'Any')
+															activeStatuses.length === 0
+																? t('list.display.any')
+																: (statusTriggerLabel ?? t('list.display.any'))
 														}
 														caret={hasStatuses ? undefined : <span />}
 													/>
@@ -527,7 +551,7 @@ export function DisplayPanel({
 														<div key={type}>
 															{i > 0 && <DropdownMenuSeparator />}
 															<DropdownMenuLabel className="capitalize text-xs font-medium text-muted-foreground py-1">
-																{type}
+																{typeKeyLabel(type)}
 															</DropdownMenuLabel>
 															{statuses.map((status) => (
 																<DropdownMenuCheckboxItem
@@ -536,7 +560,7 @@ export function DisplayPanel({
 																	onCheckedChange={() => toggleStatus(status)}
 																	className="capitalize"
 																>
-																	{status.replace(/_/g, ' ')}
+																	{statusPhrase(status)}
 																</DropdownMenuCheckboxItem>
 															))}
 														</div>
@@ -546,12 +570,12 @@ export function DisplayPanel({
 											{activeStatuses.length > 0 && (
 												<button
 													type="button"
-													aria-label="Clear Status filter"
-													title="Clear Status filter"
+													aria-label={t('list.display.clearStatus')}
+													title={t('list.display.clearStatus')}
 													onClick={() => onStatusFilterChange?.(undefined)}
 													className="shrink-0 px-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
 												>
-													Clear
+													{t('list.filterMenu.clear')}
 												</button>
 											)}
 										</div>
@@ -561,8 +585,12 @@ export function DisplayPanel({
 											<DropdownMenu>
 												<DropdownMenuTrigger asChild disabled={!hasOwners}>
 													<ValueRow
-														label="Driver"
-														value={activeDrivers.length === 0 ? 'Any' : driverTriggerLabel}
+														label={t('list.display.driver')}
+														value={
+															activeDrivers.length === 0
+																? t('list.display.any')
+																: driverTriggerLabel
+														}
 														caret={hasOwners ? undefined : <span />}
 													/>
 												</DropdownMenuTrigger>
@@ -581,12 +609,12 @@ export function DisplayPanel({
 											{activeDrivers.length > 0 && (
 												<button
 													type="button"
-													aria-label="Clear Driver filter"
-													title="Clear Driver filter"
+													aria-label={t('list.display.clearDriver')}
+													title={t('list.display.clearDriver')}
 													onClick={() => onDriverFilterChange?.(undefined)}
 													className="shrink-0 px-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
 												>
-													Clear
+													{t('list.filterMenu.clear')}
 												</button>
 											)}
 										</div>
@@ -621,18 +649,18 @@ export function DisplayPanel({
 														onChange={(value) =>
 															onMetadataFilterChange?.(field.name, value || undefined)
 														}
-														placeholder="Any"
+														placeholder={t('list.display.any')}
 														className="flex-1"
 													/>
 													{current !== '' && (
 														<button
 															type="button"
-															aria-label={`Clear ${field.name} filter`}
-															title={`Clear ${field.name} filter`}
+															aria-label={t('list.display.clearField', { field: field.name })}
+															title={t('list.display.clearField', { field: field.name })}
 															onClick={() => onMetadataFilterChange?.(field.name, undefined)}
 															className="text-xs text-muted-foreground transition-colors hover:text-foreground"
 														>
-															Clear
+															{t('list.filterMenu.clear')}
 														</button>
 													)}
 												</div>
@@ -640,9 +668,7 @@ export function DisplayPanel({
 										})}
 									{unfilterableFieldCount > 0 && (
 										<p className="px-2.5 pb-1 text-xs text-muted-foreground">
-											{unfilterableFieldCount} field{unfilterableFieldCount === 1 ? '' : 's'} can't
-											be filtered — field names must start with a letter and contain only letters,
-											numbers, and underscores.
+											{t('list.display.unfilterable', { count: unfilterableFieldCount })}
 										</p>
 									)}
 								</div>
@@ -656,21 +682,21 @@ export function DisplayPanel({
 						<>
 							<div>
 								<div className="flex items-center justify-between pr-2.5">
-									<SectionHeader>Properties</SectionHeader>
+									<SectionHeader>{t('list.display.properties')}</SectionHeader>
 									<div className="flex items-center gap-3 text-xs text-muted-foreground">
 										<button
 											type="button"
 											className="transition-colors hover:text-foreground"
 											onClick={() => setAllProperties(true)}
 										>
-											Select all
+											{t('list.display.selectAll')}
 										</button>
 										<button
 											type="button"
 											className="transition-colors hover:text-foreground"
 											onClick={() => setAllProperties(false)}
 										>
-											Deselect all
+											{t('list.display.deselectAll')}
 										</button>
 									</div>
 								</div>
@@ -715,7 +741,7 @@ export function DisplayPanel({
 									'h-11 md:h-9',
 								)}
 							>
-								<span className="text-foreground">Show archived</span>
+								<span className="text-foreground">{t('list.display.showArchived')}</span>
 								{archivedCount !== undefined && (
 									<span className="tabular-nums text-muted-foreground">{archivedCount}</span>
 								)}
@@ -723,7 +749,7 @@ export function DisplayPanel({
 									id="display-include-archived"
 									checked={includeArchived}
 									onCheckedChange={(next) => onIncludeArchivedChange?.(next)}
-									aria-label="Show archived"
+									aria-label={t('list.display.showArchived')}
 									className="ml-auto"
 								/>
 							</label>
@@ -743,7 +769,9 @@ export function DisplayPanel({
 							>
 								<RotateCcw size={12} aria-hidden="true" />
 								<span className="flex-1">{resetLabel}</span>
-								<span className="text-xs font-normal text-muted-foreground">auto-saves</span>
+								<span className="text-xs font-normal text-muted-foreground">
+									{t('list.display.autoSaves')}
+								</span>
 							</button>
 						</>
 					)}

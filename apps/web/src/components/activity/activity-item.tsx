@@ -1,14 +1,15 @@
 import { useActor } from '@/hooks/use-actors'
 import type { ActorListItem, ActorResponse, EventResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { formatEventDescription } from '@/lib/format-event-description'
 import {
 	OBJECT_DIFF_FIELDS,
 	findChange,
-	formatEventDescription,
 	getChangesFromEventData,
 	isErrorEvent,
 } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../shared/actor-avatar'
 import { AiBadge } from '../shared/ai-badge'
 import { RelativeTime } from '../shared/relative-time'
@@ -73,6 +74,7 @@ export function ActivityItemView({
 	descriptionOverride,
 	allowUndoWriteChip = false,
 }: ActivityItemViewProps) {
+	const { t } = useTranslation('objects')
 	const isAgent = actor?.type === 'agent'
 	const title = getEntityTitle(event)
 	const description = descriptionOverride ?? formatEventDescription(event, { actorsById })
@@ -103,11 +105,13 @@ export function ActivityItemView({
 					{isAgent ? (
 						<span className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-1.5 py-0.5 text-xs font-medium shrink-0">
 							{actor && <ActorAvatar name={actor.name} type={actor.type} size="sm" />}
-							<span>{actor?.name ?? 'Agent'}</span>
+							<span>{actor?.name ?? t('related.comments.agent')}</span>
 							<AiBadge />
 						</span>
 					) : (
-						<span className="font-medium text-foreground">{actor?.name ?? 'Unknown'}</span>
+						<span className="font-medium text-foreground">
+							{actor?.name ?? t('related.comments.unknownActor')}
+						</span>
 					)}
 					<span className="font-normal text-muted-foreground break-words min-w-0">
 						{description}
@@ -129,7 +133,7 @@ export function ActivityItemView({
 						))}
 					{hasError && (
 						<Badge variant="destructive" className="text-[10px] px-1 py-0">
-							error
+							{t('related.comments.errorBadge')}
 						</Badge>
 					)}
 					{allowUndoWriteChip && workspaceId && (

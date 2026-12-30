@@ -38,6 +38,15 @@ import { vi } from 'vitest'
 
 // ── Mocks: mirror apps/dev/src/__tests__/services/session-manager.test.ts ─────
 
+// The language lookup runs real selects at launch. Against the ordered selectQueue below those reads
+// would take the rows meant for the steps after them (the workspace, so the launch looks unfunded),
+// so it is mocked here, as in services/session-manager.test.ts. The lookup itself is covered in
+// __tests__/lib/person-language.test.ts and integration/session-language.test.ts.
+vi.mock('../../../lib/person-language', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/person-language')>()),
+	buildLanguageBlock: vi.fn(async () => 'LANGUAGE-BLOCK'),
+}))
+
 vi.mock('node:fs/promises', () => ({
 	mkdtemp: vi.fn().mockResolvedValue('/tmp/anko-session-test'),
 	mkdir: vi.fn().mockResolvedValue(undefined),

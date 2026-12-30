@@ -6,6 +6,7 @@ import { useReceiptIntake, useReceiptIntakeActions } from '@/hooks/use-receipt-i
 import type { ReceiptIntakeStatus } from '@/lib/api'
 import { uiLocale } from '@/lib/ui-language'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The ways an owner can hand receipts to an Accounting flow besides uploading in chat: a
@@ -34,6 +35,7 @@ function Panel({
 	loopId: string
 	status: ReceiptIntakeStatus
 }) {
+	const { t } = useTranslation('agents')
 	const { updateEmail, createKey, revokeKey } = useReceiptIntakeActions(workspaceId, loopId)
 	const { email, command, limits } = status
 	const [senders, setSenders] = useState(email.allowed_senders.join('\n'))
@@ -47,33 +49,35 @@ function Panel({
 
 	return (
 		<section
-			aria-label="Ways to send receipts"
+			aria-label={t('flowView.receipts.title')}
 			className="space-y-4 rounded-xl border border-border bg-card px-4 py-3.5"
 		>
 			<div>
-				<h3 className="font-medium text-[13px]">Ways to send receipts</h3>
+				<h3 className="font-medium text-[13px]">{t('flowView.receipts.title')}</h3>
 				<p className="text-[12.5px] text-muted-foreground">
-					Uploading in the chat always works. You can also
-					{email.available ? ' email a receipt or' : ''} send one with a command.{' '}
-					{limits.file_types.join(', ')} only, up to {Math.round(limits.max_file_bytes / 1048576)}{' '}
-					MB each, {limits.daily_cap} a day.
+					{email.available ? t('flowView.receipts.introWithEmail') : t('flowView.receipts.intro')}{' '}
+					{t('flowView.receipts.limits', {
+						types: limits.file_types.join(', '),
+						mb: Math.round(limits.max_file_bytes / 1048576),
+						cap: limits.daily_cap,
+					})}
 				</p>
 			</div>
 
 			<div className="space-y-2" data-testid="receipt-email-route">
 				<div className="flex items-center justify-between gap-3">
 					<div>
-						<p className="font-medium text-[12.5px]">Email</p>
+						<p className="font-medium text-[12.5px]">{t('flowView.receipts.email')}</p>
 						<p className="text-[12px] text-muted-foreground">
 							{email.available
 								? email.enabled
-									? 'On. Mail from anyone not on the list below is held and never read.'
-									: 'Off. Switch it on to get an address for this flow.'
-								: 'Not available yet.'}
+									? t('flowView.receipts.emailOn')
+									: t('flowView.receipts.emailOff')
+								: t('flowView.receipts.emailUnavailable')}
 						</p>
 					</div>
 					<Switch
-						aria-label="Receive receipts by email"
+						aria-label={t('flowView.receipts.receiveByEmail')}
 						checked={email.enabled}
 						disabled={!email.available || updateEmail.isPending}
 						onCheckedChange={(enabled) => updateEmail.mutate({ enabled })}
@@ -86,7 +90,11 @@ function Panel({
 							<code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1.5 text-[12px]">
 								{email.address}
 							</code>
-							<CopyButton text={email.address} label ariaLabel="Copy the receiving address" />
+							<CopyButton
+								text={email.address}
+								label
+								ariaLabel={t('flowView.receipts.copyAddress')}
+							/>
 							<Button
 								type="button"
 								variant="ghost"
@@ -94,15 +102,14 @@ function Panel({
 								disabled={updateEmail.isPending}
 								onClick={() => updateEmail.mutate({ new_address: true })}
 							>
-								New address
+								{t('flowView.receipts.newAddress')}
 							</Button>
 						</div>
 						<div className="space-y-1.5">
 							<label htmlFor="receipt-senders" className="text-[12px] text-muted-foreground">
-								Who may send. One address per line.
 								{email.default_sender
-									? ` Empty means only ${email.default_sender}.`
-									: ' Empty means only you.'}
+									? t('flowView.receipts.whoMaySendWithDefault', { sender: email.default_sender })
+									: t('flowView.receipts.whoMaySend')}
 							</label>
 							<Textarea
 								id="receipt-senders"
@@ -113,7 +120,7 @@ function Panel({
 							/>
 							<div className="flex items-center justify-between">
 								<p className="text-[12px] text-muted-foreground">
-									{email.accepted} taken in, {email.held} held back
+									{t('flowView.receipts.counts', { accepted: email.accepted, held: email.held })}
 								</p>
 								<Button
 									type="button"
@@ -129,7 +136,7 @@ function Panel({
 										})
 									}
 								>
-									Save list
+									{t('flowView.receipts.saveList')}
 								</Button>
 							</div>
 						</div>
@@ -140,9 +147,9 @@ function Panel({
 			<div className="space-y-2" data-testid="receipt-command-route">
 				<div className="flex items-center justify-between gap-3">
 					<div>
-						<p className="font-medium text-[12.5px]">Command</p>
+						<p className="font-medium text-[12.5px]">{t('flowView.receipts.command')}</p>
 						<p className="text-[12px] text-muted-foreground">
-							A key that can only add receipts to this flow. It cannot read or change anything else.
+							{t('flowView.receipts.commandHint')}
 						</p>
 					</div>
 					<Button
@@ -152,13 +159,13 @@ function Panel({
 						disabled={createKey.isPending}
 						onClick={() => createKey.mutate(undefined, { onSuccess: (k) => setNewKey(k.key) })}
 					>
-						Make a key
+						{t('flowView.receipts.makeKey')}
 					</Button>
 				</div>
 
 				{newKey && (
 					<div className="space-y-1.5 rounded-md border border-border p-2.5">
-						<p className="text-[12px]">Copy this now. It is shown once.</p>
+						<p className="text-[12px]">{t('flowView.receipts.copyNow')}</p>
 						<div className="flex items-center gap-2">
 							<code className="min-w-0 flex-1 break-all text-[11.5px]">
 								{`curl -X POST ${command.upload_url} -H "Authorization: Bearer ${newKey}" -F file=@receipt.pdf`}
@@ -166,7 +173,7 @@ function Panel({
 							<CopyButton
 								text={`curl -X POST ${command.upload_url} -H "Authorization: Bearer ${newKey}" -F file=@receipt.pdf`}
 								label
-								ariaLabel="Copy the command"
+								ariaLabel={t('flowView.receipts.copyCommand')}
 							/>
 						</div>
 					</div>
@@ -181,8 +188,10 @@ function Panel({
 									<span className="text-muted-foreground">
 										{' '}
 										{k.last_used_at
-											? `last used ${new Date(k.last_used_at).toLocaleDateString(uiLocale())}`
-											: 'not used yet'}
+											? t('flowView.receipts.lastUsed', {
+													date: new Date(k.last_used_at).toLocaleDateString(uiLocale()),
+												})
+											: t('flowView.receipts.notUsed')}
 									</span>
 								</span>
 								<Button
@@ -192,13 +201,13 @@ function Panel({
 									disabled={revokeKey.isPending}
 									onClick={() => revokeKey.mutate(k.id)}
 								>
-									Revoke
+									{t('flowView.receipts.revoke')}
 								</Button>
 							</li>
 						))}
 					</ul>
 				) : (
-					<p className="text-[12px] text-muted-foreground">No keys yet.</p>
+					<p className="text-[12px] text-muted-foreground">{t('flowView.receipts.noKeys')}</p>
 				)}
 			</div>
 		</section>

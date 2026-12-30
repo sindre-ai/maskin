@@ -2,8 +2,10 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import type { ObjectResponse, RelationshipResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { relationshipTypeLabel } from '@/lib/constants'
+import i18n from '@/lib/i18n'
 import { Link } from '@tanstack/react-router'
 import { Link2, Trash2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { RelativeTime } from '../shared/relative-time'
 import { StatusBadge } from '../shared/status-badge'
 import { TypeBadge } from '../shared/type-badge'
@@ -23,18 +25,19 @@ interface RelationshipNodeProps {
 // `${type}d by` suffix breaks on every type we ship today ("informsd by",
 // "breaks intod by", "relates tod by"), so map the known ones explicitly and
 // fall back to a "← {type}" marker for any future type.
-const INBOUND_VERB: Record<string, string> = {
-	informs: 'informed by',
-	breaks_into: 'part of',
-	blocks: 'blocked by',
-	relates_to: 'related to',
-	duplicates: 'duplicated by',
-	attached: 'attached to',
-}
+const INBOUND_VERB_TYPES = new Set([
+	'informs',
+	'breaks_into',
+	'blocks',
+	'relates_to',
+	'duplicates',
+	'attached',
+])
 
 function relationshipVerb(type: string, direction: 'outbound' | 'inbound'): string {
 	if (direction === 'outbound') return relationshipTypeLabel(type)
-	return INBOUND_VERB[type] ?? `← ${relationshipTypeLabel(type)}`
+	if (INBOUND_VERB_TYPES.has(type)) return i18n.t(`objects:related.inbound.${type}`)
+	return `← ${relationshipTypeLabel(type)}`
 }
 
 /**
@@ -53,13 +56,14 @@ export function RelationshipNode({
 	direction,
 	onDelete,
 }: RelationshipNodeProps) {
+	const { t } = useTranslation('objects')
 	const canWrite = useCanWrite()
 	const verb = relationshipVerb(rel.type, direction)
 	// Prefer the denormalized title for whichever side the link
 	// points at — falling back to the *other* side's title would show the
 	// currently-viewed object's own title instead of the missing link's.
 	const linkedTitle = direction === 'outbound' ? rel.targetTitle : rel.sourceTitle
-	const title = linked?.title ?? linkedTitle ?? 'Item removed'
+	const title = linked?.title ?? linkedTitle ?? t('related.itemRemoved')
 	const isMissing = !linked
 
 	return (
@@ -84,7 +88,9 @@ export function RelationshipNode({
 					{linked && <TypeBadge type={linked.type} />}
 					{linked && <StatusBadge status={linked.status} />}
 					{isMissing && (
-						<span className="text-[10px] text-muted-foreground italic">unavailable</span>
+						<span className="text-[10px] text-muted-foreground italic">
+							{t('related.unavailable')}
+						</span>
 					)}
 					{rel.createdAt && (
 						<RelativeTime date={rel.createdAt} className="text-muted-foreground text-xs" />
@@ -97,8 +103,8 @@ export function RelationshipNode({
 						variant="ghost"
 						size="icon"
 						className="h-6 w-6 opacity-0 group-hover:opacity-100"
-						aria-label="Remove link"
-						title="Remove link"
+						aria-label={t('related.removeLink')}
+						title={t('related.removeLink')}
 						disabled={!canWrite}
 						onClick={() => onDelete(rel.id)}
 					>

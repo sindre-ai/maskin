@@ -1,11 +1,13 @@
 import { cn } from '@/lib/cn'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { EvidenceFixture } from './object-detail-fixtures'
 
 /** How many quote cards show before the dashed "+N more" fold (mockup 1128–1135). */
 const EVIDENCE_VISIBLE_CAP = 2
 
 export function ObjectEvidenceBlock({ evidence }: { evidence: EvidenceFixture[] }) {
+	const { t } = useTranslation('objects')
 	const [expanded, setExpanded] = useState(false)
 	if (evidence.length === 0) return null
 
@@ -44,7 +46,9 @@ export function ObjectEvidenceBlock({ evidence }: { evidence: EvidenceFixture[] 
 						'hover:border-border-strong hover:text-foreground',
 					)}
 				>
-					{expanded ? 'Show less' : `+${hiddenCount} more`}
+					{expanded
+						? t('detail.evidence.showLess')
+						: t('detail.evidence.more', { count: hiddenCount })}
 				</button>
 			)}
 		</div>

@@ -23,6 +23,7 @@ import {
 	describeType,
 } from '@maskin/shared'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 interface TypeOption {
@@ -53,6 +54,7 @@ export function TypeRulesEditor({
 	linkTypeOptions,
 	canEdit,
 }: TypeRulesEditorProps) {
+	const { t } = useTranslation('objects')
 	const updateWorkspace = useUpdateWorkspace(workspaceId)
 	const allRules = (settings.type_rules as TypeRules | undefined) ?? {}
 	const stored: TypeRule = allRules[type] ?? {}
@@ -84,19 +86,21 @@ export function TypeRulesEditor({
 		updateWorkspace.mutate(
 			{ settings: { ...settings, type_rules: { ...allRules, [type]: next } } },
 			{
-				onSuccess: () => toast.success(`${typeLabel} rules saved`),
+				onSuccess: () => toast.success(t('detail.rules.saved', { type: typeLabel })),
 				onError: (err) =>
-					setError(err instanceof ApiError ? err.message : 'Could not save the type rules.'),
+					setError(err instanceof ApiError ? err.message : t('detail.rules.saveFailed')),
 			},
 		)
 	}
 
 	return (
 		<section className="mt-8">
-			<h2 className="px-2 pb-1.5 text-[15px] font-semibold text-foreground">Rules</h2>
+			<h2 className="px-2 pb-1.5 text-[15px] font-semibold text-foreground">
+				{t('detail.rules.title')}
+			</h2>
 			<div className="space-y-4 border-y border-border-subtle px-2 py-4">
 				<div className="space-y-1.5">
-					<Label htmlFor="type-description">Description</Label>
+					<Label htmlFor="type-description">{t('detail.rules.description')}</Label>
 					<Textarea
 						id="type-description"
 						value={description}
@@ -104,11 +108,11 @@ export function TypeRulesEditor({
 						maxLength={TYPE_DESCRIPTION_MAX}
 						rows={3}
 						disabled={!canEdit}
-						placeholder="One or two plain lines. Agents read this to pick the type."
+						placeholder={t('detail.rules.descriptionPh')}
 					/>
 				</div>
 				<div className="space-y-1.5">
-					<Label htmlFor="type-agent-rule">Rule for agents</Label>
+					<Label htmlFor="type-agent-rule">{t('detail.rules.agentRule')}</Label>
 					<Textarea
 						id="type-agent-rule"
 						value={agentRule}
@@ -116,11 +120,11 @@ export function TypeRulesEditor({
 						maxLength={TYPE_AGENT_RULE_MAX}
 						rows={3}
 						disabled={!canEdit}
-						placeholder="Plain text agents follow when they write this type. The server does not enforce it."
+						placeholder={t('detail.rules.agentRulePh')}
 					/>
 				</div>
 				<div className="space-y-1.5">
-					<Label htmlFor="type-field-cap">Field limit</Label>
+					<Label htmlFor="type-field-cap">{t('detail.rules.fieldLimit')}</Label>
 					<Input
 						id="type-field-cap"
 						type="number"
@@ -130,22 +134,20 @@ export function TypeRulesEditor({
 						value={fieldCap}
 						onChange={(e) => setFieldCap(e.target.value)}
 						disabled={!canEdit}
-						placeholder={`${DEFAULT_FIELD_CAP} (default)`}
+						placeholder={t('detail.rules.fieldLimitPh', { count: DEFAULT_FIELD_CAP })}
 						className="sm:w-48"
 					/>
-					{capInvalid && <p className="text-xs text-error">Use a whole number from 1 to 200.</p>}
-					<p className="text-xs text-muted-foreground">
-						A type over its limit keeps every property. It just cannot add more.
-					</p>
+					{capInvalid && <p className="text-xs text-error">{t('detail.rules.capInvalid')}</p>}
+					<p className="text-xs text-muted-foreground">{t('detail.rules.capNote')}</p>
 				</div>
 				<div className="space-y-1.5">
-					<Label htmlFor="type-parent">Parent type</Label>
+					<Label htmlFor="type-parent">{t('detail.rules.parent')}</Label>
 					<Select value={parentType} onValueChange={setParentType} disabled={!canEdit}>
 						<SelectTrigger id="type-parent" className="sm:w-48">
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
-							<SelectItem value={NO_PARENT}>None</SelectItem>
+							<SelectItem value={NO_PARENT}>{t('detail.rules.none')}</SelectItem>
 							{linkTypeOptions
 								.filter((option) => option.value !== type)
 								.map((option) => (
@@ -156,14 +158,13 @@ export function TypeRulesEditor({
 						</SelectContent>
 					</Select>
 					<p className="text-xs text-muted-foreground">
-						{typeLabel} becomes a kind of the parent. It shows the parent's properties and every
-						required one stays required. A parent can only gain properties once it has children.
+						{t('detail.rules.parentNote', { type: typeLabel })}
 					</p>
 				</div>
 				<fieldset className="space-y-1.5">
-					<legend className="settings-label block">Allowed links</legend>
+					<legend className="settings-label block">{t('detail.rules.allowed')}</legend>
 					<p className="text-xs text-muted-foreground">
-						{typeLabel} items can only link to the types you tick. Tick none to allow any type.
+						{t('detail.rules.allowedNote', { type: typeLabel })}
 					</p>
 					<ul className="grid gap-1 md:grid-cols-2">
 						{linkTypeOptions.map((option) => {
@@ -191,11 +192,11 @@ export function TypeRulesEditor({
 						disabled={!canEdit || capInvalid || updateWorkspace.isPending}
 						onClick={handleSave}
 					>
-						Save rules
+						{t('detail.rules.save')}
 					</Button>
 				</ViewerTooltip>
 				{!canEdit && (
-					<p className="text-xs text-muted-foreground">Only owners and admins can change these.</p>
+					<p className="text-xs text-muted-foreground">{t('detail.rules.ownersOnly')}</p>
 				)}
 			</div>
 		</section>
