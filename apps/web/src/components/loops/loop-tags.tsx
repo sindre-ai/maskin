@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Plus, X } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // The longest label a tag may carry; the backend trims to the same bound.
 const TAG_MAX_LENGTH = 40
@@ -25,6 +26,7 @@ export function LoopTags({
 	/** Tags already used elsewhere in the workspace, offered while typing. */
 	suggestions?: readonly string[]
 }) {
+	const { t: translate } = useTranslation('agents')
 	const [adding, setAdding] = useState(false)
 	const [draft, setDraft] = useState('')
 	const [active, setActive] = useState(-1)
@@ -64,7 +66,7 @@ export function LoopTags({
 	}
 
 	return (
-		<section aria-label="Tags" className="contents">
+		<section aria-label={translate('flow.tags.aria')} className="contents">
 			{tags.map((tag) => (
 				<Badge
 					key={tag}
@@ -75,7 +77,7 @@ export function LoopTags({
 					{canWrite && (
 						<button
 							type="button"
-							aria-label={`Remove tag ${tag}`}
+							aria-label={translate('flow.tags.remove', { tag })}
 							onClick={() => onChange(tags.filter((t) => t !== tag))}
 							className="-mr-1 grid size-4 place-items-center rounded-full text-muted-foreground hover:text-foreground"
 						>
@@ -111,13 +113,13 @@ export function LoopTags({
 								}
 								if (e.key === 'Escape') cancel()
 							}}
-							placeholder="Tag name"
-							aria-label="New tag"
+							placeholder={translate('flow.tags.placeholder')}
+							aria-label={translate('flow.tags.newTag')}
 							className="h-9 w-36 rounded-full"
 						/>
 						{matches.length > 0 && (
 							<div
-								aria-label="Existing tags"
+								aria-label={translate('flow.tags.existing')}
 								className="absolute left-0 top-full z-30 mt-1 max-h-56 min-w-full overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-md"
 							>
 								{matches.map((t, i) => (
@@ -151,7 +153,7 @@ export function LoopTags({
 						className="h-9 rounded-full border-dashed text-[13.5px] text-muted-foreground"
 					>
 						<Plus size={13} aria-hidden="true" />
-						Tag
+						{translate('flow.tags.add')}
 					</Button>
 				))}
 		</section>

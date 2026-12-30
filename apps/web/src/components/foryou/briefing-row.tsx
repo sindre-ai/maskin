@@ -53,6 +53,7 @@ import {
 	MessageSquare,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 function BriefingTile({
@@ -64,6 +65,7 @@ function BriefingTile({
 	seen: boolean
 	onOpen: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const { tile } = card
 	const spoken = tile
 		? [tile.value, tile.label, card.headline].filter(Boolean).join(', ')
@@ -72,7 +74,10 @@ function BriefingTile({
 		<button
 			type="button"
 			onClick={onOpen}
-			aria-label={`${card.author.name}: ${spoken}${seen ? '' : ', new'}`}
+			aria-label={t(seen ? 'foryou.briefing.tileSeen' : 'foryou.briefing.tileNew', {
+				author: card.author.name,
+				spoken,
+			})}
 			data-testid="briefing-card"
 			data-seen={seen}
 			className={cn(
@@ -143,6 +148,7 @@ function BriefingViewer({
 	onIndexChange: (next: number) => void
 	onClose: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const card = cards[index]
 	// The open briefing's slide, and the slide its frame opened on (it changes only when the
 	// briefing does, so a move inside a briefing never reloads the frame).
@@ -211,7 +217,7 @@ function BriefingViewer({
 	) => {
 		if (!card || createConversation.isPending) return
 		if (!agent) {
-			toast.error('There is no agent to ask yet.')
+			toast.error(t('foryou.briefing.noAgentToast'))
 			throw new Error('No agent available to start a chat')
 		}
 		const conversation = await createConversation.mutateAsync({
@@ -232,7 +238,7 @@ function BriefingViewer({
 		try {
 			await startChat(tellMeMoreMessage(card.headline))
 		} catch {
-			toast.error("Couldn't start the chat — try again.")
+			toast.error(t('foryou.briefing.startFailed'))
 		}
 	}
 
@@ -258,7 +264,7 @@ function BriefingViewer({
 			)
 			dispatchSelection({ type: 'clear_all' })
 		} catch (error) {
-			setSendError(error instanceof Error ? error.message : "Couldn't start the chat — try again.")
+			setSendError(error instanceof Error ? error.message : t('foryou.briefing.startFailed'))
 			throw error
 		}
 	}
@@ -318,7 +324,7 @@ function BriefingViewer({
 
 	if (!card) return null
 
-	const agentName = agent?.name || 'the agent'
+	const agentName = agent?.name || t('foryou.briefing.theAgent')
 
 	return (
 		<ResponsiveDialog open onOpenChange={(open) => !open && onClose()}>
@@ -329,12 +335,15 @@ function BriefingViewer({
 			>
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 					<div className="flex flex-col gap-3 px-4 pb-3 pt-4">
-						<nav className="flex gap-1 pr-12 md:pr-0" aria-label="Briefings">
+						<nav className="flex gap-1 pr-12 md:pr-0" aria-label={t('foryou.briefing.listLabel')}>
 							{cards.map((entry, position) => (
 								<button
 									key={entry.id}
 									type="button"
-									aria-label={`Briefing ${position + 1}: ${entry.headline}`}
+									aria-label={t('foryou.briefing.segment', {
+										n: position + 1,
+										headline: entry.headline,
+									})}
 									aria-current={position === index}
 									onClick={() => moveTo(jumpToBriefing(counts, position))}
 									className="group flex-1 py-1"
@@ -376,7 +385,7 @@ function BriefingViewer({
 							variant="secondary"
 							size="icon"
 							className="shrink-0 rounded-full"
-							aria-label="Previous"
+							aria-label={t('foryou.briefing.previous')}
 							disabled={!hasPrevious}
 							onClick={() => step(-1)}
 						>
@@ -390,7 +399,7 @@ function BriefingViewer({
 							variant="secondary"
 							size="icon"
 							className="shrink-0 rounded-full"
-							aria-label="Next"
+							aria-label={t('foryou.briefing.next')}
 							disabled={!hasNext}
 							onClick={() => step(1)}
 						>
@@ -400,8 +409,8 @@ function BriefingViewer({
 							<Link
 								to="/$workspaceId/files/$fileId"
 								params={{ workspaceId, fileId: card.id }}
-								aria-label="Open page"
-								title="Open the page"
+								aria-label={t('foryou.briefing.openPage')}
+								title={t('foryou.briefing.openThePage')}
 							>
 								<ArrowUpRight aria-hidden />
 							</Link>
@@ -410,14 +419,15 @@ function BriefingViewer({
 				</div>
 
 				<aside
-					aria-label="Conversation"
+					aria-label={t('foryou.briefing.conversation')}
 					className="flex shrink-0 flex-col border-t border-border bg-card md:w-72 md:border-l md:border-t-0 lg:w-96"
 				>
 					<div className="hidden flex-col gap-1 px-4 pb-3 pr-14 pt-4 md:flex">
-						<h3 className="text-sm font-semibold">Talk to {agentName}</h3>
+						<h3 className="text-sm font-semibold">
+							{t('foryou.briefing.talkTo', { name: agentName })}
+						</h3>
 						<p className="text-xs text-muted-foreground">
-							Ask a question about this briefing, or tell {agentName} to go ahead with what it
-							proposes.
+							{t('foryou.briefing.talkHint', { name: agentName })}
 						</p>
 					</div>
 					<div className="mt-auto flex flex-col gap-3 p-3">
@@ -435,7 +445,7 @@ function BriefingViewer({
 								) : (
 									<MessageSquare aria-hidden />
 								)}{' '}
-								Tell me more
+								{t('foryou.briefing.tellMeMore')}
 							</Button>
 							<Button
 								type="button"
@@ -445,7 +455,7 @@ function BriefingViewer({
 								onClick={askAboutSlide}
 								disabled={createConversation.isPending}
 							>
-								<MessageCircleQuestion aria-hidden /> Ask about this slide
+								<MessageCircleQuestion aria-hidden /> {t('foryou.briefing.askSlide')}
 							</Button>
 						</div>
 						<Composer
@@ -455,8 +465,8 @@ function BriefingViewer({
 							disabled={false}
 							pending={createConversation.isPending}
 							surface="pulse-bar"
-							placeholder={`Message ${agentName}…`}
-							textareaLabel="Talk about this briefing"
+							placeholder={t('foryou.briefing.placeholder', { name: agentName })}
+							textareaLabel={t('foryou.briefing.textareaLabel')}
 							selection={selection}
 							onDispatchSelection={dispatchSelection}
 							onRemoveAgent={(id) => dispatchSelection({ type: 'remove_agent', id })}
@@ -485,6 +495,7 @@ function BriefingViewer({
  * are marked seen.
  */
 export function BriefingRow({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('objects')
 	const { cards } = useBriefings(workspaceId)
 	const [seen, setSeen] = useState(() => seenBriefingStamps())
 	const [openIndex, setOpenIndex] = useState<number | null>(null)
@@ -506,7 +517,11 @@ export function BriefingRow({ workspaceId }: { workspaceId: string }) {
 	if (cards.length === 0) return null
 
 	return (
-		<section aria-label="Briefings" data-testid="briefing-row" className="mt-8 mb-6">
+		<section
+			aria-label={t('foryou.briefing.listLabel')}
+			data-testid="briefing-row"
+			className="mt-8 mb-6"
+		>
 			<div className="-mx-1 flex snap-x scroll-px-1 gap-4 [overflow-anchor:none] overflow-x-auto px-1 pb-2">
 				{row.map((card) => (
 					<BriefingTile

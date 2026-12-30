@@ -41,11 +41,13 @@ import {
 } from '@/lib/foryou-card-kind'
 import { bylineName, heldNote, isObjectlessCard } from '@/lib/foryou-feed'
 import { markImpressed } from '@/lib/foryou-impressions'
+import i18n from '@/lib/i18n'
 import { useDraftPostLimit } from '@/lib/post-limit'
 import { ANSWER_REASONS, type AnswerReason, isSkipOrHoldLabel } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { Check, ChevronDown, ChevronUp, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { DraftPreview } from './draft-preview'
 import { type DraftAction, DraftStack } from './draft-stack'
 
@@ -54,13 +56,6 @@ export interface DecidedOption {
 	label: string
 	/** The reply that recorded a Skip or Hold, once it is posted. A reason is stored against it. */
 	answerEventId?: number
-}
-
-const REASON_LABELS: Record<AnswerReason, string> = {
-	not_now: 'Not now',
-	not_needed: 'Not needed',
-	wrong_ask: 'Wrong ask',
-	you_decide: 'You decide',
 }
 
 interface FeedCardProps {
@@ -111,6 +106,7 @@ export function FeedCard({
 	onDraftsDone,
 	scrollRootRef,
 }: FeedCardProps) {
+	const { t } = useTranslation('objects')
 	const objectId = item.entity_id
 	// A card with no object (the morning budget card): nothing to open, no thread to reply in.
 	const objectless = isObjectlessCard(item)
@@ -214,7 +210,7 @@ export function FeedCard({
 	// A card that asks to send something must show the message. When the agent attached none, say
 	// so and point at the task, so the card is never only a question and buttons.
 	const messageMissing = !objectless && sendsWithoutMessage(item)
-	const noun = object?.type === 'task' ? 'task' : 'item'
+	const nounKind = object?.type === 'task' ? 'task' : 'item'
 	// The message box names who a reply goes to, so it needs an author. Without one it would say
 	// "the agent", which is not an answer.
 	const showComposer = !objectless && Boolean(senderId)
@@ -270,7 +266,9 @@ export function FeedCard({
 					label={decided.label}
 					detail={
 						// Only a send option reaches the agent as a send. Hold, Skip and the rest are recorded.
-						isSendingOption(item, decided.label) ? sentLine(sender?.name) : 'Recorded'
+						isSendingOption(item, decided.label)
+							? sentLine(sender?.name)
+							: t('foryou.card.recorded')
 					}
 				/>
 				{isSkipOrHoldLabel(decided.label) && decided.answerEventId !== undefined && (
@@ -286,7 +284,7 @@ export function FeedCard({
 			<CardShell expanded={false} shellRef={shellRef}>
 				<Receipt
 					testId="reply-receipt"
-					label={repliedText || 'Reply sent'}
+					label={repliedText || t('foryou.card.replySent')}
 					detail={sentLine(sender?.name)}
 					multiline
 					chat={
@@ -354,7 +352,7 @@ export function FeedCard({
 						    248px, so the card is narrower there than at 640. Narrow gets two lines;
 						    a wide card keeps one ellipsised line. */}
 						<span className="min-w-0 line-clamp-2 @lg:line-clamp-1">
-							{object?.title?.trim() || 'Open'}
+							{object?.title?.trim() || t('foryou.card.open')}
 						</span>
 					</Link>
 				)}
@@ -364,7 +362,7 @@ export function FeedCard({
 					<div className="flex min-w-0 items-center gap-2.5 @lg:flex-1">
 						<ActorAvatar
 							id={senderId ?? undefined}
-							name={sender?.name ?? 'Agent'}
+							name={sender?.name ?? t('foryou.ask.agent')}
 							type={sender?.type ?? 'agent'}
 							size="sm"
 						/>
@@ -392,7 +390,7 @@ export function FeedCard({
 						{onToggleExpanded && (
 							<button
 								type="button"
-								aria-label="Collapse"
+								aria-label={t('foryou.card.collapse')}
 								onClick={onToggleExpanded}
 								className="grid size-[22px] shrink-0 self-center place-items-center rounded-sm text-muted-foreground hover:bg-secondary hover:text-foreground"
 							>
@@ -465,14 +463,14 @@ export function FeedCard({
 						data-testid="message-not-attached"
 						className="flex flex-col items-start gap-3 text-[14px] leading-[1.5] text-foreground"
 					>
-						<p>{`The message is not attached. Open the ${noun} to read it.`}</p>
+						<p>{t(`foryou.card.messageMissing.${nounKind}`)}</p>
 						<Button
 							asChild
 							variant="outline"
 							className="h-11 w-full rounded-xl text-[14px] sm:w-auto"
 						>
 							<Link to="/$workspaceId/objects/$objectId" params={{ workspaceId, objectId }}>
-								{`Open the ${noun}`}
+								{t(`foryou.card.openThe.${nounKind}`)}
 							</Link>
 						</Button>
 					</div>
@@ -493,7 +491,7 @@ export function FeedCard({
 						{/* biome-ignore lint/a11y/useSemanticElements: a docked bar of answer buttons is a group, not a form fieldset */}
 						<div
 							role="group"
-							aria-label="Answer this decision"
+							aria-label={t('foryou.card.answerGroup')}
 							data-testid="foryou-decision-dock"
 							data-docked={docked ? 'true' : 'false'}
 							className="sticky -bottom-14 z-10 -mx-[22px] border-t border-border bg-card px-[22px] pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-3 transition-[box-shadow,background-color,border-color] duration-150 ease-brand data-[docked=true]:shadow-md dark:data-[docked=true]:border-border-strong dark:data-[docked=true]:bg-popover"
@@ -526,7 +524,7 @@ export function FeedCard({
 						className="h-auto min-h-12 w-full rounded-xl px-4 py-3 text-[14px] font-bold"
 					>
 						<Link to="/$workspaceId/objects/$objectId" params={{ workspaceId, objectId }}>
-							{object?.type === 'task' ? 'Open the task to decide' : 'Open the item to decide'}
+							{t(`foryou.card.openToDecide.${nounKind}`)}
 						</Link>
 					</Button>
 				)}
@@ -538,7 +536,7 @@ export function FeedCard({
 						className="h-auto min-h-12 w-full rounded-xl px-4 py-3 text-[14px] font-bold"
 					>
 						<Link to="/$workspaceId/objects/$objectId" params={{ workspaceId, objectId }}>
-							{object?.type === 'task' ? 'Open the task' : 'Open the item'}
+							{t(`foryou.card.openThe.${nounKind}`)}
 						</Link>
 					</Button>
 				)}
@@ -573,6 +571,7 @@ function CardReply({
 	agentName?: string
 	onSubmitted: (text: string) => void
 }) {
+	const { t } = useTranslation('objects')
 	const createComment = useCreateComment(workspaceId, objectId)
 	const [selection, dispatchSelection] = useReducer(chatSelectionReducer, EMPTY_CHAT_SELECTION)
 	const [error, setError] = useState<string | null>(null)
@@ -592,13 +591,13 @@ function CardReply({
 				})
 			} catch (err) {
 				// The composer keeps the text when this rejects; say why under the box.
-				setError(err instanceof Error ? err.message : 'Could not send your reply')
+				setError(err instanceof Error ? err.message : t('foryou.card.sendFailed'))
 				throw err
 			}
 			dispatchSelection({ type: 'clear_all' })
 			onSubmitted(content)
 		},
-		[createComment, objectId, parentEventId, selection, onSubmitted],
+		[createComment, objectId, parentEventId, selection, onSubmitted, t],
 	)
 
 	return (
@@ -608,8 +607,12 @@ function CardReply({
 			disabled={false}
 			pending={createComment.isPending}
 			surface="pulse-bar"
-			placeholder={`Message ${agentName ?? 'the agent'}`}
-			textareaLabel={`Message ${agentName ?? 'the agent'}`}
+			placeholder={t('foryou.card.messagePlaceholder', {
+				name: agentName ?? t('foryou.card.theAgent'),
+			})}
+			textareaLabel={t('foryou.card.messagePlaceholder', {
+				name: agentName ?? t('foryou.card.theAgent'),
+			})}
 			selection={selection}
 			onDispatchSelection={dispatchSelection}
 			onRemoveAgent={(id) => dispatchSelection({ type: 'remove_agent', id })}
@@ -650,7 +653,9 @@ function CardShell({
 }
 
 function sentLine(who?: string): string {
-	return who ? `Sent to ${who}` : 'Reply sent'
+	return who
+		? i18n.t('objects:foryou.card.sentTo', { name: who })
+		: i18n.t('objects:foryou.card.replySent')
 }
 
 // The green strip a settled card collapses to (mockup's `isDone`), minus the
@@ -665,6 +670,7 @@ function ReasonChips({
 	workspaceId: string
 	answerEventId: number
 }) {
+	const { t } = useTranslation('objects')
 	const [given, setGiven] = useState<AnswerReason | null>(null)
 	const [failed, setFailed] = useState(false)
 	const give = useCallback(
@@ -684,7 +690,7 @@ function ReasonChips({
 				data-testid="decision-reason-given"
 				className="bg-status-done-bg px-4 pb-3 text-[10.5px] text-status-done-text/70"
 			>
-				Noted: {REASON_LABELS[given]}
+				{t('foryou.card.noted', { reason: t(`foryou.reason.${given}`) })}
 			</div>
 		)
 	}
@@ -694,7 +700,7 @@ function ReasonChips({
 			className="flex flex-wrap items-center gap-1.5 bg-status-done-bg px-4 pb-3"
 		>
 			<span className="text-[10.5px] text-status-done-text/70">
-				{failed ? "Couldn't save that. Why?" : 'Why? (optional)'}
+				{failed ? t('foryou.card.whyFailed') : t('foryou.card.whyOptional')}
 			</span>
 			{ANSWER_REASONS.map((reason) => (
 				<button
@@ -703,7 +709,7 @@ function ReasonChips({
 					onClick={() => give(reason)}
 					className="rounded-full border border-status-done-text/20 px-2 py-0.5 text-[10.5px] font-medium text-status-done-text hover:bg-status-done-text/10"
 				>
-					{REASON_LABELS[reason]}
+					{t(`foryou.reason.${reason}`)}
 				</button>
 			))}
 		</div>
@@ -731,6 +737,7 @@ function Receipt({
 		text: string
 	}
 }) {
+	const { t } = useTranslation('objects')
 	return (
 		<div data-testid={testId} className="flex items-center gap-2.5 bg-status-done-bg px-4 py-3">
 			<span className="grid size-[19px] shrink-0 place-items-center rounded-full bg-success text-background">
@@ -761,7 +768,9 @@ function Receipt({
 							text: chat.text || undefined,
 						}}
 					>
-						{chat.agentName ? `Open chat with ${chat.agentName}` : 'Open chat'}
+						{chat.agentName
+							? t('foryou.card.openChatWith', { name: chat.agentName })
+							: t('foryou.card.openChat')}
 					</Link>
 				</Button>
 			)}
@@ -785,11 +794,12 @@ function MarkReadButton({
 	/** The open card's header carries it as a plain × (v11); the row keeps it on hover. */
 	alwaysVisible?: boolean
 }) {
+	const { t } = useTranslation('objects')
 	return (
 		<button
 			type="button"
-			aria-label="Mark as read"
-			title="Mark as read"
+			aria-label={t('foryou.card.markRead')}
+			title={t('foryou.card.markRead')}
 			onClick={(event) => {
 				event.stopPropagation()
 				// Emit BEFORE `onMarkRead()` so an API failure in the mutation
@@ -823,6 +833,7 @@ function TimelineHistory({
 	objectId: string
 	item: UnreadItem
 }) {
+	const { t } = useTranslation('objects')
 	// 0 = closed, 1 = the newest messages, 2 = the whole thread.
 	const [stage, setStage] = useState<0 | 1 | 2>(0)
 	const {
@@ -852,7 +863,7 @@ function TimelineHistory({
 				className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[10.5px] font-semibold text-muted-foreground hover:text-foreground"
 			>
 				<ChevronDown size={8} aria-hidden className="text-muted-foreground" />
-				Show timeline history
+				{t('foryou.card.showHistory')}
 			</button>
 		)
 	}
@@ -861,28 +872,28 @@ function TimelineHistory({
 		<div className="order-last w-full basis-full">
 			<div className="flex flex-col gap-[9px] rounded-xl border border-muted bg-secondary/40 px-[13px] pb-2.5 pt-[11px]">
 				<div className="flex items-center gap-2.5">
-					<span className="eyebrow shrink-0">On this item</span>
+					<span className="eyebrow shrink-0">{t('foryou.card.onThisItem')}</span>
 					<div className="h-px flex-1 bg-muted" />
 					<button
 						type="button"
 						onClick={() => setStage(0)}
 						className="shrink-0 text-[10.5px] font-semibold text-muted-foreground hover:text-foreground"
 					>
-						Hide
+						{t('foryou.card.hide')}
 					</button>
 				</div>
 				{/* A failed fetch must not read as an empty thread — "nothing has been
 				    said here" is a claim about the object, not about the request. */}
 				{isError ? (
 					<QueryStateError
-						title="Couldn't load the timeline"
-						error={error instanceof Error ? error : new Error('Unknown error')}
+						title={t('foryou.card.timelineFailed')}
+						error={error instanceof Error ? error : new Error(t('foryou.brief.unknownError'))}
 						onRetry={() => refetch()}
 					/>
 				) : (
 					shown.length === 0 && (
 						<p className="text-[11.5px] text-muted-foreground">
-							{isPending ? 'Loading…' : 'Nothing has been said here yet.'}
+							{isPending ? t('shared:state.loading') : t('foryou.card.nothingSaid')}
 						</p>
 					)
 				)}
@@ -895,7 +906,7 @@ function TimelineHistory({
 						onClick={() => setStage(2)}
 						className="self-start whitespace-nowrap text-[10.5px] font-bold text-muted-foreground hover:text-foreground"
 					>
-						↓ {remaining} earlier {remaining === 1 ? 'message' : 'messages'}
+						{t('foryou.card.earlier', { count: remaining })}
 					</button>
 				)}
 			</div>
@@ -912,20 +923,23 @@ function TimelineMessage({
 	event: EventResponse
 	actors: ActorListItem[] | undefined
 }) {
+	const { t } = useTranslation('objects')
 	const author = actors?.find((actor) => actor.id === event.actorId)
 	const content = typeof event.data?.content === 'string' ? event.data.content : ''
 	return (
 		<div className="flex gap-2">
 			<ActorAvatar
 				id={event.actorId ?? undefined}
-				name={author?.name ?? 'Unknown'}
+				name={author?.name ?? t('foryou.card.unknown')}
 				type={author?.type ?? 'agent'}
 				size="sm"
 				className="mt-px size-[19px] shrink-0 text-[8px]"
 			/>
 			<div className="min-w-0 flex-1">
 				<div className="flex items-baseline gap-[7px]">
-					<span className="text-[11px] font-bold text-foreground">{author?.name ?? 'Unknown'}</span>
+					<span className="text-[11px] font-bold text-foreground">
+						{author?.name ?? t('foryou.card.unknown')}
+					</span>
 					<RelativeTime
 						date={event.createdAt}
 						compact

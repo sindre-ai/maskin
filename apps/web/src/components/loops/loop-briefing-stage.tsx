@@ -8,6 +8,7 @@ import { detectViewerVariantFromDom, detectViewerVariantFromFilename } from '@/l
 import { Link } from '@tanstack/react-router'
 import { ExternalLink } from 'lucide-react'
 import { type MutableRefObject, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Whether a pinned view is a deck or briefing page: a file marked as a briefing, or an HTML file
@@ -50,6 +51,7 @@ export function LoopBriefingStage({
 	onRefreshingChange?: (refreshing: boolean) => void
 	pageRef?: MutableRefObject<number>
 }) {
+	const { t } = useTranslation('agents')
 	const { data: file, isLoading, isError, isFetching, refetch } = useFile(workspaceId, fileId)
 	const [stageKey, setStageKey] = useState(0)
 	const handledReloadRef = useRef(reloadToken ?? 0)
@@ -65,7 +67,7 @@ export function LoopBriefingStage({
 	if (isError || !file) {
 		return (
 			<p role="alert" className="text-sm text-muted-foreground">
-				This briefing can't be shown right now.
+				{t('flowView.briefing.cantShow')}
 			</p>
 		)
 	}
@@ -84,7 +86,7 @@ export function LoopBriefingStage({
 					params={{ workspaceId, fileId }}
 					className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
 				>
-					Open full page <ExternalLink size={12} />
+					{t('flowView.briefing.openFullPage')} <ExternalLink size={12} />
 				</Link>
 			</div>
 			<div

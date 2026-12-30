@@ -9,8 +9,10 @@ import { Separator } from '@/components/ui/separator'
 import { trackEvent } from '@/lib/analytics'
 import type { ActorListItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { statusPhrase, typeKeyLabel } from '@/lib/items-filter-bar'
 import type { VisibilityState } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, Settings2 } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 export interface ColumnInfo {
 	id: string
@@ -69,6 +71,7 @@ export function DataTableControls({
 	iconOnly = false,
 	analyticsSource,
 }: DataTableControlsProps) {
+	const { t } = useTranslation('objects')
 	const track = (control: string, value: string | undefined) => {
 		if (!analyticsSource) return
 		trackEvent('objects_control_changed', {
@@ -94,8 +97,8 @@ export function DataTableControls({
 						variant="ghost"
 						size="icon"
 						className="h-8 w-8 relative"
-						title="Controls"
-						aria-label="Controls"
+						title={t('list.controls.title')}
+						aria-label={t('list.controls.title')}
 					>
 						<Settings2 size={14} />
 						{hasActiveFilters && (
@@ -107,7 +110,7 @@ export function DataTableControls({
 				) : (
 					<Button variant="outline" size="sm" className="gap-1.5">
 						<Settings2 size={14} />
-						Controls
+						{t('list.controls.title')}
 						{hasActiveFilters && (
 							<span className="ml-1 rounded-full bg-primary text-primary-foreground text-xs px-1.5 py-0.5">
 								{activeFilterCount}
@@ -116,13 +119,19 @@ export function DataTableControls({
 					</Button>
 				)}
 			</ResponsivePopoverTrigger>
-			<ResponsivePopoverContent align="end" accessibleTitle="Controls" className="md:w-64 md:p-0">
+			<ResponsivePopoverContent
+				align="end"
+				accessibleTitle={t('list.controls.title')}
+				className="md:w-64 md:p-0"
+			>
 				<div className="max-h-[420px] overflow-y-auto text-left">
 					{/* Filter by Type */}
 					{showTypeFilter && (
 						<>
 							<div className="p-3">
-								<p className="text-xs font-medium text-muted-foreground mb-2">Filter by type</p>
+								<p className="text-xs font-medium text-muted-foreground mb-2">
+									{t('list.controls.filterType')}
+								</p>
 								<div className="space-y-1">
 									{Object.entries(typeCounts).map(([type, count]) => (
 										<div
@@ -137,7 +146,7 @@ export function DataTableControls({
 													onTypeFilterChange?.(next)
 												}}
 											/>
-											<span className="flex-1">{type}</span>
+											<span className="flex-1">{typeKeyLabel(type)}</span>
 											<span className="text-xs text-muted-foreground tabular-nums">{count}</span>
 										</div>
 									))}
@@ -151,7 +160,9 @@ export function DataTableControls({
 					{Object.keys(statusesByType).length > 0 && onStatusFilterChange && (
 						<>
 							<div className="p-3">
-								<p className="text-xs font-medium text-muted-foreground mb-2">Filter by status</p>
+								<p className="text-xs font-medium text-muted-foreground mb-2">
+									{t('list.controls.filterStatus')}
+								</p>
 								<div className="space-y-1">
 									{Object.entries(statusesByType).map(([type, statuses]) => {
 										const showTypeHeader = Object.keys(statusesByType).length > 1
@@ -159,7 +170,7 @@ export function DataTableControls({
 											<div key={type}>
 												{showTypeHeader && (
 													<p className="text-xs font-medium text-muted-foreground mt-2 mb-1 capitalize">
-														{type}
+														{typeKeyLabel(type)}
 													</p>
 												)}
 												{statuses.map((s) => (
@@ -175,7 +186,7 @@ export function DataTableControls({
 																onStatusFilterChange?.(next)
 															}}
 														/>
-														{s.replace(/_/g, ' ')}
+														{statusPhrase(s)}
 													</div>
 												))}
 											</div>
@@ -191,7 +202,9 @@ export function DataTableControls({
 					{actors && actors.length > 0 && onDriverFilterChange && (
 						<>
 							<div className="p-3">
-								<p className="text-xs font-medium text-muted-foreground mb-2">Filter by driver</p>
+								<p className="text-xs font-medium text-muted-foreground mb-2">
+									{t('list.controls.filterDriver')}
+								</p>
 								<div className="space-y-1">
 									{actors.map((a) => (
 										<div
@@ -220,7 +233,9 @@ export function DataTableControls({
 						<>
 							<div className="p-3">
 								<div className="flex items-center justify-between mb-2">
-									<p className="text-xs font-medium text-muted-foreground">Sort by</p>
+									<p className="text-xs font-medium text-muted-foreground">
+										{t('list.controls.sortBy')}
+									</p>
 									<button
 										type="button"
 										className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
@@ -231,7 +246,7 @@ export function DataTableControls({
 										}}
 									>
 										{order === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />}
-										{order === 'asc' ? 'Ascending' : 'Descending'}
+										{order === 'asc' ? t('list.controls.ascending') : t('list.controls.descending')}
 									</button>
 								</div>
 								<div className="space-y-1">
@@ -263,7 +278,9 @@ export function DataTableControls({
 					{showGroupBy && (
 						<>
 							<div className="p-3">
-								<p className="text-xs font-medium text-muted-foreground mb-2">Group by</p>
+								<p className="text-xs font-medium text-muted-foreground mb-2">
+									{t('list.controls.groupBy')}
+								</p>
 								<div className="space-y-1">
 									<button
 										type="button"
@@ -278,7 +295,7 @@ export function DataTableControls({
 											onGroupByChange?.(undefined)
 										}}
 									>
-										None
+										{t('list.controls.none')}
 									</button>
 									{columns.map((col) => (
 										<button
@@ -307,7 +324,9 @@ export function DataTableControls({
 					{/* Column visibility */}
 					{showColumns && (
 						<div className="p-3">
-							<p className="text-xs font-medium text-muted-foreground mb-2">Columns</p>
+							<p className="text-xs font-medium text-muted-foreground mb-2">
+								{t('list.controls.columns')}
+							</p>
 							<div className="space-y-1">
 								{hideableColumns.map((col) => {
 									const isVisible = columnVisibility?.[col.id] !== false

@@ -2,6 +2,7 @@ import { type ActivityStep, describeEvent } from '@/components/agents/session-lo
 import type { ConversationThread } from '@/hooks/use-conversation-threads'
 import type { MessageResponse, SessionLogResponse, SessionResponse } from '@/lib/api'
 import { parseChatLine } from '@/lib/chat-stream'
+import i18n from '@/lib/i18n'
 
 /**
  * What a background run is called: its trigger's name. A run with no trigger (or whose
@@ -14,7 +15,7 @@ export function backgroundTitle(triggerName: string | undefined, actionPrompt: s
 		.split('\n')
 		.find((l) => l.trim().length > 0)
 		?.trim()
-	if (!firstLine) return 'Untitled session'
+	if (!firstLine) return i18n.t('agents:sessionThread.untitled')
 	return firstLine.length > 80 ? `${firstLine.slice(0, 79)}…` : firstLine
 }
 

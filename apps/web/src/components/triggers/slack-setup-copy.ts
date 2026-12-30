@@ -7,6 +7,7 @@
 // `#{channelName}` and `{slack_error}` are placeholders — resolve them at
 // render time via the picker's `useSlackConversations` and the stored error.
 
+import i18n from '@/lib/i18n'
 import type { SlackSetupJoinStatus } from '@maskin/shared'
 
 export interface SlackSetupCopyContext {
@@ -27,15 +28,18 @@ export function slackSetupCopyForStatus(
 	const channel = `#${ctx.channelName}`
 	switch (status) {
 		case 'not_public':
-			return `Private channel — Slack won't let Maskin auto-join. In Slack: /invite @Maskin ${channel}, then reopen this trigger.`
+			return i18n.t('agents:trigger.slackSetup.notPublic', { channel })
 		case 'channel_not_found':
-			return 'Channel not found — it may have been archived or renamed. Edit the trigger to pick a current channel.'
+			return i18n.t('agents:trigger.slackSetup.channelNotFound')
 		case 'not_authed':
-			return 'Reconnect Slack from Settings → Integrations — Maskin lost authorization for this workspace.'
+			return i18n.t('agents:trigger.slackSetup.notAuthed')
 		case 'restricted_action':
-			return `Slack workspace policy blocks Maskin from auto-joining ${channel}. Ask a workspace admin, or /invite @Maskin manually.`
+			return i18n.t('agents:trigger.slackSetup.restrictedAction', { channel })
 		case 'error':
-			return `Couldn't verify ${channel}: ${ctx.slackError ?? 'unknown error'}. Reload to retry.`
+			return i18n.t('agents:trigger.slackSetup.error', {
+				channel,
+				error: ctx.slackError ?? i18n.t('agents:trigger.slackSetup.unknownError'),
+			})
 		case 'joined':
 		case 'already_in':
 			// Success rows aren't rendered as banner copy — the banner returns null
@@ -51,12 +55,12 @@ export function slackSetupCopyForStatus(
  *  status-mapped switch case. Exposed as a named helper so the (future) runtime
  *  banner and any future integration audit page can share it. */
 export function slackNotInChannelCopy(channelName: string): string {
-	return `Maskin isn't a member of #${channelName} — reinvite the app or edit the trigger to remove this channel.`
+	return i18n.t('agents:trigger.slackSetup.notInChannel', { channel: `#${channelName}` })
 }
 
 /** Copy for the auto-paused banner (state (1) in spec §6). PR C (Task 3) is
  *  the surface that renders this — the string lives here so B, C, and any
  *  audit page all share one source of truth. */
 export function slackMemberLeftCopy(channelName: string): string {
-	return `Auto-paused — Maskin was removed from #${channelName}. Reinvite the app in Slack, then resume the trigger.`
+	return i18n.t('agents:trigger.slackSetup.memberLeft', { channel: `#${channelName}` })
 }

@@ -12,6 +12,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Spinner } from '@/components/ui/spinner'
 import { useUninstallLoop } from '@/hooks/use-installed-loops'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface UninstallDialogProps {
 	open: boolean
@@ -40,6 +41,7 @@ export function UninstallDialog({
 	confirmPending,
 	onRemoved,
 }: UninstallDialogProps) {
+	const { t } = useTranslation('agents')
 	const uninstall = useUninstallLoop(workspaceId)
 	const [keepItems, setKeepItems] = useState(false)
 
@@ -66,11 +68,9 @@ export function UninstallDialog({
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Remove {loopName}?</DialogTitle>
+					<DialogTitle>{t('flow.uninstall.title', { name: loopName })}</DialogTitle>
 					<DialogDescription>
-						{isLocked
-							? 'This flow has provisioned agents, triggers, and skills in your workspace.'
-							: 'This flow has agents, triggers, and skills in your workspace.'}
+						{isLocked ? t('flow.uninstall.descriptionLocked') : t('flow.uninstall.description')}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -82,22 +82,20 @@ export function UninstallDialog({
 					<div className="flex items-start gap-3">
 						<RadioGroupItem value="remove" id="remove-all" className="mt-0.5" />
 						<Label htmlFor="remove-all" className="cursor-pointer font-normal leading-snug">
-							<span className="font-medium">Remove everything</span>
+							<span className="font-medium">{t('flow.uninstall.removeAll')}</span>
 							<br />
 							<span className="text-xs text-muted-foreground">
-								Deletes all agents, triggers, and skills from this flow.
+								{t('flow.uninstall.removeAllHint')}
 							</span>
 						</Label>
 					</div>
 					<div className="flex items-start gap-3">
 						<RadioGroupItem value="keep" id="keep-items" className="mt-0.5" />
 						<Label htmlFor="keep-items" className="cursor-pointer font-normal leading-snug">
-							<span className="font-medium">Keep agents, triggers, and skills</span>
+							<span className="font-medium">{t('flow.uninstall.keep')}</span>
 							<br />
 							<span className="text-xs text-muted-foreground">
-								{isLocked
-									? 'Components stay in your workspace as regular (unmanaged) resources.'
-									: 'They remain in your workspace as regular resources.'}
+								{isLocked ? t('flow.uninstall.keepHintLocked') : t('flow.uninstall.keepHint')}
 							</span>
 						</Label>
 					</div>
@@ -105,16 +103,16 @@ export function UninstallDialog({
 
 				<DialogFooter className="gap-2">
 					<Button variant="ghost" onClick={() => onOpenChange(false)} disabled={isPending}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button variant="destructive" onClick={handleConfirm} disabled={isPending}>
 						{isPending ? (
 							<>
 								<Spinner className="h-3 w-3" />
-								Removing…
+								{t('flow.uninstall.removing')}
 							</>
 						) : (
-							'Remove'
+							t('flow.uninstall.remove')
 						)}
 					</Button>
 				</DialogFooter>

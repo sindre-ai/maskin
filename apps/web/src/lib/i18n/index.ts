@@ -1,11 +1,16 @@
 import sharedEn from '@maskin/shared/i18n/shared.en.json'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import agentsEn from '../../locales/agents.en.json'
 import chatsEn from '../../locales/chats.en.json'
+import objectsEn from '../../locales/objects.en.json'
 import webEn from '../../locales/web.en.json'
 import { getUiLanguage, onUiLanguageChange } from '../ui-language'
 
-// Namespaces. "web" is the text only the web app shows, "chats" is the chat screens' own wording; "shared" is the wording web and the
+// Namespaces. "agents" is the wording of the agents, flows, triggers and sessions screens
+// (its own file, so that area stays separate). "chats" is the chat screens' own wording.
+// "objects" is the For You and object screens (bets, tasks, insights, knowledge, lists,
+// comments). "web" is the text only the web app shows; "shared" is the wording web and the
 // iPhone app both show (packages/shared/i18n), so the two do not drift. Keys are flat and the
 // separator is off, so a key like "action.save" is looked up as one string.
 export const DEFAULT_NS = 'web'
@@ -37,14 +42,18 @@ function syncDocument(language: string): void {
 // when Danish is shown, so English people never download it.
 async function loadDanish(): Promise<void> {
 	if (i18n.hasResourceBundle('da', 'web') && i18n.hasResourceBundle('da', AREA_NS)) return
-	const [web, chats, shared, area] = await Promise.all([
+	const [web, chats, objects, agents, shared, area] = await Promise.all([
 		import('../../locales/web.da.json'),
 		import('../../locales/chats.da.json'),
+		import('../../locales/objects.da.json'),
+		import('../../locales/agents.da.json'),
 		import('@maskin/shared/i18n/shared.da.json'),
 		Promise.all(Object.values(areaDaLoaders).map((load) => load())),
 	])
 	i18n.addResourceBundle('da', 'web', web.default)
 	i18n.addResourceBundle('da', 'chats', chats.default)
+	i18n.addResourceBundle('da', 'objects', objects.default)
+	i18n.addResourceBundle('da', 'agents', agents.default)
 	i18n.addResourceBundle('da', 'shared', shared.default)
 	i18n.addResourceBundle('da', AREA_NS, Object.assign({}, ...area))
 }
@@ -63,13 +72,20 @@ async function showLanguage(wanted: string): Promise<void> {
 
 void i18n.use(initReactI18next).init({
 	resources: {
-		en: { web: webEn, chats: chatsEn, shared: sharedEn, [AREA_NS]: areaEn },
+		en: {
+			web: webEn,
+			chats: chatsEn,
+			objects: objectsEn,
+			agents: agentsEn,
+			shared: sharedEn,
+			[AREA_NS]: areaEn,
+		},
 	},
 	lng: 'en',
 	fallbackLng: 'en',
 	supportedLngs: ['da', 'en'],
 	defaultNS: DEFAULT_NS,
-	ns: ['web', 'chats', 'shared', AREA_NS],
+	ns: ['web', 'chats', 'objects', 'agents', 'shared', AREA_NS],
 	keySeparator: false,
 	nsSeparator: ':',
 	interpolation: { escapeValue: false },

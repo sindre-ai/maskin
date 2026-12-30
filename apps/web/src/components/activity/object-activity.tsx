@@ -14,13 +14,11 @@ import type {
 	SessionResponse,
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { formatStatusTransitionShort } from '@/lib/format-event-description'
 import { usePendingCommentsForObject } from '@/lib/pending-comments-context'
-import {
-	type SessionMentionContext,
-	type SessionThreadReplyContext,
-	formatStatusTransitionShort,
-} from '@maskin/shared'
+import type { SessionMentionContext, SessionThreadReplyContext } from '@maskin/shared'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { StreamingIndicator } from '../shared/streaming-indicator'
 import { UnreadBadge } from '../shared/unread-badge'
 import { Button } from '../ui/button'
@@ -74,6 +72,7 @@ export function ObjectActivity({
 	onDeleteRelationship,
 	activeSessionId,
 }: ObjectActivityProps) {
+	const { t } = useTranslation('objects')
 	const { data: actors } = useActors(workspaceId)
 	const actorsById = useMemo(() => {
 		const map = new Map<string, ActorListItem>()
@@ -300,7 +299,7 @@ export function ObjectActivity({
 		<div className="border-t border-border pt-6" data-testid="object-activity">
 			<div className="flex items-center justify-between mb-3 gap-2">
 				<h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-					Activity
+					{t('related.comments.activity')}
 					<UnreadBadge count={unreadCount} className="ml-2 normal-case tracking-normal" />
 				</h3>
 				<div className="flex items-center gap-2">
@@ -313,7 +312,7 @@ export function ObjectActivity({
 							onClick={handleMarkAllRead}
 							disabled={markRead.isPending}
 						>
-							Mark all as read
+							{t('related.comments.markAllAsRead')}
 						</Button>
 					)}
 				</div>
@@ -341,7 +340,9 @@ export function ObjectActivity({
 				{totalTopLevel === 0 &&
 					!activeSessionId &&
 					phases.every((phase) => phase.nodes.length === 0) && (
-						<p className="text-sm text-muted-foreground py-4 text-center">No activity yet</p>
+						<p className="text-sm text-muted-foreground py-4 text-center">
+							{t('related.comments.noActivity')}
+						</p>
 					)}
 				{phases.map((phase, index) => {
 					const open = isPhaseOpen(phase)
@@ -428,9 +429,10 @@ function TimelineViewToggle({
 	value: TimelineView
 	onChange: (next: TimelineView) => void
 }) {
+	const { t } = useTranslation('objects')
 	return (
 		<fieldset className="inline-flex items-center rounded-md border border-border bg-background p-0.5 m-0">
-			<legend className="sr-only">Relationship view</legend>
+			<legend className="sr-only">{t('related.comments.relationshipView')}</legend>
 			{(['timeline', 'table'] as const).map((option) => {
 				const active = value === option
 				return (
@@ -451,7 +453,7 @@ function TimelineViewToggle({
 							onChange={() => onChange(option)}
 							className="sr-only"
 						/>
-						{option}
+						{t(`related.comments.view.${option}`)}
 					</label>
 				)
 			})}
