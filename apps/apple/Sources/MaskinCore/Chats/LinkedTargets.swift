@@ -519,4 +519,8 @@ enum LinkScanCaches {
 	static let targets = LinkScanCache<[LinkedTarget]>()
 	static let segments = LinkScanCache<[LinkedSegment]>()
 	static let callLinks = LinkScanCache<[CallMentions.Link]>()
+	static let addressLines = LinkScanCache<String?>()
+	static let chipMarkdown = LinkScanCache<String>()
+	static let chipAddresses = LinkScanCache<Set<String>>()
+	static let figures = LinkScanCache<StoryCard.LeadingFigure?>()
 }
