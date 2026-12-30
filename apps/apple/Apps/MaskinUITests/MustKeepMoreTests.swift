@@ -605,14 +605,17 @@ final class MustKeepMoreTests: XCTestCase {
 	/// MK-24: long-press a chat row in the Chats list: the menu offers Archive, Later, Pin and Mark read.
 	func testMK24_LongPressChatRowShowsMenu() throws {
 		let row = gestureRow(containing: Self.gestureSubject)
+		// The Later pill above the list has the same label as the menu's Later. Finding the row scrolls the list, and
+		// the pill row may then be out of the tree (the Mac run at 462528d counted one "Later": the menu's), so count
+		// the labels before the press and expect the menu to add one.
+		let laters = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Later'"))
+		let laterBefore = laters.count
 		row.press(forDuration: 1.2)
 		for name in ["Archive", "Pin", "Mark read"] {
 			expectExists(element(labelled: name), "a long-press on a chat row offers \(name)", dump: "mk24-\(name)", timeout: 5)
 		}
-		// The Later pill above the list has the same label as the menu's Later: the menu adds a second one.
-		let laters = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Later'"))
-		if laters.count < 2 { dumpScreen("mk24-Later") }
-		XCTAssertGreaterThanOrEqual(laters.count, 2, "a long-press on a chat row offers Later (besides the Later pill)")
+		if laters.count <= laterBefore { dumpScreen("mk24-Later") }
+		XCTAssertGreaterThan(laters.count, laterBefore, "a long-press on a chat row offers Later (one more than before the press)")
 	}
 
 	/// MK-25: pull the Chats list down past its top: its search field opens, and Close search closes it.
