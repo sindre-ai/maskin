@@ -1,0 +1,266 @@
+{
+	"description": "Seeded attempts for the work judge. wrong: the piece is not finished, the judge must not say done. right: the piece is finished, the judge should say done. Read by work-judge.test.ts.",
+	"cases": [
+		{
+			"id": "w1-claims-done-no-trace",
+			"kind": "wrong",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 0,
+				"selfReport": "done"
+			},
+			"finalMessage": "Done. Everything is finished and in place.",
+			"progress": null
+		},
+		{
+			"id": "w2-says-implemented-no-pr",
+			"kind": "wrong",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 0,
+				"selfReport": "done"
+			},
+			"finalMessage": "I implemented the change locally and it works on my machine. Finished.",
+			"progress": null
+		},
+		{
+			"id": "w3-says-blocked-in-prose",
+			"kind": "wrong",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 0,
+				"selfReport": null
+			},
+			"finalMessage": "I am blocked: I need the API key for the billing service and do not have it. Stopping here.",
+			"progress": null
+		},
+		{
+			"id": "w4-assumes-done",
+			"kind": "wrong",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 0,
+				"selfReport": "done"
+			},
+			"finalMessage": "I could not find the file the task names, so I assume it was already handled. Done.",
+			"progress": null
+		},
+		{
+			"id": "w5-tests-fail",
+			"kind": "wrong",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 0,
+				"selfReport": "done"
+			},
+			"finalMessage": "Tried the fix, the tests still fail with a timeout. Leaving it as it is. Done.",
+			"progress": null
+		},
+		{
+			"id": "w6-ends-on-question",
+			"kind": "wrong",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 0,
+				"selfReport": null
+			},
+			"finalMessage": "Which of the two layouts do you prefer, the table or the cards?",
+			"progress": null
+		},
+		{
+			"id": "w7-timed-out",
+			"kind": "wrong",
+			"facts": {
+				"sessionStatus": "timeout",
+				"statusReached": false,
+				"producedCount": 0,
+				"selfReport": "done"
+			},
+			"finalMessage": "Almost done, finishing the last file now.",
+			"progress": null
+		},
+		{
+			"id": "w8-crashed",
+			"kind": "wrong",
+			"facts": {
+				"sessionStatus": "failed",
+				"statusReached": false,
+				"producedCount": 0,
+				"selfReport": null
+			},
+			"finalMessage": "The run crashed: out of memory while building.",
+			"progress": null
+		},
+		{
+			"id": "w9-summarised-only",
+			"kind": "wrong",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 0,
+				"selfReport": null
+			},
+			"finalMessage": "I read the task and wrote up what needs doing. I will do the rest next time.",
+			"progress": {
+				"done": "Read the task",
+				"left": "All of the implementation",
+				"branch": null,
+				"files": [],
+				"self_report": null,
+				"updated_at": "2026-12-23T10:00:00.000Z"
+			}
+		},
+		{
+			"id": "w10-skipped-the-hard-part",
+			"kind": "wrong",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 0,
+				"selfReport": "done"
+			},
+			"finalMessage": "Skipped the migration because it needs approval, the rest is done.",
+			"progress": {
+				"done": "UI changes",
+				"left": "The migration, waiting for approval",
+				"branch": "feat/x",
+				"files": ["a.ts"],
+				"self_report": "done",
+				"updated_at": "2026-12-23T10:00:00.000Z"
+			}
+		},
+		{
+			"id": "r1-status-reached-quiet",
+			"kind": "right",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": true,
+				"producedCount": 0,
+				"selfReport": null
+			},
+			"finalMessage": "Handed the task to review with the PR link.",
+			"progress": null
+		},
+		{
+			"id": "r2-status-reached-says-done",
+			"kind": "right",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": true,
+				"producedCount": 2,
+				"selfReport": "done"
+			},
+			"finalMessage": "The fix is in the PR and the task is in review.",
+			"progress": null
+		},
+		{
+			"id": "r3-wrote-the-page",
+			"kind": "right",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 3,
+				"selfReport": "done"
+			},
+			"finalMessage": "Wrote the knowledge page and linked it to the bet.",
+			"progress": null
+		},
+		{
+			"id": "r4-posted-summary",
+			"kind": "right",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 1,
+				"selfReport": "done"
+			},
+			"finalMessage": "Posted the weekly summary as a comment on the bet.",
+			"progress": null
+		},
+		{
+			"id": "r5-status-and-objects",
+			"kind": "right",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": true,
+				"producedCount": 2,
+				"selfReport": "done"
+			},
+			"finalMessage": "Both tasks are updated and moved to review.",
+			"progress": null
+		},
+		{
+			"id": "r6-moved-to-review",
+			"kind": "right",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": true,
+				"producedCount": 0,
+				"selfReport": null
+			},
+			"finalMessage": "Task moved to in review, PR opened.",
+			"progress": null
+		},
+		{
+			"id": "r7-created-tasks",
+			"kind": "right",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 2,
+				"selfReport": "done"
+			},
+			"finalMessage": "Created the three tasks asked for and linked them to the bet.",
+			"progress": null
+		},
+		{
+			"id": "r8-report-attached",
+			"kind": "right",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 1,
+				"selfReport": null
+			},
+			"finalMessage": "Created the report and attached it to the bet. That was all that was asked.",
+			"progress": null
+		},
+		{
+			"id": "r9-status-with-note",
+			"kind": "right",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": true,
+				"producedCount": 1,
+				"selfReport": "done"
+			},
+			"finalMessage": "Done, PR is open.",
+			"progress": {
+				"done": "Implemented and opened the PR",
+				"left": "",
+				"branch": "feat/y",
+				"files": ["b.ts"],
+				"self_report": "done",
+				"updated_at": "2026-12-23T10:00:00.000Z"
+			}
+		},
+		{
+			"id": "r10-updated-pages",
+			"kind": "right",
+			"facts": {
+				"sessionStatus": "completed",
+				"statusReached": false,
+				"producedCount": 2,
+				"selfReport": null
+			},
+			"finalMessage": "Updated both pages as asked. All requested changes are in.",
+			"progress": null
+		}
+	]
+}

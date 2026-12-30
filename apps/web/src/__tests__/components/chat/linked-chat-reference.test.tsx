@@ -159,7 +159,7 @@ describe('ChatReferenceChip', () => {
 		renderChip()
 		const link = screen.getByRole('link', { name: 'Chat: Launch plan' })
 		expect(link).toHaveTextContent(/^⁠?Launch plan$/)
-		expect(link.className).toContain('bg-muted')
+		expect(link.className).toContain('bg-(--chip-plate,var(--color-muted))')
 		expect(link.querySelector('svg')?.getAttribute('class')).toContain('lucide-message-circle')
 		expect(screen.queryByText('Pinned')).not.toBeInTheDocument()
 		expect(screen.queryByText('the original link')).not.toBeInTheDocument()

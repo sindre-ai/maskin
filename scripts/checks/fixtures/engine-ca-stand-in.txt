@@ -1,0 +1,1 @@
+Stand-in for the sandbox engine certificate file. The check only needs the file to exist.

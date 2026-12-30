@@ -181,6 +181,14 @@ struct LinkedItemStoreTests {
 		#expect(card.displayTitle == "Untitled")
 	}
 
+	@Test("a card knows an agent is running on the item, so it can show the Working mark")
+	func working() {
+		let running = WorkObject(id: one, type: "task", title: "Ship it", status: "in_progress", hasActiveSession: true)
+		let idle = WorkObject(id: one, type: "task", title: "Ship it", status: "in_progress")
+		#expect(LinkedObject(object: running, kindLabel: "Task").isWorking)
+		#expect(!LinkedObject(object: idle, kindLabel: "Task").isWorking)
+	}
+
 	@Test("one lookup gives the card and the link their record, once per target")
 	func oneLookupPerTarget() async {
 		let (store, objects, _, _) = make()

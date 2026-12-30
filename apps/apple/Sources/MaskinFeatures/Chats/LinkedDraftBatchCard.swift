@@ -140,7 +140,7 @@ struct LinkedDraftBatchCard: View {
 		let reading = mustReadFirst && !approving
 		let label =
 			approving
-			? "Approving..."
+			? "Approving\u{2026}"
 			: (reading ? "Read all drafts to approve" : (waiting.count == 1 ? "Approve 1 draft" : "Approve all \(waiting.count) drafts"))
 		let enabled = store != nil && !approving
 		return Button(action: tap) {

@@ -31,16 +31,33 @@ public struct APILinkedPlacesRemote: LinkedPlacesRemote {
 		// The newest sessions come back with their status, so the queue is counted from the same read.
 		var working: Bool?
 		var waiting = 0
+		var currentItem: String?
+		var lastActive: Date?
 		do {
 			let recent = try await APIAgentsSource(client: client, workspaceID: workspaceID)
 				.sessions(agentID: id, limit: Self.queueWindow)
 			let stored = AgentStatus(rawValue: row.agentState.rawValue) ?? .idle
 			working = AgentStatusResolver.resolve(stored: stored, latest: recent.first) == .running
 			waiting = LinkedAgent.waitingCount(of: recent)
+			lastActive = LinkedAgent.newestActivity(in: recent)
+			if working == true, let itemID = recent.first(where: \.isWorkingNow)?.initiatedFromObjectID {
+				currentItem = await itemTitle(id: itemID)
+			}
 		} catch {}
 		return LinkedAgent(
 			target: LinkedTarget(kind: .agent, uuid: row.id), name: row.name,
-			summary: LinkedObject.summary(from: row.description), isWorking: working, waiting: waiting)
+			summary: LinkedObject.summary(from: row.description), isWorking: working, waiting: waiting,
+			currentItem: currentItem, lastActive: lastActive,
+			skills: LinkedAgent.sortedSkills((row.skills ?? []).map(\.name)))
+	}
+
+	/// The title of an item, for the line "Doing now". Nil when it cannot be read: the line is left out.
+	private func itemTitle(id: String) async -> String? {
+		guard let output = try? await client.get_sol_api_sol_objects_sol__lcub_id_rcub_(.init(path: .init(id: id))),
+			case .ok(let ok) = output, let body = try? ok.body.json
+		else { return nil }
+		let title = body.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+		return (title ?? "").isEmpty ? nil : title
 	}
 
 	public func chat(id: String) async throws -> LinkedChat? {

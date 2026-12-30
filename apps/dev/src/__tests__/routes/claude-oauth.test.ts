@@ -26,6 +26,13 @@ vi.mock('../../lib/claude-oauth', async () => {
 	}
 })
 
+const { capturePosthogEventMock } = vi.hoisted(() => ({
+	capturePosthogEventMock: vi.fn().mockResolvedValue('sent'),
+}))
+vi.mock('../../lib/analytics/posthog', () => ({
+	capturePosthogEvent: capturePosthogEventMock,
+}))
+
 import { getValidOAuthToken } from '../../lib/claude-oauth'
 import { buildWorkspace, buildWorkspaceMember } from '../factories'
 import { jsonDelete, jsonGet, jsonRequest } from '../helpers'
@@ -557,6 +564,51 @@ describe('Claude OAuth Routes', () => {
 				settings: { claude_oauth: { primary: { nickname?: string } } }
 			}
 			expect(update.settings.claude_oauth.primary.nickname).toBe('Work account')
+		})
+
+		it('emits claude_subscription_connected with the slot count and no nickname text', async () => {
+			capturePosthogEventMock.mockClear()
+			const workspace = buildWorkspace({
+				id: wsId,
+				settings: { claude_oauth: newShapeOAuth() },
+			})
+			const { app, mockResults } = createTestApp(claudeOauthRoutes, '/api/claude-oauth')
+			mockResults.selectQueue = [[buildWorkspaceMember()], [workspace]]
+
+			const res = await app.request(
+				jsonRequest(
+					'POST',
+					'/api/claude-oauth/import',
+					{ ...baseImport, slot: 'new', nickname: 'Work account' },
+					headers,
+				),
+			)
+
+			expect(res.status).toBe(200)
+			const connected = capturePosthogEventMock.mock.calls.filter(
+				(call) => call[0] === 'claude_subscription_connected',
+			)
+			expect(connected).toHaveLength(1)
+			const props = connected[0]?.[2] as Record<string, unknown>
+			expect(props).toEqual({ workspace_id: wsId, slot_count: 3, has_nickname: 'yes' })
+		})
+
+		it('reports has_nickname no when the connect carries none', async () => {
+			capturePosthogEventMock.mockClear()
+			const workspace = buildWorkspace({ id: wsId })
+			const { app, mockResults } = createTestApp(claudeOauthRoutes, '/api/claude-oauth')
+			mockResults.selectQueue = [[buildWorkspaceMember()], [workspace]]
+
+			await app.request(jsonRequest('POST', '/api/claude-oauth/import', baseImport, headers))
+
+			const connected = capturePosthogEventMock.mock.calls.filter(
+				(call) => call[0] === 'claude_subscription_connected',
+			)
+			expect(connected[0]?.[2]).toEqual({
+				workspace_id: wsId,
+				slot_count: 1,
+				has_nickname: 'no',
+			})
 		})
 
 		it('rejects a nickname over 60 characters', async () => {

@@ -25,6 +25,7 @@ const SETTINGS_SECTIONS = [
 	'Trash',
 	'Skills',
 	'Item types',
+	'Autonomy',
 	'Keys and MCP',
 	'Keychain',
 ]
@@ -33,6 +34,7 @@ const RETIRED_LABELS = ['LLM']
 const DEEP_LINKS: Array<{ label: string; path: string }> = [
 	{ label: 'General', path: '' },
 	{ label: 'Item types', path: '/objects' },
+	{ label: 'Autonomy', path: '/autonomy' },
 	{ label: 'Members', path: '/members' },
 	{ label: 'Integrations', path: '/integrations' },
 	{ label: 'Keychain', path: '/keychain' },

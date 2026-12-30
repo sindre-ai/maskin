@@ -64,6 +64,16 @@ import Testing
 		#expect(MarkdownChip.statusStage(for: status) == expected)
 	}
 
+	@Test func theFourGitHubStatesDrawFourDifferentRings() {
+		// The workspace statuses GitHubPreview.statusKey gives Open, Draft, Merged and Closed. Told apart by shape, not colour.
+		let keys = ["in_progress", "todo", "done", "cancelled"]
+		let stages = keys.compactMap { MarkdownChip.statusStage(for: $0) }
+		#expect(stages == [.progress, .todo, .done, .cancelled])
+		#expect(Set(stages.map(\.chipGlyph)).count == 4)
+		// Plain ink or muted ink, never a status tone, so no state is carried by colour alone.
+		#expect(stages.allSatisfy { $0.color == MaskinColor.ink || $0.color == MaskinColor.ink4 })
+	}
+
 	@Test func noStatusMeansNoRing() {
 		#expect(MarkdownChip.statusStage(for: nil) == nil)
 		#expect(MarkdownChip.statusStage(for: "") == nil)

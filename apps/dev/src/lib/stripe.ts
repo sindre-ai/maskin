@@ -165,7 +165,7 @@ export interface StripeEnv {
 		ultraSeat: string | null
 	}
 	/**
-	 * Recurring $49/month price for one connected LinkedIn identity. Optional,
+	 * Recurring monthly price for one connected LinkedIn identity. The plan surface reads the amount and currency from it. Optional,
 	 * unlike the plan prices: a deployment that has not created the Stripe
 	 * Product yet still boots, and the add-on simply cannot be billed — every
 	 * call site checks for null and says so, rather than throwing at boot and

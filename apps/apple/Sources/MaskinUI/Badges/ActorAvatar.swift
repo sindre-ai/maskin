@@ -141,10 +141,7 @@ public struct ActorAvatar: View {
 	/// (`ActorIdentity.agentShape` stays for callers that want the old per-agent geometry.)
 	private var shape: AgentShape { shapeOverride ?? .roundedSquare }
 	private var working: Bool { mood == .working }
-	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.actorPictures) private var pictures
-	@State private var bobbing = false
-	@State private var swaying = false
 
 	public var body: some View {
 		let shape = shape
@@ -161,19 +158,7 @@ public struct ActorAvatar: View {
 						.offset(x: size * 0.04, y: -size * 0.04)
 				}
 			}
-			// A working agent is busy: it hops and sways a little, on two out-of-step rhythms so the
-			// motion never looks mechanical.
-			.offset(y: working && bobbing && !reduceMotion ? -size * 0.07 : 0)
-			.rotationEffect(.degrees(working && swaying && !reduceMotion ? 5 : (working && !reduceMotion ? -5 : 0)))
-			.onChange(of: working, initial: true) { _, isWorking in
-				guard isWorking, !reduceMotion else {
-					bobbing = false
-					swaying = false
-					return
-				}
-				withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { bobbing = true }
-				withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { swaying = true }
-			}
+			// A working agent's avatar stays still: the ring is the working signal.
 			.accessibilityElement(children: .ignore)
 			.accessibilityLabel(accessibilityName)
 	}

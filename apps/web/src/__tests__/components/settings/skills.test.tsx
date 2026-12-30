@@ -801,7 +801,7 @@ describe('settings/skills helpers', () => {
 		})
 	})
 
-	describe('description cost (skill-description-cost flag)', () => {
+	describe('description cost', () => {
 		const longDescription = 'x'.repeat(SKILL_DESCRIPTION_SOFT_LIMIT + 40)
 		const longContent = `---\nname: wordy\ndescription: ${longDescription}\n---\n\nBody`
 
@@ -810,25 +810,7 @@ describe('settings/skills helpers', () => {
 			expect(estimateSkillIndexTokens('abc', '')).toBe(1)
 		})
 
-		it('shows no token count and no warning with the flag off', async () => {
-			searchState.skill = 'wordy'
-			mockUseWorkspaceSkills.mockReturnValue({
-				data: [buildSkill({ name: 'wordy', description: longDescription })],
-				isLoading: false,
-			})
-			mockUseWorkspaceSkill.mockReturnValue({
-				data: { ...buildSkill({ name: 'wordy' }), content: longContent },
-				isLoading: false,
-			})
-			renderPage()
-
-			expect(screen.queryByText(/tokens$/)).not.toBeInTheDocument()
-			await screen.findByLabelText('SKILL.md')
-			expect(screen.queryByRole('status')).not.toBeInTheDocument()
-		})
-
 		it('shows the token count on each row and a warning past the limit, and still saves', async () => {
-			localStorage.setItem('ff:skill-description-cost', 'on')
 			const user = userEvent.setup()
 			searchState.skill = 'wordy'
 			mockUseWorkspaceSkills.mockReturnValue({
@@ -849,7 +831,6 @@ describe('settings/skills helpers', () => {
 
 			await user.click(screen.getByRole('button', { name: 'Save' }))
 			expect(mockUpdateMutate).toHaveBeenCalledTimes(1)
-			localStorage.removeItem('ff:skill-description-cost')
 		})
 	})
 })
