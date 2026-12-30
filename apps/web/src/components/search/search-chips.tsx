@@ -9,9 +9,11 @@ import {
 import { PILL_TRIGGER_CLASS } from '@/components/ui/select'
 import { cn } from '@/lib/cn'
 import type { StatusChip, TypeChip } from '@/lib/search/chips'
+import { st } from '@/lib/search/t'
 import type { ParticipantOption, StatusGroup } from '@/lib/search/vocabulary'
 import { ChevronDown } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // Colours come from the app's status tokens; the five groups share the same
 // meaning for every type, so they share one dot colour each.
@@ -30,8 +32,8 @@ export function statusDotClass(group: string): string {
 /** "Type" with nothing chosen; "Type: Items, Chats" for one or two; "Type: 3" beyond that. */
 export function pillSummary(name: string, labels: string[]): string {
 	if (labels.length === 0) return name
-	if (labels.length <= 2) return `${name}: ${labels.join(', ')}`
-	return `${name}: ${labels.length}`
+	if (labels.length <= 2) return st('pill.summary', { name, labels: labels.join(', ') })
+	return st('pill.summary', { name, labels: labels.length })
 }
 
 /** The v16 dropdown pill the search page's one filter row is made of. */
@@ -112,12 +114,13 @@ interface ChipsProps<T> {
 }
 
 export function TypeFilter({ chips, onToggle, dimmed, showCounts = true }: ChipsProps<TypeChip>) {
+	const { t } = useTranslation('search')
 	if (chips.length === 0) return null
 	const selected = chips.filter((c) => c.selected).map((c) => c.label)
 	return (
 		<DropdownMenu>
 			<FilterPillTrigger
-				label={pillSummary('Type', selected)}
+				label={pillSummary(t('filter.type'), selected)}
 				active={selected.length > 0}
 				dimmed={dimmed}
 			/>
@@ -143,11 +146,12 @@ export function StatusFilter({
 	dimmed,
 	showCounts = true,
 }: ChipsProps<StatusChip>) {
+	const { t } = useTranslation('search')
 	const selected = chips.filter((c) => c.selected).map((c) => c.label)
 	return (
 		<DropdownMenu>
 			<FilterPillTrigger
-				label={pillSummary('Status', selected)}
+				label={pillSummary(t('filter.status'), selected)}
 				active={selected.length > 0}
 				dimmed={dimmed}
 			/>
@@ -182,11 +186,14 @@ export function ParticipantFilter({
 	selectedIds: string[]
 	onToggle: (option: ParticipantOption) => void
 }) {
-	const names = selectedIds.map((id) => options.find((o) => o.id === id)?.name ?? 'Someone')
+	const { t } = useTranslation('search')
+	const names = selectedIds.map(
+		(id) => options.find((o) => o.id === id)?.name ?? t('participant.someone'),
+	)
 	return (
 		<DropdownMenu>
 			<FilterPillTrigger
-				label={pillSummary('Participant', names)}
+				label={pillSummary(t('filter.participant'), names)}
 				active={selectedIds.length > 0}
 			/>
 			<DropdownMenuContent align="start" className={MENU}>

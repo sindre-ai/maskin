@@ -1,4 +1,5 @@
 import { cn } from '@/lib/cn'
+import { decimalForLanguage } from '@/lib/file-utils'
 import {
 	Code as CodeIcon,
 	File as FileIcon,
@@ -97,5 +98,5 @@ export function formatBytes(bytes: number): string {
 		u++
 	}
 	const rounded = n >= 100 || u === 0 ? Math.round(n) : Math.round(n * 10) / 10
-	return `${rounded} ${units[u]}`
+	return `${decimalForLanguage(String(rounded))} ${units[u]}`
 }

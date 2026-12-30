@@ -5,9 +5,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/cn'
 import type { CommentRequest } from '@maskin/markdown/react/editor'
 import { useEffect, useMemo, useRef, useState } from 'react'
-
-export const TEXT_COMMENT_COMPOSE_LABEL = 'Comment on selected text'
-export const TEXT_COMMENT_PLACEHOLDER = 'Add a comment…'
+import { useTranslation } from 'react-i18next'
 
 // Matches the editor's own mobile format bar breakpoint, so the bar and the
 // compose sheet change together.
@@ -41,6 +39,7 @@ interface TextCommentComposeProps {
  * Esc or Discard closes it and leaves no draft.
  */
 export function TextCommentCompose({ request, onSave, onDiscard }: TextCommentComposeProps) {
+	const { t } = useTranslation('files')
 	const narrow = useIsNarrow()
 	const [body, setBody] = useState('')
 	const textareaRef = useRef<HTMLTextAreaElement | null>(null)
@@ -83,8 +82,8 @@ export function TextCommentCompose({ request, onSave, onDiscard }: TextCommentCo
 				ref={textareaRef}
 				value={body}
 				onChange={(event) => setBody(event.target.value)}
-				placeholder={TEXT_COMMENT_PLACEHOLDER}
-				aria-label={TEXT_COMMENT_COMPOSE_LABEL}
+				placeholder={t('compose.placeholder')}
+				aria-label={t('compose.label')}
 				className="min-h-[80px] text-xs"
 			/>
 			<div className="flex items-center justify-end gap-2">
@@ -95,7 +94,7 @@ export function TextCommentCompose({ request, onSave, onDiscard }: TextCommentCo
 					className={cn('text-xs', narrow ? 'h-10' : 'h-7 px-2')}
 					onClick={onDiscard}
 				>
-					Discard
+					{t('compose.discard')}
 				</Button>
 				<Button
 					type="button"
@@ -104,7 +103,7 @@ export function TextCommentCompose({ request, onSave, onDiscard }: TextCommentCo
 					className={cn('text-xs disabled:opacity-40', narrow ? 'h-10' : 'h-7 px-2')}
 					onClick={save}
 				>
-					Save draft
+					{t('compose.save')}
 				</Button>
 			</div>
 		</div>
@@ -116,7 +115,7 @@ export function TextCommentCompose({ request, onSave, onDiscard }: TextCommentCo
 				<SheetContent
 					side="bottom"
 					hideCloseButton
-					aria-label={TEXT_COMMENT_COMPOSE_LABEL}
+					aria-label={t('compose.label')}
 					className="rounded-t-lg p-3"
 					onOpenAutoFocus={(event) => {
 						event.preventDefault()
@@ -127,7 +126,7 @@ export function TextCommentCompose({ request, onSave, onDiscard }: TextCommentCo
 						if (canSave) event.preventDefault()
 					}}
 				>
-					<SheetTitle className="sr-only">{TEXT_COMMENT_COMPOSE_LABEL}</SheetTitle>
+					<SheetTitle className="sr-only">{t('compose.label')}</SheetTitle>
 					{fields}
 				</SheetContent>
 			</Sheet>
@@ -140,7 +139,7 @@ export function TextCommentCompose({ request, onSave, onDiscard }: TextCommentCo
 			<PopoverContent
 				align="start"
 				side="bottom"
-				aria-label={TEXT_COMMENT_COMPOSE_LABEL}
+				aria-label={t('compose.label')}
 				className="w-72 p-3 shadow-lg"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault()

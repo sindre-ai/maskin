@@ -17,19 +17,21 @@ import {
 } from '@/lib/file-tags'
 import { X } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The file's tags as a band under the top bar. A file with no tags renders nothing, so it looks
  * the same as before; tags are added from the File actions menu (`FileTagEditorPopover`).
  */
 export function FileTagChips({ file }: { file: FileDetail }) {
+	const { t } = useTranslation('files')
 	const canWrite = useCanWrite()
 	const update = useUpdateFile(file.workspaceId)
 	if (file.tags.length === 0) return null
 	return (
 		<ul
 			className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2"
-			aria-label="Tags"
+			aria-label={t('tags.label')}
 			data-testid="file-tag-chips"
 		>
 			{sortTagsAlphabetically(file.tags).map((tag) => (
@@ -41,8 +43,8 @@ export function FileTagChips({ file }: { file: FileDetail }) {
 					{canWrite && (
 						<button
 							type="button"
-							aria-label={`Remove tag ${tag}`}
-							title={`Remove tag ${tag}`}
+							aria-label={t('tags.remove', { tag })}
+							title={t('tags.remove', { tag })}
 							disabled={update.isPending}
 							onClick={() =>
 								update.mutate({ id: file.id, data: { tags: file.tags.filter((t) => t !== tag) } })
@@ -77,13 +79,14 @@ export function FileTagEditorPopover({
 	onOpenChange: (open: boolean) => void
 	children: React.ReactNode
 }) {
+	const { t } = useTranslation('files')
 	return (
 		<ResponsivePopover open={open} onOpenChange={onOpenChange}>
 			{/* A phone shows the editor as a bottom sheet, which needs no anchor. */}
 			<ResponsivePopoverAnchor asChild>{children}</ResponsivePopoverAnchor>
 			<ResponsivePopoverContent
 				align="end"
-				accessibleTitle="Add a tag"
+				accessibleTitle={t('tags.addTitle')}
 				className="flex w-72 flex-col gap-2 p-3 max-md:pt-14"
 			>
 				<FileTagEditor file={file} />
@@ -93,6 +96,7 @@ export function FileTagEditorPopover({
 }
 
 function FileTagEditor({ file }: { file: FileDetail }) {
+	const { t } = useTranslation('files')
 	const { data: counts } = useFileTags(file.workspaceId)
 	const update = useUpdateFile(file.workspaceId)
 	const [text, setText] = useState('')
@@ -153,25 +157,25 @@ function FileTagEditor({ file }: { file: FileDetail }) {
 					}}
 					aria-controls={suggestions.length > 0 ? listId : undefined}
 					aria-activedescendant={highlight >= 0 ? tagOptionId(listId, highlight) : undefined}
-					placeholder="Add a tag"
-					aria-label="Tag name"
+					placeholder={t('tags.addPlaceholder')}
+					aria-label={t('tags.name')}
 					maxLength={MAX_TAG_LENGTH}
 					disabled={atLimit}
 				/>
 				<Button type="submit" size="sm" className="max-md:h-11" disabled={!normalized || atLimit}>
-					Add
+					{t('tags.add')}
 				</Button>
 			</form>
 			{atLimit && (
 				<p className="text-xs text-muted-foreground">
-					A file can have {MAX_TAGS_PER_FILE} tags at most.
+					{t('tags.limit', { count: MAX_TAGS_PER_FILE })}
 				</p>
 			)}
 			{suggestions.length > 0 && (
 				<ul
 					id={listId}
 					className="flex max-h-56 flex-col overflow-y-auto"
-					aria-label="Existing tags"
+					aria-label={t('tags.existing')}
 				>
 					{suggestions.map(({ tag, count }, index) => (
 						<li key={tag}>
