@@ -51,8 +51,8 @@ import {
 } from '../lib/comment-responder-claims'
 import { findDecisionCardAsker } from '../lib/decision-card-asker'
 import { recordEvent } from '../lib/events/record-event'
-import { FIRST_ROUTINE_CEILING_CENTS, readFirstRoutineWindow } from '../lib/first-routine-window'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
+import { FIRST_ROUTINE_CEILING_CENTS, readFirstRoutineWindow } from '../lib/first-routine-window'
 import { mentionStartsNoRun } from '../lib/flow-handover'
 import {
 	type DrivenOpenObject,
