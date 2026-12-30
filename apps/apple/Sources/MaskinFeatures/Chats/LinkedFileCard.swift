@@ -32,7 +32,8 @@ struct LinkedFileCard: View {
 
 	var body: some View {
 		if isOneRow {
-			LinkedPlainRow(target: target, title: file.name, kindLabel: kindLine)
+			LinkedPlainRow(
+				target: target, title: file.name, kindLabel: kindLine, tilePair: MaskinObjectType.typePair(for: "file"))
 		} else {
 			card
 		}

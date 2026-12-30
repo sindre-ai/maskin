@@ -22,6 +22,8 @@ struct LinkedPlaceFace {
 
 	var target: LinkedTarget
 	var symbol: String
+	/// The type colour pair of the tile (a chat has one); nil keeps the neutral tile.
+	var tilePair: MaskinColorPair?
 	/// "Agent", "Chat": the kind in words.
 	var kindLabel: String
 	var badge: Badge?
@@ -71,8 +73,8 @@ extension LinkedPlaceFace {
 		// Only "Archived" is a state worth the face: pinning, people and the update time are not.
 		let badge = chat.isArchived ? Badge(text: "Archived", colors: MaskinStatus.fallback) : nil
 		self.init(
-			target: chat.target, symbol: "message", kindLabel: "Chat", badge: badge, title: chat.displayTitle,
-			summary: chat.summary)
+			target: chat.target, symbol: "bubble.left", tilePair: MaskinObjectType.typePair(for: "conversation"), kindLabel: "Chat",
+			badge: badge, title: chat.displayTitle, summary: chat.summary)
 	}
 }
 
@@ -201,9 +203,9 @@ struct LinkedPlaceCard: View {
 		} else {
 			Image(systemName: face.symbol)
 				.maskinSymbol(MaskinFontSize.t14, weight: .semibold)
-				.foregroundStyle(MaskinColor.ink)
+				.foregroundStyle(face.tilePair?.fg ?? MaskinColor.ink)
 				.frame(width: MaskinSpace.s13, height: MaskinSpace.s13)
-				.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
+				.background(face.tilePair?.bg ?? MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
 				.accessibilityHidden(true)
 		}
 	}
