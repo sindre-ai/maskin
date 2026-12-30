@@ -25,6 +25,14 @@ function resultLine(overrides: Record<string, unknown> = {}) {
 	})
 }
 
+/** An assistant line that calls a work tool, so the turn it sits in counts as work done. */
+function toolCallLine(name = 'mcp__maskin__get_objects') {
+	return `${JSON.stringify({
+		type: 'assistant',
+		message: { role: 'assistant', content: [{ type: 'tool_use', id: 'call_1', name, input: {} }] },
+	})}\n`
+}
+
 describe('Helper sessions end on their result (Integration)', () => {
 	let workspaceId: string
 	let agentId: string
@@ -203,6 +211,7 @@ describe('Helper sessions end on their result (Integration)', () => {
 			const session = await helper({})
 			if (!session) throw new Error('no session')
 			await feed(session.id, started('job1', { is_backgrounded: true }))
+			await feed(session.id, toolCallLine())
 
 			await feed(session.id, `${resultLine()}\n`)
 
@@ -217,10 +226,13 @@ describe('Helper sessions end on their result (Integration)', () => {
 			const session = await helper({})
 			if (!session) throw new Error('no session')
 			await feed(session.id, started('job1'))
+			await feed(session.id, toolCallLine())
 
 			await feed(session.id, `${resultLine({ result: 'first' })}\n`)
+			await feed(session.id, toolCallLine())
 			await feed(session.id, `${resultLine({ result: 'second' })}\n`)
 			expect(onHelperResult).not.toHaveBeenCalled()
+			await feed(session.id, toolCallLine())
 			await feed(session.id, `${resultLine({ result: 'third' })}\n`)
 
 			expect(retryTurn).toHaveBeenCalledTimes(2)
@@ -237,6 +249,7 @@ describe('Helper sessions end on their result (Integration)', () => {
 				session.id,
 				system('task_updated', { task_id: 'job2', patch: { status: 'completed' } }),
 			)
+			await feed(session.id, toolCallLine())
 
 			await feed(session.id, `${resultLine()}\n`)
 
@@ -248,6 +261,7 @@ describe('Helper sessions end on their result (Integration)', () => {
 			const session = await helper({})
 			if (!session) throw new Error('no session')
 			await feed(session.id, started('job1', { is_backgrounded: false }))
+			await feed(session.id, toolCallLine())
 
 			await feed(session.id, `${resultLine()}\n`)
 
@@ -258,6 +272,7 @@ describe('Helper sessions end on their result (Integration)', () => {
 		it('ends the session as before when it has no jobs', async () => {
 			const session = await helper({})
 			if (!session) throw new Error('no session')
+			await feed(session.id, toolCallLine())
 
 			await feed(session.id, `${resultLine()}\n`)
 
@@ -273,6 +288,109 @@ describe('Helper sessions end on their result (Integration)', () => {
 			await feed(session.id, `${resultLine({ is_error: true, result: 'boom' })}\n`)
 
 			expect(retryTurn).not.toHaveBeenCalled()
+			expect(onHelperResult).toHaveBeenCalledOnce()
+		})
+	})
+
+	describe('a turn that made no tool call', () => {
+		let retryTurn: ReturnType<typeof vi.fn>
+
+		beforeEach(() => {
+			retryTurn = vi.fn().mockResolvedValue(undefined)
+			finalizer = new InteractiveTurnFinalizer(db, { onHelperResult, onLimitResult, retryTurn })
+		})
+
+		it('sends the helper back once and keeps the session open', async () => {
+			const session = await helper({})
+			if (!session) throw new Error('no session')
+
+			await feed(session.id, `${resultLine({ result: "I'll start by reading the task." })}\n`)
+
+			expect(onHelperResult).not.toHaveBeenCalled()
+			expect(retryTurn).toHaveBeenCalledOnce()
+			expect(retryTurn.mock.calls[0]?.[1].message.content).toContain(
+				'Your turn ended without doing any work',
+			)
+		})
+
+		it('ends the session when the turn after the nudge also made no tool call', async () => {
+			const session = await helper({})
+			if (!session) throw new Error('no session')
+
+			await feed(session.id, `${resultLine({ result: 'first' })}\n`)
+			await feed(session.id, `${resultLine({ result: 'second' })}\n`)
+
+			expect(retryTurn).toHaveBeenCalledOnce()
+			expect(onHelperResult).toHaveBeenCalledOnce()
+			expect(onHelperResult.mock.calls[0]?.[1].text).toBe('second')
+		})
+
+		it('ends the session when the turn after the nudge did the work', async () => {
+			const session = await helper({})
+			if (!session) throw new Error('no session')
+
+			await feed(session.id, `${resultLine({ result: 'first' })}\n`)
+			await feed(session.id, toolCallLine())
+			await feed(session.id, `${resultLine({ result: 'done' })}\n`)
+
+			expect(retryTurn).toHaveBeenCalledOnce()
+			expect(onHelperResult).toHaveBeenCalledOnce()
+		})
+
+		it('ends the session as before when the turn made a tool call', async () => {
+			const session = await helper({})
+			if (!session) throw new Error('no session')
+
+			await feed(session.id, toolCallLine())
+			await feed(session.id, `${resultLine()}\n`)
+
+			expect(retryTurn).not.toHaveBeenCalled()
+			expect(onHelperResult).toHaveBeenCalledOnce()
+		})
+
+		it('counts only the newest turn, not tool calls from an earlier one', async () => {
+			const session = await helper({})
+			if (!session) throw new Error('no session')
+
+			await feed(session.id, toolCallLine())
+			await feed(session.id, `${resultLine({ result: 'turn one' })}\n`)
+			expect(onHelperResult).toHaveBeenCalledOnce()
+			onHelperResult.mockClear()
+			// A later turn with no tool call of its own is still a turn with no work.
+			await feed(session.id, `${resultLine({ result: 'turn two' })}\n`)
+
+			expect(retryTurn).toHaveBeenCalledOnce()
+			expect(onHelperResult).not.toHaveBeenCalled()
+		})
+
+		it('ends the session on an error result', async () => {
+			const session = await helper({})
+			if (!session) throw new Error('no session')
+
+			await feed(session.id, `${resultLine({ is_error: true, result: 'boom' })}\n`)
+
+			expect(retryTurn).not.toHaveBeenCalled()
+			expect(onHelperResult).toHaveBeenCalledOnce()
+		})
+
+		it('ends the session when it cannot be written to', async () => {
+			finalizer = new InteractiveTurnFinalizer(db, { onHelperResult, onLimitResult })
+			const session = await helper({})
+			if (!session) throw new Error('no session')
+
+			await feed(session.id, `${resultLine()}\n`)
+
+			expect(onHelperResult).toHaveBeenCalledOnce()
+		})
+
+		it('ends the session when the nudge cannot be written', async () => {
+			retryTurn.mockRejectedValue(new Error('stdin closed'))
+			const session = await helper({})
+			if (!session) throw new Error('no session')
+
+			await feed(session.id, `${resultLine()}\n`)
+
+			expect(retryTurn).toHaveBeenCalledOnce()
 			expect(onHelperResult).toHaveBeenCalledOnce()
 		})
 	})
