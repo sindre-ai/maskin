@@ -1,6 +1,6 @@
 import type { ObjectResponse } from '@/lib/api'
 import type { RelationshipResponse } from '@/lib/api'
-import { statusLabel } from '@/lib/constants'
+import { statusPhrase } from '@/lib/items-filter-bar'
 import { useTranslation } from 'react-i18next'
 import { BetCard } from './bet-card'
 
@@ -21,7 +21,7 @@ export function BetGroup({
 	return (
 		<div className="space-y-3">
 			<h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-				{statusLabel(status).toLowerCase()}
+				{statusPhrase(status)}
 			</h2>
 			<div className="space-y-2">
 				{bets.map((bet) => {

@@ -11,6 +11,8 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import type { MemberResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { getStatusColor, statusLabel } from '@/lib/constants'
+import i18n from '@/lib/i18n'
+import { statusPhrase } from '@/lib/items-filter-bar'
 import { User } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../shared/actor-avatar'
@@ -67,7 +69,7 @@ export function StatusSelect({
 							</span>
 							<span className="sr-only">{t('detail.select.status')}</span>
 							<span className="font-semibold capitalize text-secondary-foreground">
-								{statusLabel(current)}
+								{statusPhrase(current)}
 							</span>
 						</span>
 					) : (
@@ -79,7 +81,7 @@ export function StatusSelect({
 						<SelectLabel className="eyebrow">{t('detail.select.setStatus')}</SelectLabel>
 						{options.map((status) => (
 							<SelectItem key={status} value={status}>
-								{statusLabel(status)}
+								{i18n.language === 'en' ? statusPhrase(status) : statusLabel(status)}
 							</SelectItem>
 						))}
 					</SelectGroup>

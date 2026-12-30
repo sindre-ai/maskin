@@ -892,6 +892,7 @@
 	"related.linked.noLinks": "No links yet",
 	"related.linked.noLinksHint": "Attach a file, link to another item, or drag a file here.",
 	"related.linked.related": "Related",
+	"related.linked.retry": "Retry",
 	"related.linked.requestFailed": "GET /api/objects/{{id}}/graph failed · {{status}}",
 	"related.linked.results_one": "{{count}} result",
 	"related.linked.results_other": "{{count}} results",

@@ -25,9 +25,10 @@ import { ApiError } from '@/lib/api'
 import type { ActorListItem, EventResponse, GraphFileSummary, ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { hasDecision } from '@/lib/comment-decision'
-import { relationshipTypeLabel, statusLabel } from '@/lib/constants'
+import { relationshipTypeLabel } from '@/lib/constants'
 import { formatEventDescription } from '@/lib/format-event-description'
 import i18n from '@/lib/i18n'
+import { statusPhrase } from '@/lib/items-filter-bar'
 import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import { OBJECT_DIFF_FIELDS, findChange, getChangesFromEventData } from '@maskin/shared'
@@ -1022,7 +1023,7 @@ function EventRow({
 							CHIP_TONE_CLASSES[entry.chipTone],
 						)}
 					>
-						{statusLabel(entry.newStatus).toLowerCase()}
+						{statusPhrase(entry.newStatus)}
 					</Badge>
 				)}
 				{entry.reference && (

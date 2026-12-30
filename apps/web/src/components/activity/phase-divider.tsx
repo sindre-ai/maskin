@@ -1,4 +1,4 @@
-import { statusLabel } from '@/lib/constants'
+import { statusPhrase } from '@/lib/items-filter-bar'
 import { uiLocale } from '@/lib/ui-language'
 import { useTranslation } from 'react-i18next'
 
@@ -30,7 +30,7 @@ function formatPhaseDate(value: string | null): string | null {
 export function PhaseDivider({ status, startedAt, isOpen, onToggle }: PhaseDividerProps) {
 	useTranslation('objects')
 	const formattedDate = formatPhaseDate(startedAt)
-	const label = statusLabel(status).toLowerCase()
+	const label = statusPhrase(status)
 
 	return (
 		<button

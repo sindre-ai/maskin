@@ -138,8 +138,10 @@ export const STATUS_LABELS: Record<string, string> = {
 /** The status name in the interface language. The stored value stays the English code; a status
  *  without wording (a workspace's own) shows as written. */
 export function statusLabel(status: string): string {
+	const fallback = STATUS_LABELS[status] ?? status.replace(/_/g, ' ')
+	if (i18n.language === 'en') return fallback
 	return i18n.t([`shared:status.${status}`, `objects:status.${status}`], {
-		defaultValue: STATUS_LABELS[status] ?? status.replace(/_/g, ' '),
+		defaultValue: fallback,
 	})
 }
 

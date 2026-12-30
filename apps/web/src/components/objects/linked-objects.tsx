@@ -552,7 +552,7 @@ function RelatedErrorCard({
 					className="mt-2 h-7 border-status-failed-text/30 text-[12px] text-status-failed-text"
 					onClick={onRetry}
 				>
-					{t('shared:action.retry')}
+					{t('related.linked.retry')}
 				</Button>
 			)}
 		</div>

@@ -892,6 +892,7 @@
 	"related.linked.noLinks": "Ingen links endnu",
 	"related.linked.noLinksHint": "Vedhæft en fil, tilknyt et andet emne, eller træk en fil herind.",
 	"related.linked.related": "Relateret",
+	"related.linked.retry": "Prøv igen",
 	"related.linked.requestFailed": "GET /api/objects/{{id}}/graph fejlede · {{status}}",
 	"related.linked.results_one": "{{count}} resultat",
 	"related.linked.results_other": "{{count}} resultater",
