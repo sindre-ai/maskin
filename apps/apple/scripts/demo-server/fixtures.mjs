@@ -1,5 +1,5 @@
 import { CHIEF_ID, OUTREACH_ID, PRIYA_ID } from './actor-ids.mjs'
-import { CONTOSO_ROOM, keyConnected, mustKeepMore } from './must-keep-fixtures.mjs'
+import { CONTOSO_ROOM, GESTURE_ROOMS, keyConnected, mustKeepMore } from './must-keep-fixtures.mjs'
 import { addPerfRoom, perfOverrides } from './perf-fixtures.mjs'
 
 // Demo data for the design review: the Northwind workspace from the Watch, iPad and TV prototypes.
@@ -319,6 +319,7 @@ const rooms = [
 		at: DAY,
 	},
 	CONTOSO_ROOM,
+	...GESTURE_ROOMS,
 ]
 
 const PERF = process.env.DEMO_PERF === '1'
@@ -918,7 +919,8 @@ export function overrides({ method, path, params, query, body, base, item }) {
 					participants: [...r.with.map(participantRow), participantRow(ME.id)],
 					// `error` is a required field, so the schema sample fills it with its first reason
 					// (usage_limit). The chat list row now always shows that stop line instead of the last message.
-					error: null,
+					// Only a room that stopped (MK-23b) sends one.
+					error: r.error ?? null,
 				})),
 				has_more: false,
 			},
