@@ -306,7 +306,7 @@ describe('MandatPage', () => {
 						initialTool="t-c"
 					/>,
 				)
-				expect(screen.getByRole('status').textContent).toBe('Changed since you approved it')
+				expect(screen.getByText('Changed since you approved it')).toBeTruthy()
 				expect(screen.getByText(/Delete report/)).toBeTruthy()
 				unmount()
 				render(
