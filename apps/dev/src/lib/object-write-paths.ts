@@ -223,10 +223,10 @@ export const OBJECT_WRITE_PATHS: Record<string, ObjectWritePath[]> = {
 		platform('Clears the active session mark on objects when a session ends.'),
 	],
 	'services/stage-tasks.ts :: insert': [create('A flow stage creates its tasks.')],
-	'services/task-session-restart.ts :: update': [
-		platform('Stamps the restarted session on the task as its live one.'),
+	'services/stalled-work.ts :: update': [
+		platform('Stamps the session the sweep started on the object as its live one.'),
 		platform(
-			'Moves a task that used up its session restarts from in_progress to blocked. Blocked is not on the short list.',
+			'Moves a task that used up its backup pulls from its status to blocked. Blocked is not on the short list.',
 		),
 	],
 	'services/trigger-runner.ts :: update': [
