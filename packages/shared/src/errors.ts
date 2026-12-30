@@ -47,6 +47,8 @@ export const ApiErrorCode = {
 	CHECKSUM_MISMATCH: 'CHECKSUM_MISMATCH',
 	// Base64 text sent as utf8 for a binary type, so the text itself would be stored. 400.
 	ENCODING_MISMATCH: 'ENCODING_MISMATCH',
+	// An agent's saved system prompt would be replaced by an empty one. 422.
+	SYSTEM_PROMPT_WOULD_EMPTY: 'SYSTEM_PROMPT_WOULD_EMPTY',
 } as const
 
 export type ApiErrorCode = (typeof ApiErrorCode)[keyof typeof ApiErrorCode]

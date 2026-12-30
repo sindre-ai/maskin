@@ -3832,6 +3832,8 @@ export interface MessageFinalOutput {
 export interface MessageQuestionOption {
 	label: string
 	description?: string
+	/** The agent's suggested choice. A label ending in "(Recommended)" counts too. */
+	recommended?: boolean
 }
 
 export interface MessageQuestionItem {

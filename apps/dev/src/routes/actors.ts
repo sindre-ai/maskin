@@ -50,6 +50,7 @@ import {
 import type { StorageProvider } from '@maskin/storage'
 import { and, asc, count, countDistinct, desc, eq, inArray, or, sql } from 'drizzle-orm'
 import { maskLlmConfigSecrets, restoreMaskedLlmConfig } from '../lib/actor-llm-config-redaction'
+import { guardSystemPromptWrite } from '../lib/actor-prompt-guard'
 import { toActorWithKeyResponse } from '../lib/actor-response'
 import { redactActorToolsForCaller, restoreMaskedToolValues } from '../lib/actor-tools-redaction'
 import {
@@ -1433,6 +1434,11 @@ const updateActorRoute = createRoute({
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Actor not found',
 		},
+		422: {
+			content: { 'application/json': { schema: errorSchema } },
+			description:
+				'SYSTEM_PROMPT_WOULD_EMPTY: the body would replace a saved system prompt with an empty one; nothing was changed',
+		},
 	},
 })
 
@@ -1470,6 +1476,7 @@ export async function applyActorUpdate(
 			llmProvider: actors.llmProvider,
 			llmConfig: actors.llmConfig,
 			metadata: actors.metadata,
+			systemPrompt: actors.systemPrompt,
 		})
 		.from(actors)
 		.where(eq(actors.id, id))
@@ -1502,6 +1509,32 @@ export async function applyActorUpdate(
 
 		if (!(await isWorkspaceMember(db, id, workspaceId))) {
 			return reply(createApiError('NOT_FOUND', 'Actor not found'), 404)
+		}
+	}
+
+	// A saved system prompt is never replaced by an empty one. Refused, not skipped, so the caller
+	// sees why nothing changed.
+	if (body.system_prompt !== undefined) {
+		const promptGuard = guardSystemPromptWrite(existing.systemPrompt, body.system_prompt, {
+			writePath: 'patch_actor',
+			writerActorId: actorId,
+			actorId: id,
+			workspaceId: workspaceId ?? '',
+		})
+		if (!promptGuard.ok) {
+			return reply(
+				createApiError(
+					'SYSTEM_PROMPT_WOULD_EMPTY',
+					'This would replace the saved system prompt with an empty one. Send the new prompt text, or leave system_prompt out to keep the current one.',
+					[
+						{
+							field: 'system_prompt',
+							message: `Would empty a saved prompt of ${promptGuard.previousLength} characters`,
+						},
+					],
+				),
+				422,
+			)
 		}
 	}
 

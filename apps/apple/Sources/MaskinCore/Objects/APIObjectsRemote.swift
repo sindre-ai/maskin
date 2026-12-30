@@ -544,6 +544,53 @@ enum ISODate {
 	}
 }
 
+// MARK: - Continuation
+
+extension APIObjectsRemote {
+	/// The generated client has no `continuation` field yet, so this reads it from the same
+	/// `GET /api/objects/{id}` with the raw transport. Any failure means no line, never an error.
+	public func continuation(objectId: String) async -> ObjectContinuation? {
+		guard let raw else { return nil }
+		let request = await makeContinuationRequest(objectId: objectId, transport: raw)
+		guard let (data, response) = try? await raw.session.data(for: request) else { return nil }
+		return Self.continuationResult(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+	}
+
+	/// Built apart from sending so a test can read the path and headers.
+	func makeContinuationRequest(objectId: String, transport: RawTransport) async -> URLRequest {
+		var request = URLRequest(url: transport.baseURL.appendingPathComponent("api/objects/\(objectId)"))
+		request.httpMethod = "GET"
+		request.timeoutInterval = 30
+		request.setValue("application/json", forHTTPHeaderField: "Accept")
+		request.setValue(transport.clientSource, forHTTPHeaderField: "X-Client-Source")
+		if let credentials = await credentials() {
+			request.setValue("Bearer \(credentials.apiKey)", forHTTPHeaderField: "Authorization")
+			if let workspaceId = credentials.workspaceId {
+				request.setValue(workspaceId, forHTTPHeaderField: "X-Workspace-Id")
+			}
+		}
+		return request
+	}
+
+	static func continuationResult(status: Int, body: Data) -> ObjectContinuation? {
+		struct Envelope: Decodable {
+			struct Continuation: Decodable {
+				var sessions_today: Int?
+				var last_stop_reason: String?
+				var last_stop_detail: String?
+			}
+			var continuation: Continuation?
+		}
+		guard (200..<300).contains(status),
+			let found = try? JSONDecoder().decode(Envelope.self, from: body).continuation
+		else { return nil }
+		let model = ObjectContinuation(
+			sessionsToday: found.sessions_today ?? 0, lastStopReason: found.last_stop_reason,
+			lastStopDetail: found.last_stop_detail)
+		return model.line == nil ? nil : model
+	}
+}
+
 // MARK: - Drafts
 
 extension APIObjectsRemote: ObjectDraftsRemote {

@@ -11,6 +11,7 @@ import { loopActivityLine } from '@/components/loops/loop-row'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { RelativeTime, formatRelative } from '@/components/shared/relative-time'
 import { StatusBadge, StatusRingWord } from '@/components/shared/status-badge'
+import { WorkingMark } from '@/components/shared/working-mark'
 import { TRIGGER_TYPE_ICON, describeTrigger } from '@/components/triggers/trigger-row'
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { useActors } from '@/hooks/use-actors'
@@ -1205,15 +1206,7 @@ export function ObjectReferenceCard({
 								<Bar className="h-3 w-16" />
 							)}
 						</span>
-						{working ? (
-							<span className="ml-auto inline-flex items-center gap-1 font-semibold text-brand">
-								<span
-									aria-hidden="true"
-									className="size-1.5 rounded-full bg-brand motion-safe:animate-pulse"
-								/>
-								Working now
-							</span>
-						) : null}
+						{working ? <WorkingMark className="ml-auto" /> : null}
 					</>
 				}
 			/>
@@ -1595,16 +1588,10 @@ export function TriggerReferenceCard({
 	)
 }
 
-/** Working now (a pulsing dot) or Idle: the one state mark of the small and the fuller agent card. */
+/** Working (the shared mark) or Idle: the one state mark of the small and the fuller agent card. */
 function AgentStateMark({ working }: { working: boolean }) {
 	return working ? (
-		<span className="inline-flex items-center gap-1 text-[11px] font-semibold text-brand">
-			<span
-				aria-hidden="true"
-				className="size-1.5 shrink-0 rounded-full bg-brand motion-safe:animate-pulse"
-			/>
-			Working now
-		</span>
+		<WorkingMark className="text-[11px]" />
 	) : (
 		<span className="text-[11px] font-semibold text-muted-foreground">Idle</span>
 	)
@@ -1702,7 +1689,7 @@ function AgentFullCard({
 
 /**
  * A link to an agent inside a sentence: bot icon and name, on the same plate as the object chip.
- * Working now or Idle is in the preview and the accessible name. The whole chip is one link to the
+ * Working or Idle is in the preview and the accessible name. The whole chip is one link to the
  * agent, in the same tab. While the lists load the original link stays; an agent that is not in
  * this workspace's list reads "Deleted agent", and an address that points at a person stays the
  * original link.
@@ -1746,7 +1733,7 @@ export function AgentReferenceChip({
 				to="/$workspaceId/agents/$agentId"
 				params={{ workspaceId, agentId: agent.actor.id }}
 				{...(newTab ? NEW_TAB : {})}
-				aria-label={`Agent, ${agent.working ? 'Working now' : 'Idle'}: ${name}`}
+				aria-label={`Agent, ${agent.working ? 'Working' : 'Idle'}: ${name}`}
 				className={CHIP}
 			>
 				<ChipText
@@ -1804,7 +1791,7 @@ export function AgentReferenceCard({
 				<button
 					type="button"
 					aria-haspopup="dialog"
-					aria-label={`Agent, ${working ? 'Working now' : 'Idle'}: ${name}. Opens details`}
+					aria-label={`Agent, ${working ? 'Working' : 'Idle'}: ${name}. Opens details`}
 					onClick={(e) => {
 						opener.current = e.currentTarget
 						setSheetOpen(true)

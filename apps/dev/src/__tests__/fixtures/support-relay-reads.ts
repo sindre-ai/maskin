@@ -79,6 +79,7 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/routes/workspace-skills.ts',
 	'apps/dev/src/routes/workspaces.ts',
 	'apps/dev/src/services/agent-intro.ts',
+	'apps/dev/src/services/ask-escalation.ts',
 	'apps/dev/src/services/blocked-login.ts',
 	'apps/dev/src/services/briefing-email-scheduler.ts',
 	'apps/dev/src/services/briefing-push-scheduler.ts',

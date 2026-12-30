@@ -261,6 +261,17 @@
 		}
 	}
 
+	/* The Working mark's three bars (0.8s, staggered 0.15s). Standing still under reduced motion. */
+	--animate-working-bars: working-bars 0.8s ease-in-out infinite alternate;
+	@keyframes working-bars {
+		from {
+			transform: scaleY(0.35);
+		}
+		to {
+			transform: scaleY(1);
+		}
+	}
+
 	/* A link card's content replacing its loading skeleton (180ms, off for reduced motion). */
 	--animate-card-fade-in: card-fade-in 180ms ease-out;
 	@keyframes card-fade-in {

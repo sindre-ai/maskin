@@ -47,6 +47,19 @@ export const FLAGS = {
 	 */
 	MCP_VIA_LABEL: 'mcp-via-label',
 	/**
+	/**
+	 * Gates an expiry on every ask to a person (task [Give every ask to a person an expiry](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/de089cd1-19df-4c51-a1e8-8f177883243b),
+	 * bet Agents drive goals between messages). Backend only, workspace-scoped: read with
+	 * isFlagEnabledForWorkspace in routes/events.ts (a decision card an agent posts with no
+	 * expires_at gets one 48 hours out, and a default on silence when the card could not send,
+	 * spend, delete or move a status), in
+	 * services/ask-escalation.ts (a card that runs out with no answer and no default escalates once
+	 * and wakes its driver) and in services/driver-wake.ts (which then leaves those cards to the
+	 * escalation, so the driver is woken once). Off means cards behave as before. Retire once it is
+	 * on for everyone.
+	 */
+	ASK_EXPIRY: 'ask-expiry',
+	/**
 	 * Gates the mail to the billing owner when a workspace uses up its plan (task [Email when a
 	 * workspace uses up its plan](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/456ff70b-5c4a-4e2a-80c6-fded357ea84a)).
 	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in

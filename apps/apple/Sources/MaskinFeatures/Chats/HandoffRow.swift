@@ -225,12 +225,7 @@ struct HandoffRow: View {
 	private var statusLabel: some View {
 		switch session.shownPill {
 		case .queued?: word(HandoffPill.queued.label, color: MaskinColor.ink4)
-		case .working?:
-			HStack(spacing: MaskinSpace.s2) {
-				Text(HandoffPill.working.label)
-				EqualiserBars()
-			}
-			.maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.sigInk)
+		case .working?: WorkingMark()
 		case .waiting?: word(HandoffPill.waiting.label, color: MaskinColor.warningStrong)
 		case .failed?: word(HandoffPill.failed.label, color: MaskinColor.warningStrong)
 		case .done?: word(HandoffPill.done.label, color: MaskinColor.ink4)
