@@ -156,6 +156,20 @@ const checkoutRoute = createRoute({
 	},
 })
 
+// The Stripe trial of a subscription: when it ends and the first charge, as Stripe reports it.
+const stripeTrialSchema = z
+	.object({
+		ends_at: z.number().int().positive(),
+		first_charge: z
+			.object({
+				amount_minor: z.number().int(),
+				amount_excl_tax_minor: z.number().int(),
+				currency: z.string(),
+			})
+			.nullable(),
+	})
+	.nullable()
+
 // The LinkedIn Identity add-on line — per-connected-identity monthly price as
 // Stripe charges it (read from the configured Stripe Price), gated on ≥1
 // connected `linkedin-unipile` credential. Null when no identities are
@@ -167,6 +181,8 @@ const linkedinIdentityAddonSchema = z
 		unit_price_cents: z.number().int().positive().nullable(),
 		currency: z.string().nullable(),
 		monthly_total_cents: z.number().int().nonnegative().nullable(),
+		// The free trial on the add-on's own Stripe subscription, same shape as the plan's `trial`.
+		trial: stripeTrialSchema,
 	})
 	.nullable()
 
@@ -199,18 +215,7 @@ const usageResponseSchema = z.object({
 	// A paid plan that starts with a Stripe trial: when the trial ends and what the first charge is,
 	// as Stripe reports it. Null when the subscription is not trialing. The status above still reads
 	// active for such a workspace; this is what tells the page it is a trial.
-	trial: z
-		.object({
-			ends_at: z.number().int().positive(),
-			first_charge: z
-				.object({
-					amount_minor: z.number().int(),
-					amount_excl_tax_minor: z.number().int(),
-					currency: z.string(),
-				})
-				.nullable(),
-		})
-		.nullable(),
+	trial: stripeTrialSchema,
 })
 
 const usageRoute = createRoute({
@@ -490,6 +495,12 @@ async function readBillingUsage(db: Database, workspaceId: string) {
 		exempt: linkedinExempt,
 		// Only asks Stripe when there is a line to price.
 		unitPrice: linkedinConnectedCount > 0 ? await getLinkedInIdentityUnitPrice() : null,
+		// The add-on's own subscription, when it has one. An add-on that is an item on the plan
+		// subscription shares the plan's trial, which the plan line already shows.
+		trial:
+			linkedinConnectedCount > 0
+				? await readStripeTrialForSubscription(billing?.linkedin_addon_subscription_id)
+				: null,
 	})
 
 	const stripeTrial = await readTrialForUsage(plan, billing?.stripe_subscription_id)
@@ -547,7 +558,12 @@ async function resolveAskOwner(
 // The Stripe trial of a paid plan, for the Billing page. Free and Enterprise have no Stripe plan
 // subscription to read, and a missing Stripe setup (local dev) simply shows no trial.
 async function readTrialForUsage(plan: string, subscriptionId: string | null | undefined) {
-	if (!subscriptionId || plan === 'trial' || plan === 'enterprise') return null
+	if (plan === 'trial' || plan === 'enterprise') return null
+	return readStripeTrialForSubscription(subscriptionId)
+}
+
+async function readStripeTrialForSubscription(subscriptionId: string | null | undefined) {
+	if (!subscriptionId) return null
 	let stripe: ReturnType<typeof getStripeClient>
 	try {
 		stripe = getStripeClient(readStripeEnv())

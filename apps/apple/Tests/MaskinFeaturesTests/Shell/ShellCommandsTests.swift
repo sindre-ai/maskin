@@ -51,6 +51,14 @@ struct ShellCommandsTests {
 		#expect(runtime.presentation == .search)
 	}
 
+	@MainActor @Test func theSearchShortcutOpensTheSheetAndKeepsTheTab() {
+		let runtime = AppRuntime(environment: .preview())
+		runtime.selectedTab = .objects
+		runtime.focusSearch()
+		#expect(runtime.selectedTab == .objects)
+		#expect(runtime.presentation == .search)
+	}
+
 	@MainActor @Test func theTabBarPlusStartsAChiefOfStaffChatAndStaysOnChats() {
 		let runtime = AppRuntime(environment: .preview())
 		runtime.selectedTab = .objects

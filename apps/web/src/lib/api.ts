@@ -61,6 +61,7 @@ import { getApiKey } from './auth'
 import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
 import { reportApiFailure } from './faro'
+import type { GithubLinkPreview } from './github-link'
 import { limitConcurrency } from './limit-concurrency'
 import { reportServerFailure, reportServerOk } from './server-reachability'
 import type { LinkPreview } from './web-links'
@@ -575,6 +576,22 @@ export interface ReceiptIntakeStatus {
 }
 
 export const api = {
+	// One pull request or issue of a GitHub account the workspace is connected to. The server reads
+	// it; the browser never calls GitHub. Any failure is an `{ ok: false }` reply, never an error.
+	githubLinkPreview: (
+		workspaceId: string,
+		target: { owner: string; repo: string; type: 'pull' | 'issue'; number: number },
+	) =>
+		request<GithubLinkPreview>(
+			`/github-link-lookup?${new URLSearchParams({
+				owner: target.owner,
+				repo: target.repo,
+				kind: target.type,
+				number: String(target.number),
+				client: 'web',
+			})}`,
+			{ workspaceId },
+		),
 	// The unified search endpoint: all five sources, true counts, AND matching.
 	search: {
 		query: (
@@ -1015,6 +1032,10 @@ export const api = {
 				username?: string
 				password?: string
 				email?: string
+				/** A key only: the sites its real value may go to. Replaces the list; empty clears it. */
+				allowedSites?: string[]
+				/** A key only: also swap the key into the URL query or the request body. */
+				siteSubstitution?: { query: boolean; body: boolean }
 			},
 		) =>
 			request<{ id: string; renamed: boolean; secretReplaced: boolean }>(
@@ -1364,6 +1385,8 @@ export const api = {
 			}),
 		stop: (id: string, workspaceId: string) =>
 			request<SessionResponse>(`/sessions/${id}/stop`, { method: 'POST', workspaceId }),
+		restart: (id: string, workspaceId: string) =>
+			request<SessionResponse>(`/sessions/${id}/restart`, { method: 'POST', workspaceId }),
 		pause: (id: string, workspaceId: string) =>
 			request<SessionResponse>(`/sessions/${id}/pause`, { method: 'POST', workspaceId }),
 		resume: (id: string, workspaceId: string) =>
@@ -2503,6 +2526,8 @@ export interface LinkedInIdentityAddonLine {
 	unit_price_cents: number | null
 	currency: string | null
 	monthly_total_cents: number | null
+	// The free trial on the add-on's own Stripe subscription; null when it is not trialing.
+	trial?: StripeTrial | null
 }
 
 export interface TrialSetupResponse {

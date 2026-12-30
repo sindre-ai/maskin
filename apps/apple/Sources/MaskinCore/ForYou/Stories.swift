@@ -38,11 +38,24 @@ extension StoryCard {
 	/// other headline sits under its unit, so the card still reads as a label and a line.
 	public var figure: (big: String, caption: String) {
 		let text = headline.trimmingCharacters(in: .whitespacesAndNewlines)
-		if let match = text.firstMatch(of: /^((?:[A-Z]{3}\s?)?\d[\d.,]*)\s*(.*)$/) {
-			let caption = String(match.2).trimmingCharacters(in: .whitespacesAndNewlines)
-			if !caption.isEmpty { return (String(match.1), caption) }
-		}
+		if let split = Self.leadingFigure(in: text) { return (split.big, split.caption) }
 		return (unit, text)
+	}
+
+	/// What `figure` reads out of a headline, kept by text: the card reads it on every render of the
+	/// row, and a Swift Regex search is slow enough to stall the main thread (Sentry MASKIN-IOS-1W).
+	struct LeadingFigure: Sendable { var big: String; var caption: String }
+
+	static func leadingFigure(in text: String) -> LeadingFigure? {
+		leadingFigure(in: text, cache: LinkScanCaches.figures)
+	}
+
+	static func leadingFigure(in text: String, cache: LinkScanCache<LeadingFigure?>) -> LeadingFigure? {
+		cache.value(for: text) {
+			guard let match = text.firstMatch(of: /^((?:[A-Z]{3}\s?)?\d[\d.,]*)\s*(.*)$/) else { return nil }
+			let caption = String(match.2).trimmingCharacters(in: .whitespacesAndNewlines)
+			return caption.isEmpty ? nil : LeadingFigure(big: String(match.1), caption: caption)
+		}
 	}
 
 	/// The unit of a briefing that no loop produced: the Chief of Staff's own.

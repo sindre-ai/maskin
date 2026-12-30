@@ -70,6 +70,7 @@ import fileSignRoutes from './routes/file-sign'
 import filesRoutes from './routes/files'
 import forYouRoutes from './routes/for-you'
 import gateRecordsRoutes from './routes/gate-records'
+import githubLinkLookupRoutes from './routes/github-link-lookup'
 import githubProxyRoutes from './routes/github-proxy'
 import graphRoutes from './routes/graph'
 import guardrailsRoutes from './routes/guardrails'
@@ -148,6 +149,7 @@ import userDisplaySettingsRoutes from './routes/user-display-settings'
 import voiceSessionsRoutes from './routes/voice-sessions'
 import webPushRoutes from './routes/web-push'
 import workRoutes from './routes/work'
+import workReportRoutes from './routes/work-report'
 import workspaceInvitationsRoutes from './routes/workspace-invitations'
 import workspaceSkillsRoutes from './routes/workspace-skills'
 import workspacesRoutes from './routes/workspaces'
@@ -683,8 +685,11 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/account/api-keys', apiKeysRoutes)
 	app.route('/api/actors', actorAvatarRoutes)
 	app.route('/api/link-previews', linkPreviewImageRoutes)
+	// State and author of a GitHub pull request or issue link, for an owner this workspace is connected to.
+	app.route('/api/github-link-lookup', githubLinkLookupRoutes)
 	app.route('/api/actors', agentSkillsRoutes)
 	app.route('/api/actors', agentSkillAttachmentsRoutes)
+	app.route('/api/work', workReportRoutes)
 	app.route('/api/workspaces', workspacesRoutes)
 	app.route('/api/workspaces', workspaceSkillsRoutes)
 	app.route('/api/invites', workspaceInvitationsRoutes)

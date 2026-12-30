@@ -24,14 +24,22 @@
  * Stops on a cap or on quiet runs also ask the workspace owners once a day.
  *
  * No timer row, no table and no second scheduler: the ended-run event starts it, and the 5-minute
- * sweep tick calls catchUp() for runs that ended while the server was down. The Developer restarter
- * (task-session-restart.ts) waits longer and skips a task that has a newer run, so a task both would
+ * sweep tick calls catchUp() for runs that ended while the server was down. The stalled-work sweep
+ * (stalled-work.ts) waits longer and skips a task that has a newer run, so a task both would
  * pick is started once.
  *
  * Kill switch: FEATURE_SESSION_CONTINUE=0 (default on).
  */
 import type { Database, Transaction } from '@maskin/db'
-import { events, actors, objects, relationships, sessions, workspaces } from '@maskin/db/schema'
+import {
+	events,
+	actors,
+	objects,
+	relationships,
+	sessions,
+	workItems,
+	workspaces,
+} from '@maskin/db/schema'
 import {
 	type ContinuationStopReason,
 	MAX_CONTINUE_SESSIONS_IN_A_ROW,
@@ -66,6 +74,7 @@ import {
 	readRecentSessions,
 } from './self-start-limits'
 import { TERMINAL_STATUSES, startSession } from './session-lifecycle'
+import { readWorkJudgeMode } from './work-judge'
 
 export { SESSION_CONTINUE_KILLSWITCH_ENV_VAR }
 
@@ -117,6 +126,12 @@ export interface ContinuationFacts {
 	hasLiveDecisionCard: boolean
 	hasOpenBlocker: boolean
 	hasLiveOrNewerSession: boolean
+	/**
+	 * The work judge, at enforce, already gave the ended run a verdict. It starts the next attempt
+	 * itself (a continue verdict) or asks a person, so this decision stands down: a run with no task
+	 * link would otherwise get a second next run, which the task-keyed check above cannot see.
+	 */
+	judgedAtEnforce: boolean
 	/** Continue runs in a row on the task, counting the run that just ended. */
 	streak: number
 	continueToday: number
@@ -141,6 +156,7 @@ export function decideContinuation(f: ContinuationFacts): ContinuationDecision {
 	if (f.session.hasConversation || !f.session.startReason || f.session.startReason === 'person') {
 		return stop('not_applicable')
 	}
+	if (f.judgedAtEnforce) return stop('not_applicable')
 	if (f.paused) return stop('paused')
 	if (!f.task || f.task.driverId !== f.session.actorId) return stop('not_applicable')
 	if (!hasWork(f.task.type, f.task.status)) return stop('done')
@@ -362,6 +378,25 @@ async function hasOpenBlocker(db: Database | Transaction, taskId: string): Promi
 	return blockers.some((b) => !isClosedStatus(b.type, b.status))
 }
 
+/**
+ * True when the workspace runs the judge at enforce and the ended run's work item carries a verdict.
+ * The judge's own continue starts with the ended run's task link, which a run started by a cron
+ * does not have, so the newer-run check keyed on the task cannot see it.
+ */
+async function judgedAtEnforce(db: Database, session: SessionRow): Promise<boolean> {
+	const [row] = await db
+		.select({
+			label: sql<string | null>`${workItems.lastOutcome} ->> 'judge_label'`,
+			settings: workspaces.settings,
+		})
+		.from(sessions)
+		.innerJoin(workItems, eq(workItems.id, sessions.workItemId))
+		.innerJoin(workspaces, eq(workspaces.id, sessions.workspaceId))
+		.where(eq(sessions.id, session.id))
+		.limit(1)
+	return Boolean(row?.label) && readWorkJudgeMode(row?.settings) === 'enforce'
+}
+
 /** How many of a bet's tasks the quiet check reads. A bet with more is read by its newest links. */
 const MAX_WATCHED_CHILDREN = 100
 
@@ -457,6 +492,7 @@ async function readFacts(
 		hasLiveDecisionCard: false,
 		hasOpenBlocker: false,
 		hasLiveOrNewerSession: false,
+		judgedAtEnforce: false,
 		streak: 0,
 		continueToday: 0,
 		costTodayUsd: 0,
@@ -464,6 +500,9 @@ async function readFacts(
 	}
 	if (session.conversationId || !startReason || startReason === 'person') {
 		return { facts: { ...base, ...empty }, task: null }
+	}
+	if (await judgedAtEnforce(db, session)) {
+		return { facts: { ...base, ...empty, judgedAtEnforce: true }, task: null }
 	}
 	if (await isActorHumanPaused(db, session.actorId)) {
 		return { facts: { ...base, ...empty, paused: true }, task: null }
@@ -534,6 +573,7 @@ async function readFacts(
 			hasLiveDecisionCard: coveredByCard.has(task.id),
 			hasOpenBlocker: blocker,
 			hasLiveOrNewerSession: newer,
+			judgedAtEnforce: false,
 			streak: continuationStreak(recent, 'continue'),
 			continueToday: today.sessions,
 			costTodayUsd: today.costUsd,

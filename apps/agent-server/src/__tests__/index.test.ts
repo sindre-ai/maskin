@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { StorageProvider } from '@maskin/storage'
@@ -284,6 +284,77 @@ describe('POST /sessions happy path', () => {
 
 		const skel = await readdir(join(sessionRoot, 'sess-happy'))
 		expect(skel.sort()).toEqual(['.exec-trigger', 'learnings', 'memory', 'skills', 'workspace'])
+	})
+})
+
+describe('POST /sessions with secrets', () => {
+	const REAL = 'sk_live_REAL_VALUE_0123456789'
+	const post = (
+		app: ReturnType<typeof buildApp>,
+		secretBody: unknown,
+		env: { AGENT_SERVER_SECRET: string },
+	) =>
+		app.request('/sessions', {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				authorization: `Bearer ${env.AGENT_SERVER_SECRET}`,
+			},
+			body: JSON.stringify({
+				sessionId: 'sess-secret',
+				image: 'maskin/agent-base:latest',
+				env: { FOO: 'bar', KEY_X: REAL },
+				secrets: secretBody,
+			}),
+		})
+
+	it('declares a key to the engine and leaves no real value in the arguments or the session folder', async () => {
+		const seen: Array<{ args: readonly string[]; env?: Record<string, string> }> = []
+		const run = async (
+			_bin: string,
+			args: readonly string[],
+			options?: { env?: Record<string, string> },
+		) => {
+			seen.push({ args, env: options?.env })
+			return args[0] === 'list'
+				? { stdout: JSON.stringify([{ name: 'sess-secret', status: 'Running' }]), stderr: '' }
+				: { stdout: '', stderr: '' }
+		}
+		const env = makeEnv({ AGENT_SESSION_ROOT: sessionRoot })
+		const app = buildApp({
+			env,
+			storage: null,
+			msb: { msbBin: '/usr/local/bin/msb', run, sleep: async () => {}, now: () => 0 },
+		})
+		const res = await post(app, [{ name: 'KEY_X', value: REAL, hosts: ['api.example.com'] }], env)
+		expect(res.status).toBe(201)
+
+		const create = seen.find((c) => c.args[0] === 'create')
+		expect(create?.args).toContain('--secret')
+		expect(create?.args).toContain('KEY_X@api.example.com')
+		expect(create?.args.join('\n')).not.toContain(REAL)
+		expect(create?.env).toEqual({ KEY_X: REAL })
+
+		// Every file the session folder holds, the spill file included, is free of the real value.
+		const walk = async (dir: string): Promise<string[]> =>
+			(
+				await Promise.all(
+					(
+						await readdir(dir, { withFileTypes: true })
+					).map(async (e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)])),
+				)
+			).flat()
+		for (const file of await walk(join(sessionRoot, 'sess-secret'))) {
+			expect(await readFile(file, 'utf8')).not.toContain(REAL)
+		}
+	})
+
+	it('rejects a site that is not a host name with 400', async () => {
+		const { run } = makeRunner()
+		const env = makeEnv({ AGENT_SESSION_ROOT: sessionRoot })
+		const app = buildApp({ env, storage: null, msb: { msbBin: '/x', run } })
+		const res = await post(app, [{ name: 'KEY_X', value: REAL, hosts: ['10.0.0.1'] }], env)
+		expect(res.status).toBe(400)
 	})
 })
 

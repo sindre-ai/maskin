@@ -31,8 +31,8 @@ public struct LinkedOtherWorkspace: Equatable, Sendable {
 		}
 	}
 
-	/// "Object in Acme Studio" when the reader belongs to that workspace (`workspaceName` is its name
-	/// from the workspace switcher list), else "Object in another workspace".
+	/// "Item in Acme Studio" when the reader belongs to that workspace (`workspaceName` is its name
+	/// from the workspace switcher list), else "Item in another workspace".
 	public func title(workspaceName: String?) -> String {
 		let name = workspaceName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 		return "\(kindLabel) in \(name.isEmpty ? "another workspace" : name)"

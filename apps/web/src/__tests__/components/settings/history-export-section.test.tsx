@@ -5,7 +5,6 @@ import { buildWorkspaceWithRole } from '../../factories'
 import { TestWrapper } from '../../setup'
 
 const mockExport = vi.fn()
-const mockFlag = { current: true }
 const mockWorkspace = { current: buildWorkspaceWithRole({ role: 'owner' }) }
 
 vi.mock('@/lib/workspace-context', async (importOriginal) => ({
@@ -15,10 +14,6 @@ vi.mock('@/lib/workspace-context', async (importOriginal) => ({
 		workspaceId: mockWorkspace.current.id,
 		sseStatus: 'connected',
 	}),
-}))
-
-vi.mock('@/hooks/use-feature-flag', () => ({
-	useFeatureFlag: () => mockFlag.current,
 }))
 
 vi.mock('@/hooks/use-export-history', () => ({
@@ -38,7 +33,6 @@ function renderSection() {
 describe('HistoryExportSection', () => {
 	beforeEach(() => {
 		mockExport.mockClear()
-		mockFlag.current = true
 		mockWorkspace.current = buildWorkspaceWithRole({ role: 'owner' })
 	})
 
@@ -62,14 +56,8 @@ describe('HistoryExportSection', () => {
 		expect(screen.getByRole('button', { name: 'Export history' })).toBeTruthy()
 	})
 
-	it('is hidden for a member, and while the flag is off', () => {
+	it('is hidden for a member', () => {
 		mockWorkspace.current = buildWorkspaceWithRole({ role: 'member' })
-		const { unmount } = renderSection()
-		expect(screen.queryByRole('button', { name: 'Export history' })).toBeNull()
-		unmount()
-
-		mockWorkspace.current = buildWorkspaceWithRole({ role: 'owner' })
-		mockFlag.current = false
 		renderSection()
 		expect(screen.queryByRole('button', { name: 'Export history' })).toBeNull()
 	})

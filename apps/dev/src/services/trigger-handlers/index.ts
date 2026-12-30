@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import type { TriggerHandlerName } from '@maskin/shared'
 import { posthogSignupSync, publishDuePosts } from './code-handlers'
 import { linkFlowPool } from './link-flow-pool'
+import { stalledWork } from './stalled-work'
 import type { TriggerHandler, TriggerHandlerResult, TriggerRow } from './types'
 
 export type { HandlerMatch, TriggerHandler, TriggerHandlerResult } from './types'
@@ -16,6 +17,7 @@ export const TRIGGER_HANDLERS: Record<TriggerHandlerName, TriggerHandler<any>> =
 	link_flow_pool: linkFlowPool,
 	posthog_signup_sync: posthogSignupSync,
 	publish_due_posts: publishDuePosts,
+	stalled_work: stalledWork,
 }
 
 export type TriggerCronAction =

@@ -415,6 +415,28 @@ describe('slackEventNormalizer', () => {
 		})
 	})
 
+	it('drops the verification token from the stored event data', () => {
+		const payload = {
+			type: 'event_callback',
+			token: 'verification-token-value',
+			team_id: 'T123',
+			event_id: 'Ev1',
+			event: { type: 'message', text: 'hello', user: 'U456', channel: 'C789' },
+		}
+		const result = slackEventNormalizer(payload, {})
+
+		expect(result?.data).not.toHaveProperty('token')
+		expect(JSON.stringify(result?.data)).not.toContain('verification-token-value')
+		expect(result?.data).toEqual({
+			type: 'event_callback',
+			team_id: 'T123',
+			event_id: 'Ev1',
+			event: payload.event,
+		})
+		// The caller's payload is not mutated.
+		expect(payload.token).toBe('verification-token-value')
+	})
+
 	it('normalizes app_mention event', () => {
 		const payload = {
 			type: 'event_callback',
