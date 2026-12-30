@@ -10,6 +10,7 @@
  * Words: "findings", never "insights"; no bet, define, ideas or paused. Body text 16 px, secondary
  * text 14 px, nothing under 12 px.
  */
+import type { AutoActionRow, AutoActionsBlock } from './briefing-auto-actions-data'
 import type {
 	AgentRow,
 	BriefingBlocks,
@@ -18,7 +19,7 @@ import type {
 	LastDayBlock,
 	TouchedByStatus,
 } from './briefing-blocks-data'
-import { FONT, clipAtWord, escapeHtml } from './email-layout'
+import { FONT, clipAtWord, escapeHtml, quietLink } from './email-layout'
 
 /** The app's brand blue. Dark-mode link colour (#6a8cff) lives in the m-lk class in email-layout. */
 export const BRAND_BLUE = '#2545c8'
@@ -234,4 +235,124 @@ export function briefingBlockParts(
 					}
 				: NONE,
 	}
+}
+
+// ── Done on their own: what agents did without asking, for owners and admins ──
+
+/** The held send kinds in plain words, without the article. Anything else reads "action". */
+const KIND_NOUN: Record<string, string> = {
+	agent_email: 'email',
+	email: 'email',
+	linkedin_comment: 'LinkedIn comment',
+	linkedin_comment_reply: 'LinkedIn reply',
+	linkedin_connection_request: 'LinkedIn connection request',
+	linkedin_inmail: 'LinkedIn message',
+	linkedin_message: 'LinkedIn message',
+	linkedin_post: 'LinkedIn post',
+	linkedin_post_edit: 'LinkedIn post edit',
+	slack_edit: 'Slack edit',
+	slack_message: 'Slack message',
+}
+
+const TAP_LABEL = { not_gone: 'It should not have gone', put_back: 'Put back' } as const
+
+function withArticle(noun: string): string {
+	return `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`
+}
+
+/** "29 Dec 14:20" in the person's timezone; UTC when the zone is not known. */
+function timeLabel(at: Date, timezone: string): string {
+	const options: Intl.DateTimeFormatOptions = {
+		day: 'numeric',
+		month: 'short',
+		hour: '2-digit',
+		minute: '2-digit',
+		hourCycle: 'h23',
+	}
+	const format = (tz: string) =>
+		Object.fromEntries(
+			new Intl.DateTimeFormat('en-GB', { ...options, timeZone: tz })
+				.formatToParts(at)
+				.map((p) => [p.type, p.value]),
+		) as Record<string, string>
+	let p: Record<string, string>
+	try {
+		p = format(timezone)
+	} catch {
+		p = format('UTC')
+	}
+	return `${p.day} ${p.month} ${p.hour}:${p.minute}`
+}
+
+/** One sentence per row, written from the row's state and kind only. */
+export function autoActionSentence(row: AutoActionRow): { name: string; rest: string } {
+	const name = row.agentName ?? 'An agent'
+	const noun = KIND_NOUN[row.kind] ?? 'action'
+	switch (row.state) {
+		case 'done':
+			return { name, rest: `sent ${withArticle(noun)} on its own.` }
+		case 'checked':
+			return { name, rest: `sent ${withArticle(noun)} after a check.` }
+		case 'cancelled':
+			return { name, rest: `had ${withArticle(noun)} cancelled before it went.` }
+		case 'back_to_ask':
+			return { name, rest: `sent ${withArticle(noun)} back to you.` }
+		case 'dropped':
+			return { name, rest: `now asks first for ${noun} actions.` }
+	}
+}
+
+function autoActionLinks(
+	row: AutoActionRow,
+	urlFor: (path: string) => string,
+): Array<{ url: string; label: string }> {
+	const why = { url: urlFor(row.whyPath), label: 'Why' }
+	// A mail sends nothing: the tap opens the Why page, where the person makes it.
+	return row.tap ? [why, { url: urlFor(row.whyPath), label: TAP_LABEL[row.tap] }] : [why]
+}
+
+function moreAutoActionsText(block: AutoActionsBlock): string {
+	return `${block.more} more done on their own`
+}
+
+export function autoActionsText(
+	block: AutoActionsBlock | null | undefined,
+	args: { timezone: string; urlFor: (path: string) => string; moreUrl: string },
+): string[] {
+	if (!block || block.rows.length === 0) return []
+	return [
+		'Done on their own',
+		...block.rows.flatMap((row) => {
+			const s = autoActionSentence(row)
+			return [
+				`- ${s.name} ${s.rest} (${row.workspaceName}, ${timeLabel(row.at, args.timezone)})`,
+				...autoActionLinks(row, args.urlFor).map((l) => `  ${l.label}: ${l.url}`),
+			]
+		}),
+		...(block.more > 0 ? [`${moreAutoActionsText(block)}: ${args.moreUrl}`] : []),
+	]
+}
+
+export function autoActionsHtml(
+	block: AutoActionsBlock | null | undefined,
+	args: { timezone: string; urlFor: (path: string) => string; moreUrl: string },
+): string[] {
+	if (!block || block.rows.length === 0) return []
+	const rows = block.rows
+		.map((row, i) => {
+			const s = autoActionSentence(row)
+			const links = autoActionLinks(row, args.urlFor)
+				.map((l) => quietLink(l.url, l.label))
+				.join(' &nbsp;&middot;&nbsp; ')
+			return `<div class="m-text" style="font-family: ${FONT}; font-size: 16px; line-height: 24px; color: ${INK}; padding-top: ${i === 0 ? 0 : 16}px;"><b>${escapeHtml(s.name)}</b> ${escapeHtml(s.rest)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED};">${escapeHtml(`${row.workspaceName}, ${timeLabel(row.at, args.timezone)}`)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED}; padding-top: 4px;">${links}</div>`
+		})
+		.join('')
+	const more =
+		block.more > 0
+			? `<div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED}; padding-top: 16px;">${quietLink(args.moreUrl, moreAutoActionsText(block))}</div>`
+			: ''
+	return [
+		heading('Done on their own'),
+		`<table role="presentation" class="m-box" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f6f7f9; border: 1px solid ${TRACK}; border-radius: 12px;"><tr><td style="padding: 18px;">${rows}${more}</td></tr></table>`,
+	]
 }
