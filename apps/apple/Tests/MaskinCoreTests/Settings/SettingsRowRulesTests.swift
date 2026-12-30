@@ -175,6 +175,34 @@ struct SettingsIntegrationsRulesTests {
 				== "Needs sign-in")
 	}
 
+	@Test("the first read fills the line only when the provider has no note and the account is connected")
+	func firstReadSubtitle() {
+		#expect(
+			SettingsRowRules.connectedSubtitle(
+				state: .connected, note: nil, account: "me@x.com", firstReadLine: "Data found") == "Data found")
+		#expect(
+			SettingsRowRules.connectedSubtitle(
+				state: .connected, note: "Covers mail", account: nil, firstReadLine: "Data found") == "Covers mail")
+		#expect(
+			SettingsRowRules.connectedSubtitle(
+				state: .needsReconnect(missingScopes: 1), note: nil, account: nil, firstReadLine: "Data found")
+				== "Needs sign-in")
+		#expect(
+			SettingsRowRules.connectedSubtitle(state: .connected, note: nil, account: nil, firstReadLine: nil)
+				== "Connected")
+	}
+
+	@Test("the first read line uses the same words as the web row")
+	func firstReadLine() {
+		#expect(SettingsRowRules.firstReadLine(result: "rows", message: nil) == "Data found")
+		for result in ["empty", "error", "not_checked"] {
+			#expect(SettingsRowRules.firstReadLine(result: result, message: "A plain sentence.") == "A plain sentence.")
+		}
+		#expect(SettingsRowRules.firstReadLine(result: "empty", message: "  ") == nil)
+		#expect(SettingsRowRules.firstReadLine(result: "weird", message: "x") == nil)
+		#expect(SettingsRowRules.firstReadLine(result: nil, message: nil) == nil)
+	}
+
 	@Test("a tool server says nothing while it works")
 	func toolServerSubtitle() {
 		#expect(SettingsRowRules.toolServerSubtitle(state: .connected) == nil)

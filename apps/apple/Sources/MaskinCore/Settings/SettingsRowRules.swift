@@ -127,11 +127,27 @@ public enum SettingsRowRules {
 
 	/// The line under a connected account. A connected one shows the provider's own note when it
 	/// keeps one; every other state says it needs sign-in.
+	/// With `firstReadLine` given (the first-read flag is on), a connected account that has no note
+	/// of its own shows what its first read found.
 	public static func connectedSubtitle(
-		state: ConnectedIntegration.State, note: String?, account: String?
+		state: ConnectedIntegration.State, note: String?, account: String?, firstReadLine: String? = nil
 	) -> String {
-		if state == .connected, let note { return note }
+		if state == .connected, let line = note ?? firstReadLine { return line }
 		return WorkspacePageState.integrationSubtitle(state, account: account)
+	}
+
+	/// What the first read after connecting found, in the same words as the web row
+	/// (`firstReadLine` in apps/web/src/lib/first-read-line.ts). A read with rows says Data found;
+	/// empty, error and not_checked show the one plain sentence the server saved; anything else,
+	/// or a blank sentence, shows nothing.
+	public static func firstReadLine(result: String?, message: String?) -> String? {
+		switch result {
+		case "rows": return "Data found"
+		case "empty", "error", "not_checked":
+			guard let message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+			return message
+		default: return nil
+		}
 	}
 
 	/// The line under a tool server: nothing while it works, the sign-in sentence otherwise.
