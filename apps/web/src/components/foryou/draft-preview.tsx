@@ -8,7 +8,7 @@ import {
 } from '@/components/shared/social-post-card'
 import type { LatestMentionDecisionDraft } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { NO_PICTURE_MESSAGE, overLimitMessage, useDraftPostLimit } from '@/lib/post-limit'
+import { noPictureMessage, overLimitMessage, useDraftPostLimit } from '@/lib/post-limit'
 import { useTranslation } from 'react-i18next'
 
 interface DraftPreviewProps {
@@ -88,7 +88,7 @@ export function DraftPreview({ workspaceId, draft }: DraftPreviewProps) {
 					) : null}
 					{postLimit.lacksPicture ? (
 						<p role="alert" className="text-xs text-warning">
-							{NO_PICTURE_MESSAGE}
+							{noPictureMessage()}
 						</p>
 					) : null}
 				</>

@@ -903,7 +903,7 @@ function BoardColumn({
 				)}
 				{isValidTarget && orderedObjects.length > 0 && previewIndex === null && (
 					<div className="pointer-events-none min-h-14 rounded-md border border-dashed border-border/70 bg-accent/20 px-3 py-3 text-xs text-muted-foreground">
-						Drop here to move to {humanizeStatus(status)}.
+						{t('list.board.dropToMove', { status: humanizeStatus(status) })}
 					</div>
 				)}
 			</div>

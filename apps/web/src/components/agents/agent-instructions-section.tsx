@@ -17,7 +17,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import type { ActorResponse } from '@/lib/api'
 import i18n from '@/lib/i18n'
 import { useWorkspace } from '@/lib/workspace-context'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { Link } from '@tanstack/react-router'
 import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -202,7 +202,7 @@ export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditMo
 						value={draft}
 						onChange={(e) => setDraft(e.target.value)}
 						disabled={!canWrite}
-						placeholder={canWrite ? t('agentInstructions.placeholder') : VIEWER_READ_ONLY_MESSAGE}
+						placeholder={canWrite ? t('agentInstructions.placeholder') : viewerReadOnlyMessage()}
 						className="min-h-[240px] text-[12.5px] leading-[1.7]"
 					/>
 				</div>

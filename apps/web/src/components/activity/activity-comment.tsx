@@ -310,7 +310,10 @@ function CommentRow({
 					    decision — the reader answers in the composer below. */}
 					{legacyChips.length > 0 && (
 						<p className="text-muted-foreground mt-1.5 text-xs">
-							Options offered: {legacyChips.join(' · ')}
+							{t('sweep.activity.optionsOffered', {
+								ns: 'leftovers',
+								options: legacyChips.join(' · '),
+							})}
 						</p>
 					)}
 					{attachmentFileIds.length > 0 && (
@@ -324,7 +327,7 @@ function CommentRow({
 									// to this actor. Say so instead of dropping the attachment.
 									return (
 										<li key={fileId} className="text-muted-foreground text-xs italic">
-											Attachment unavailable
+											{t('sweep.activity.attachmentUnavailable', { ns: 'leftovers' })}
 										</li>
 									)
 								}

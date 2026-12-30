@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy-button'
 import type { ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { NO_PICTURE_MESSAGE, lacksPicture, overLimitMessage } from '@/lib/post-limit'
+import { lacksPicture, noPictureMessage, overLimitMessage } from '@/lib/post-limit'
 import { uiLocale } from '@/lib/ui-language'
 import type { ObjectPreview } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
@@ -493,7 +493,7 @@ export function DraftCard({
 				) : null}
 				{noPicture && delivery === 'draft' ? (
 					<div role="alert" className="pb-2 text-xs text-warning">
-						{NO_PICTURE_MESSAGE}
+						{noPictureMessage()}
 					</div>
 				) : null}
 				{overLimit && delivery === 'draft' ? (

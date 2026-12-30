@@ -3,7 +3,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import type { MessageReaction } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { QUICK_REACTIONS, hasReacted, reactionLabel } from '@/lib/message-reactions'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { SmilePlus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -145,7 +145,7 @@ export function ReactionChips({
 							<TooltipTrigger asChild>{disabled ? <span>{chip}</span> : chip}</TooltipTrigger>
 							<TooltipContent>
 								{label}
-								{disabled ? <span className="block">{VIEWER_READ_ONLY_MESSAGE}</span> : null}
+								{disabled ? <span className="block">{viewerReadOnlyMessage()}</span> : null}
 							</TooltipContent>
 						</Tooltip>
 					)

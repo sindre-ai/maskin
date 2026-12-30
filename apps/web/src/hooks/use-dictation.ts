@@ -8,6 +8,7 @@ import {
 import { blobToBase64, blobToWav16k, concatWav } from '@/lib/wav'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import i18n from '../lib/i18n'
 
 /** Whole-session cap. Each phrase is far smaller than the server's audio limit. */
 const MAX_RECORDING_MS = 3 * 60 * 1000
@@ -257,7 +258,11 @@ export function useDictation(
 					(err) => {
 						session.failed = true
 						if (cancelledRef.current) return
-						toast.error(err instanceof Error ? err.message : 'Transcription failed')
+						toast.error(
+							err instanceof Error
+								? err.message
+								: i18n.t('leftovers:sweep.toast.transcriptionFailed'),
+						)
 					},
 				)
 				.finally(() => {
@@ -356,7 +361,7 @@ export function useDictation(
 			try {
 				stream = await navigator.mediaDevices.getUserMedia({ audio: true })
 			} catch {
-				toast.error('Microphone access was blocked')
+				toast.error(i18n.t('leftovers:sweep.toast.micBlocked'))
 				return
 			}
 			if (cancelledRef.current) {

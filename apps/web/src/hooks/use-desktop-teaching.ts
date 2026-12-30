@@ -5,6 +5,7 @@ import { api } from '@/lib/api'
 import { DesktopRecorder, buildTeachRequest } from '@/lib/desktop-recorder'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import i18n from '../lib/i18n'
 
 export type TeachingStatus = 'idle' | 'recording' | 'sending'
 
@@ -54,8 +55,8 @@ export function useDesktopTeaching(opts: {
 		try {
 			const demo = await recorder.stop()
 			if (demo.events.length === 0) {
-				toast.info('Nothing was recorded', {
-					description: 'Click, type or scroll on the desktop while recording to show a task.',
+				toast.info(i18n.t('leftovers:sweep.toast.teachNothing'), {
+					description: i18n.t('leftovers:sweep.toast.teachNothingHint'),
 				})
 				return
 			}
@@ -69,16 +70,19 @@ export function useDesktopTeaching(opts: {
 				sessionId: res.session_id,
 				agentId: res.agent_id,
 			})
-			toast.success(`${info.agentName} is learning this task`, {
-				description:
-					'It will write a draft skill and attach it to itself. Review it before relying on it.',
+			toast.success(i18n.t('leftovers:sweep.toast.teachLearning', { name: info.agentName }), {
+				description: i18n.t('leftovers:sweep.toast.teachLearningHint'),
 				action: onOpenAgent
-					? { label: 'View agent', onClick: () => onOpenAgent(info.agentId) }
+					? {
+							label: i18n.t('leftovers:sweep.toast.viewAgent'),
+							onClick: () => onOpenAgent(info.agentId),
+						}
 					: undefined,
 			})
 		} catch (err) {
-			toast.error("Couldn't send the recording", {
-				description: err instanceof Error ? err.message : 'Try recording it again.',
+			toast.error(i18n.t('leftovers:sweep.toast.teachSendFailed'), {
+				description:
+					err instanceof Error ? err.message : i18n.t('leftovers:sweep.toast.teachRetry'),
 			})
 		} finally {
 			infoRef.current = null
@@ -122,8 +126,8 @@ export function useDesktopTeaching(opts: {
 		setAgentName(null)
 		setElapsedMs(0)
 		setStatus('idle')
-		toast.warning('The desktop connection dropped', {
-			description: 'The recording was discarded. Reconnect and start again.',
+		toast.warning(i18n.t('leftovers:sweep.toast.teachDropped'), {
+			description: i18n.t('leftovers:sweep.toast.teachDroppedHint'),
 		})
 	}, [connected, status])
 

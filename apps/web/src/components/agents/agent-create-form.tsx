@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -112,7 +112,7 @@ export function AgentCreateForm({
 						if (e.key === 'Enter') e.currentTarget.blur()
 						handleEscape(e, () => setName(agent?.name ?? ''))
 					}}
-					placeholder={canWrite ? t('agentForm.namePlaceholder') : VIEWER_READ_ONLY_MESSAGE}
+					placeholder={canWrite ? t('agentForm.namePlaceholder') : viewerReadOnlyMessage()}
 					disabled={!canWrite}
 					// biome-ignore lint/a11y/noAutofocus: focus title on create
 					autoFocus
@@ -138,7 +138,7 @@ export function AgentCreateForm({
 						if (e.key === 'Enter') e.currentTarget.blur()
 						handleEscape(e, () => setDescriptionDraft(agent?.description ?? ''))
 					}}
-					placeholder={canWrite ? t('agentForm.descriptionPlaceholder') : VIEWER_READ_ONLY_MESSAGE}
+					placeholder={canWrite ? t('agentForm.descriptionPlaceholder') : viewerReadOnlyMessage()}
 					disabled={!canWrite}
 					maxLength={80}
 					className="mb-3 border-none bg-transparent px-0 text-sm text-muted-foreground shadow-none focus-visible:ring-0"
@@ -164,7 +164,7 @@ export function AgentCreateForm({
 						onChange={(e) => setSystemPromptDraft(e.target.value)}
 						onBlur={handleSystemPromptBlur}
 						placeholder={
-							canWrite ? t('agentForm.instructionsPlaceholder') : VIEWER_READ_ONLY_MESSAGE
+							canWrite ? t('agentForm.instructionsPlaceholder') : viewerReadOnlyMessage()
 						}
 						disabled={!canWrite}
 						className="min-h-[120px] font-mono text-sm"
@@ -197,7 +197,7 @@ export function AgentCreateForm({
 								value={modelDraft}
 								onChange={(e) => setModelDraft(e.target.value)}
 								onBlur={handleModelBlur}
-								placeholder={canWrite ? t('agentForm.modelPlaceholder') : VIEWER_READ_ONLY_MESSAGE}
+								placeholder={canWrite ? t('agentForm.modelPlaceholder') : viewerReadOnlyMessage()}
 								disabled={!canWrite}
 							/>
 						</ViewerTooltip>
