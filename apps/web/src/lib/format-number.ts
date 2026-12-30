@@ -16,7 +16,9 @@ export function formatMoney(
 	currency: string,
 	options: Intl.NumberFormatOptions = {},
 ): string {
-	return new Intl.NumberFormat(uiLocale('en-US'), { style: 'currency', currency, ...options }).format(
-		value,
-	)
+	return new Intl.NumberFormat(uiLocale('en-US'), {
+		style: 'currency',
+		currency,
+		...options,
+	}).format(value)
 }
