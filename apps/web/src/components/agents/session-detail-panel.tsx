@@ -26,6 +26,7 @@ import {
 	XCircle,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { RelativeTime } from '../shared/relative-time'
 import { Button } from '../ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../ui/sheet'
@@ -104,23 +105,24 @@ interface RecoveryEntry {
 	ours: { title: string; sentence: string }
 }
 
+// Title, sentence and button are keys in the agents namespace, resolved when the card renders.
 const PAUSED_OUR_SIDE = {
-	title: 'Agents are paused on our side',
-	sentence: 'Nothing for you to do. We are working on it.',
+	title: 'sessionDetail.recovery.pausedTitle',
+	sentence: 'sessionDetail.recovery.pausedSentence',
 }
 
 const LOGIN_EXPIRED: RecoveryEntry = {
-	title: 'Claude login expired',
-	sentence: 'Agents cannot start sessions until you sign in again.',
-	button: 'Reconnect Claude',
+	title: 'sessionDetail.recovery.loginExpiredTitle',
+	sentence: 'sessionDetail.recovery.loginExpiredSentence',
+	button: 'sessionDetail.recovery.loginExpiredButton',
 	section: 'claude-subscriptions',
 	ours: PAUSED_OUR_SIDE,
 }
 
 const LIMIT_REACHED = {
-	title: 'Usage limit reached',
-	sentence: 'Sessions resume when the limit resets, or add a backup subscription now.',
-	button: 'Add a backup subscription',
+	title: 'sessionDetail.recovery.limitTitle',
+	sentence: 'sessionDetail.recovery.limitSentence',
+	button: 'sessionDetail.recovery.limitButton',
 	section: 'claude-subscriptions' as const,
 	ours: PAUSED_OUR_SIDE,
 }
@@ -131,25 +133,25 @@ const RECOVERY_BY_CODE: Record<string, RecoveryEntry> = {
 	oauth_expired: LOGIN_EXPIRED,
 	oauth_revoked: LOGIN_EXPIRED,
 	not_logged_in: {
-		title: 'Claude is not connected',
-		sentence: 'Connect an account so agents can work.',
-		button: 'Connect Claude',
+		title: 'sessionDetail.recovery.notConnectedTitle',
+		sentence: 'sessionDetail.recovery.notConnectedSentence',
+		button: 'sessionDetail.recovery.notConnectedButton',
 		section: 'claude-subscriptions',
 		ours: PAUSED_OUR_SIDE,
 	},
 	invalid_api_key: {
-		title: 'The API key was rejected',
-		sentence: 'Anthropic refused the key. Replace it to continue.',
-		button: 'Replace API key',
+		title: 'sessionDetail.recovery.keyRejectedTitle',
+		sentence: 'sessionDetail.recovery.keyRejectedSentence',
+		button: 'sessionDetail.recovery.keyRejectedButton',
 		section: 'llm-api-keys',
 		ours: PAUSED_OUR_SIDE,
 	},
 	session_limit: LIMIT_REACHED,
 	weekly_limit: LIMIT_REACHED,
 	credit_balance_low: {
-		title: 'Anthropic credit is low',
-		sentence: 'The key has too little credit to start new sessions.',
-		button: 'Change API key',
+		title: 'sessionDetail.recovery.creditLowTitle',
+		sentence: 'sessionDetail.recovery.creditLowSentence',
+		button: 'sessionDetail.recovery.creditLowButton',
 		section: 'llm-api-keys',
 		topUp: true,
 		ours: PAUSED_OUR_SIDE,
@@ -157,8 +159,8 @@ const RECOVERY_BY_CODE: Record<string, RecoveryEntry> = {
 }
 
 const PLAN_CAP_COPY = {
-	title: 'Plan cap reached',
-	sentence: 'This workspace used its included sessions for the month.',
+	title: 'sessionDetail.recovery.planCapTitle',
+	sentence: 'sessionDetail.recovery.planCapSentence',
 }
 
 // The session was deliberately stopped by the plan-budget watchdog, not a
@@ -169,6 +171,7 @@ export function FailureCard({
 	failureReason,
 	workspaceId,
 }: { failureReason: FailureReason; workspaceId: string }) {
+	const { t } = useTranslation('agents')
 	const [showVerbatim, setShowVerbatim] = useState(false)
 	const topUpUrl = TOP_UP_URLS[failureReason.provider]
 	const isCredit = CREDIT_REASON_CODES.has(failureReason.reason_code)
@@ -196,12 +199,15 @@ export function FailureCard({
 		<div className="rounded-md border border-warning/30 bg-warning/5 px-3 py-3 space-y-2">
 			{copy ? (
 				<>
-					<p className="text-sm font-bold text-warning">{copy.title}</p>
-					<p className="text-sm text-foreground">{copy.sentence}</p>
+					<p className="text-sm font-bold text-warning">{t(copy.title)}</p>
+					<p className="text-sm text-foreground">{t(copy.sentence)}</p>
 				</>
 			) : (
 				<p className="text-sm font-bold text-warning">
-					{providerLabel} — {failureReason.human_message}
+					{t('sessionDetail.providerMessage', {
+						provider: providerLabel,
+						message: failureReason.human_message,
+					})}
 				</p>
 			)}
 			<div className="flex flex-wrap items-center gap-1.5">
@@ -219,7 +225,7 @@ export function FailureCard({
 				{failureReason.reset_at && (
 					<span className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-md bg-warning/10 text-warning border border-warning/20">
 						<Clock size={10} />
-						resets <RelativeTime date={failureReason.reset_at} />
+						{t('sessionDetail.resets')} <RelativeTime date={failureReason.reset_at} />
 					</span>
 				)}
 			</div>
@@ -228,7 +234,7 @@ export function FailureCard({
 					{isTopUp && topUpUrl && (
 						<Button size="sm" asChild>
 							<a href={topUpUrl} target="_blank" rel="noreferrer">
-								Top up {providerLabel} credits
+								{t('sessionDetail.topUp', { provider: providerLabel })}
 								<ExternalLink size={12} className="ml-1" />
 							</a>
 						</Button>
@@ -236,12 +242,12 @@ export function FailureCard({
 					{isTopUp && !isOpenRouter && (
 						<Button size="sm" variant="outline" asChild>
 							<Link to="/$workspaceId/settings/keys" params={{ workspaceId }}>
-								Switch to OpenRouter key
+								{t('sessionDetail.switchToOpenRouter')}
 							</Link>
 						</Button>
 					)}
 					<span className="inline-flex items-center text-xs px-2 py-1 rounded-md bg-muted text-muted-foreground">
-						Wait
+						{t('sessionDetail.wait')}
 					</span>
 				</div>
 			)}
@@ -249,13 +255,13 @@ export function FailureCard({
 				<div className="flex flex-wrap items-center gap-2">
 					<Button size="sm" asChild>
 						<Link to="/$workspaceId/settings/keys" params={{ workspaceId }} hash={recovery.section}>
-							{recovery.button}
+							{t(recovery.button)}
 						</Link>
 					</Button>
 					{recovery.topUp && (
 						<Button size="sm" variant="outline" asChild>
 							<a href={TOP_UP_URLS.anthropic} target="_blank" rel="noreferrer">
-								Top up on Anthropic
+								{t('sessionDetail.topUpOnAnthropic')}
 								<ExternalLink size={12} className="ml-1" />
 							</a>
 						</Button>
@@ -271,11 +277,11 @@ export function FailureCard({
 								params={{ workspaceId }}
 								hash="claude-subscriptions"
 							>
-								Connect Claude
+								{t('sessionDetail.recovery.notConnectedButton')}
 							</Link>
 						) : (
 							<Link to="/$workspaceId/settings/billing" params={{ workspaceId }}>
-								View plan and usage
+								{t('sessionDetail.viewPlanAndUsage')}
 							</Link>
 						)}
 					</Button>
@@ -285,7 +291,7 @@ export function FailureCard({
 				<div className="flex flex-wrap items-center gap-2">
 					<Button size="sm" asChild>
 						<Link to="/$workspaceId/settings/billing" params={{ workspaceId }}>
-							Go to Billing
+							{t('sessionErrors.goToBilling')}
 						</Link>
 					</Button>
 				</div>
@@ -298,7 +304,7 @@ export function FailureCard({
 						onClick={() => setShowVerbatim((v) => !v)}
 					>
 						{showVerbatim ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-						Provider output
+						{t('sessionDetail.providerOutput')}
 					</button>
 					{showVerbatim && (
 						<pre className="mt-1 text-xs font-mono text-muted-foreground bg-muted/30 rounded p-2 whitespace-pre-wrap overflow-auto max-h-40">
@@ -319,6 +325,7 @@ interface SessionDetailPanelProps {
 }
 
 function SessionStatusBadge({ status }: { status: string }) {
+	const { t } = useTranslation('agents')
 	// Bucketing matches AgentSessionsSection.deriveState so the pill on the agent
 	// page and the pill in this detail sheet render the same label for the same
 	// session: Running for running and snapshotting, Queued for pending, queued
@@ -327,57 +334,57 @@ function SessionStatusBadge({ status }: { status: string }) {
 	const config: Record<string, { icon: React.ElementType; label: string; className: string }> = {
 		completed: {
 			icon: CheckCircle2,
-			label: 'Completed',
+			label: t('sessionDetail.status.completed'),
 			className: 'bg-status-completed-bg text-status-completed-text',
 		},
 		failed: {
 			icon: XCircle,
-			label: 'Failed',
+			label: t('sessionDetail.status.failed'),
 			className: 'bg-status-failed-bg text-status-failed-text',
 		},
 		timeout: {
 			icon: Clock,
-			label: 'Timed out',
+			label: t('sessionDetail.status.timedOut'),
 			className: 'bg-status-failed-bg text-status-failed-text',
 		},
 		running: {
 			icon: Spinner,
-			label: 'Running',
+			label: t('sessionDetail.status.running'),
 			className: 'bg-status-in_progress-bg text-status-in_progress-text',
 		},
 		starting: {
 			icon: Clock,
-			label: 'Queued',
+			label: t('sessionDetail.status.queued'),
 			className: 'bg-status-todo-bg text-status-todo-text',
 		},
 		pending: {
 			icon: Clock,
-			label: 'Queued',
+			label: t('sessionDetail.status.queued'),
 			className: 'bg-status-todo-bg text-status-todo-text',
 		},
 		queued: {
 			icon: Clock,
-			label: 'Queued',
+			label: t('sessionDetail.status.queued'),
 			className: 'bg-status-todo-bg text-status-todo-text',
 		},
 		snapshotting: {
 			icon: Spinner,
-			label: 'Running',
+			label: t('sessionDetail.status.running'),
 			className: 'bg-status-in_progress-bg text-status-in_progress-text',
 		},
 		waiting_for_input: {
 			icon: Clock,
-			label: 'Waiting',
+			label: t('sessionDetail.status.waiting'),
 			className: 'bg-muted text-muted-foreground',
 		},
 		paused: {
 			icon: Clock,
-			label: 'Paused',
+			label: t('sessionDetail.status.paused'),
 			className: 'bg-status-paused-bg text-status-paused-text',
 		},
 		idle: {
 			icon: PauseCircle,
-			label: 'Idle',
+			label: t('sessionDetail.status.idle'),
 			className: 'bg-muted text-muted-foreground',
 		},
 	}
@@ -427,8 +434,11 @@ function ExpandableTitle({ text }: { text: string }) {
 }
 
 function RawLogsView({ logs }: { logs: SessionLogResponse[] }) {
+	const { t } = useTranslation('agents')
 	if (logs.length === 0) {
-		return <p className="text-sm text-muted-foreground py-4 text-center">No logs available</p>
+		return (
+			<p className="text-sm text-muted-foreground py-4 text-center">{t('transcript.noLogs')}</p>
+		)
 	}
 	return (
 		<div className="rounded-md border border-border bg-secondary/30 overflow-hidden">
@@ -463,6 +473,7 @@ function RestartSessionButton({
 	const createSession = useCreateSession(workspaceId)
 	const canWrite = useCanWrite()
 	const navigate = useNavigate()
+	const { t } = useTranslation('agents')
 	return (
 		<ViewerTooltip>
 			<button
@@ -485,7 +496,7 @@ function RestartSessionButton({
 					)
 				}}
 			>
-				{createSession.isPending ? 'Restarting…' : 'Restart'}
+				{createSession.isPending ? t('sessionDetail.restarting') : t('sessionDetail.restart')}
 			</button>
 		</ViewerTooltip>
 	)
@@ -497,6 +508,7 @@ export function SessionDetailPanel({
 	open,
 	onOpenChange,
 }: SessionDetailPanelProps) {
+	const { t } = useTranslation('agents')
 	const isLive =
 		session?.status === 'running' ||
 		session?.status === 'starting' ||
@@ -540,10 +552,12 @@ export function SessionDetailPanel({
 						<SheetHeader className="pr-6">
 							<SheetTitle className="text-base font-semibold" asChild>
 								<div>
-									<ExpandableTitle text={session.actionPrompt || 'Untitled session'} />
+									<ExpandableTitle text={session.actionPrompt || t('sessionThread.untitled')} />
 								</div>
 							</SheetTitle>
-							<SheetDescription className="sr-only">Session details</SheetDescription>
+							<SheetDescription className="sr-only">
+								{t('sessionDetail.description')}
+							</SheetDescription>
 						</SheetHeader>
 
 						{/* Metadata */}
@@ -576,8 +590,8 @@ export function SessionDetailPanel({
 										<p className="text-sm text-error font-medium">
 											{errorMessage ??
 												(exitCode !== null
-													? `Process exited with code ${exitCode}`
-													: 'Container process was killed')}
+													? t('sessionDetail.exitedWithCode', { code: exitCode })
+													: t('sessionDetail.processKilled'))}
 										</p>
 									</div>
 								)
@@ -588,7 +602,7 @@ export function SessionDetailPanel({
 						{lastResult && (
 							<div className="mt-6">
 								<h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-2">
-									Result
+									{t('sessionDetail.result')}
 								</h4>
 								<div
 									className={cn(
@@ -610,7 +624,7 @@ export function SessionDetailPanel({
 						<div className="mt-6">
 							<h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center gap-1.5 mb-2">
 								<FileText size={13} />
-								Produced
+								{t('sessionDetail.produced')}
 								{producedObjects.length + producedFiles.length > 0 && (
 									<span className="opacity-60">
 										({producedObjects.length + producedFiles.length})
@@ -623,14 +637,16 @@ export function SessionDetailPanel({
 								</div>
 							) : producedObjects.length === 0 && producedFiles.length === 0 ? (
 								<p className="text-sm text-muted-foreground py-2 text-center">
-									Nothing produced yet
+									{t('sessionDetail.nothingProduced')}
 								</p>
 							) : (
 								<div className="flex flex-col gap-3">
 									{producedObjects.length > 0 ? (
-										<section aria-label={`Items · ${producedObjects.length}`}>
+										<section
+											aria-label={t('sessionDetail.itemsCount', { total: producedObjects.length })}
+										>
 											<h5 className="mb-1.5 text-[10.5px] font-mono uppercase tracking-[0.09em] text-muted-foreground">
-												Items · {producedObjects.length}
+												{t('sessionDetail.itemsCount', { total: producedObjects.length })}
 											</h5>
 											<div className="space-y-1">
 												{producedObjects.map((obj) => (
@@ -645,9 +661,11 @@ export function SessionDetailPanel({
 										</section>
 									) : null}
 									{producedFiles.length > 0 ? (
-										<section aria-label={`Files · ${producedFiles.length}`}>
+										<section
+											aria-label={t('sessionDetail.filesCount', { total: producedFiles.length })}
+										>
 											<h5 className="mb-1.5 text-[10.5px] font-mono uppercase tracking-[0.09em] text-muted-foreground">
-												Files · {producedFiles.length}
+												{t('sessionDetail.filesCount', { total: producedFiles.length })}
 											</h5>
 											<ul className="flex flex-col gap-1">
 												{producedFiles.map((file) => (
@@ -660,7 +678,7 @@ export function SessionDetailPanel({
 															<TypeBadge type="file" variant="tile" size="sm" />
 															<span className="flex min-w-0 flex-1 flex-col">
 																<span className="truncate font-medium text-foreground">
-																	{file.name ?? 'Untitled file'}
+																	{file.name ?? t('sessionDetail.untitledFile')}
 																</span>
 																<span className="truncate text-[10.5px] font-mono text-muted-foreground">
 																	{[
@@ -686,7 +704,7 @@ export function SessionDetailPanel({
 							<div className="flex items-center justify-between mb-2">
 								<h4 className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
 									<Terminal size={13} />
-									Logs
+									{t('sessionDetail.logs')}
 								</h4>
 								<div className="flex items-center gap-1">
 									{(['transcript', 'raw'] as const).map((view) => (
@@ -701,7 +719,7 @@ export function SessionDetailPanel({
 											)}
 											onClick={() => setLogView(view)}
 										>
-											{view}
+											{t(`sessionDetail.view.${view}`)}
 										</button>
 									))}
 								</div>
@@ -721,7 +739,7 @@ export function SessionDetailPanel({
 						{/* Session ID */}
 						<div className="mt-6 pt-4 border-t border-border">
 							<p className="text-[11px] text-muted-foreground font-mono break-all">
-								Session: {session.id}
+								{t('sessionDetail.sessionId', { id: session.id })}
 							</p>
 						</div>
 					</>

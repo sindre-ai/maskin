@@ -330,8 +330,8 @@ export class NotificationPushFanout {
 			const language = await languageOfActor(this.db, targetActorId)
 			message = {
 				title: isChatRollup(verdict)
-					? t(language, 'push.chatRollup', { count: verdict.rollupCount })
-					: t(language, 'push.needRollup', { count: verdict.rollupCount }),
+					? t(language, 'push.chatRollup', { count: verdict.rollupCount ?? 0 })
+					: t(language, 'push.needRollup', { count: verdict.rollupCount ?? 0 }),
 				body: null,
 				workspaceId: n.workspaceId,
 				notificationId: n.id,

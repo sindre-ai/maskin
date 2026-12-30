@@ -97,6 +97,7 @@ import {
 	Trash2,
 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /** Relationship type marking loop membership — mirrors
@@ -108,8 +109,6 @@ const NO_IDS: readonly string[] = []
 
 const ITEMS_GROUPING: GroupingState = ['status']
 const ITEMS_COLUMNS: VisibilityState = {}
-
-const SLOW_LOAD_MESSAGE = 'The server may be busy.'
 
 export const Route = createFileRoute('/_authed/$workspaceId/loops/$loopId')({
 	component: LoopDetailRoute,
@@ -133,6 +132,7 @@ function SetupBlock({
 	text,
 	children,
 }: { label: string; text?: string | null; children?: ReactNode }) {
+	const { t } = useTranslation('agents')
 	return (
 		<section className="flex flex-col gap-2">
 			<span className="font-mono text-[10px] font-bold uppercase tracking-[0.11em] text-muted-foreground">
@@ -140,7 +140,7 @@ function SetupBlock({
 			</span>
 			{children ?? (
 				<p className="text-[14px] leading-[1.55] text-foreground">
-					{text?.trim() ? text : 'Not set yet.'}
+					{text?.trim() ? text : t('flowView.page.notSet')}
 				</p>
 			)}
 		</section>
@@ -148,6 +148,7 @@ function SetupBlock({
 }
 
 function LoopDetailRoute() {
+	const { t } = useTranslation('agents')
 	const { loopId } = Route.useParams()
 	const { workspaceId, workspace } = useWorkspace()
 	const canWrite = useCanWrite()
@@ -304,11 +305,11 @@ function LoopDetailRoute() {
 			try {
 				await updateObject.mutateAsync({ id: loopId, data: { title } })
 			} catch (err) {
-				toast.error('Could not save your changes')
+				toast.error(t('flowView.page.saveFailed'))
 				throw err
 			}
 		},
-		[loopId, updateObject],
+		[loopId, updateObject, t],
 	)
 
 	const createTrigger = useCreateTrigger(workspaceId)
@@ -323,7 +324,7 @@ function LoopDetailRoute() {
 		if (addingTriggerRef.current) return
 		const actorId = getStoredActor()?.id
 		if (!actorId) {
-			toast.error('Sign in required to add a trigger')
+			toast.error(t('flowView.page.signInToAddTrigger'))
 			return
 		}
 		addingTriggerRef.current = true
@@ -352,12 +353,12 @@ function LoopDetailRoute() {
 		} catch {
 			// A trigger that never got tied to the flow would sit loose in the workspace.
 			if (createdId) api.triggers.delete(createdId, workspaceId).catch(() => {})
-			toast.error('Could not add a trigger')
+			toast.error(t('flowView.page.addTriggerFailed'))
 		} finally {
 			addingTriggerRef.current = false
 			setAddingTrigger(false)
 		}
-	}, [createTrigger, updateObject, loopId, loopTriggerIds, loopAgentIds, navigate, workspaceId])
+	}, [createTrigger, updateObject, loopId, loopTriggerIds, loopAgentIds, navigate, workspaceId, t])
 
 	// Renaming or removing a view rewrites the flow's `metadata.views`, leaving the file itself
 	// alone. The list is re-read first: an agent may have pinned a view since the page loaded,
@@ -392,36 +393,36 @@ function LoopDetailRoute() {
 				if (
 					current.some((v) => v.fileId !== fileId && v.name.toLowerCase() === name.toLowerCase())
 				) {
-					toast.error('Another view already has that name')
+					toast.error(t('flowView.page.viewNameTaken'))
 					return null
 				}
 				return current.map((v) => (v.fileId === fileId ? { ...v, name } : v))
-			}, 'Could not rename the view')
+			}, t('flowView.page.renameViewFailed'))
 			return saved !== null
 		},
-		[saveViews],
+		[saveViews, t],
 	)
 	const handleRemoveView = useCallback(
 		async (fileId: string) => {
 			const previous = await saveViews(
 				(current) => current.filter((v) => v.fileId !== fileId),
-				'Could not remove the view',
+				t('flowView.page.removeViewFailed'),
 			)
 			if (!previous) return
 			setTab('overview')
-			toast.success('View removed', {
+			toast.success(t('flowView.page.viewRemoved'), {
 				duration: 15_000,
 				action: {
-					label: 'Undo',
+					label: t('flowView.page.undo'),
 					onClick: () =>
 						updateObject.mutate(
 							{ id: loopId, data: { metadata: { views: toLoopViewsMetadata(previous) as never } } },
-							{ onError: () => toast.error('Could not restore the view') },
+							{ onError: () => toast.error(t('flowView.page.restoreViewFailed')) },
 						),
 				},
 			})
 		},
-		[saveViews, updateObject, loopId],
+		[saveViews, updateObject, loopId, t],
 	)
 
 	// The first agent among the flow's driver and agents: only an agent can build a view.
@@ -446,10 +447,10 @@ function LoopDetailRoute() {
 				objectId: loopId,
 				objectTitle: loop?.name ?? undefined,
 				objectType: 'loop',
-				text: `New view for ${loop?.name ?? 'this flow'}: `,
+				text: `${t('flowView.page.newViewFor', { name: loop?.name ?? t('flowView.page.thisFlow') })} `,
 			},
 		})
-	}, [viewBuilder, navigate, workspaceId, loopId, loop?.name])
+	}, [viewBuilder, navigate, workspaceId, loopId, loop?.name, t])
 
 	// "Message" on the Decisions card: bring the flow's own composer into reach and focus it.
 	const handleMessageDriver = useCallback(() => {
@@ -466,10 +467,10 @@ function LoopDetailRoute() {
 			try {
 				await updateObject.mutateAsync({ id: loopId, data: { status } })
 			} catch {
-				toast.error('Could not change the stage')
+				toast.error(t('flowView.page.stageFailed'))
 			}
 		},
-		[loopId, updateObject],
+		[loopId, updateObject, t],
 	)
 
 	// Tags other flows already use, A to Z, so a new tag can be picked instead of retyped.
@@ -503,10 +504,10 @@ function LoopDetailRoute() {
 			} catch {
 				if (previousList) queryClient.setQueryData(listKey, previousList)
 				if (previousDetail) queryClient.setQueryData(detailKey, previousDetail)
-				toast.error('Could not save your changes')
+				toast.error(t('flowView.page.saveFailed'))
 			}
 		},
-		[loopId, updateObject, queryClient, workspaceId],
+		[loopId, updateObject, queryClient, workspaceId, t],
 	)
 
 	const handleUpdateContent = useCallback(
@@ -514,11 +515,11 @@ function LoopDetailRoute() {
 			try {
 				await updateObject.mutateAsync({ id: loopId, data: { content } })
 			} catch (err) {
-				toast.error('Could not save your changes')
+				toast.error(t('flowView.page.saveFailed'))
 				throw err
 			}
 		},
-		[loopId, updateObject],
+		[loopId, updateObject, t],
 	)
 
 	// A loop IS an object, so deletion routes through the shared
@@ -586,11 +587,11 @@ function LoopDetailRoute() {
 					// to notice a wrong read-back, short enough that it never silently
 					// reverts later changes.
 					const previous = object?.metadata
-					toast.success('Flow updated', {
+					toast.success(t('flowView.page.flowUpdated'), {
 						duration: 30_000,
 						action: previous
 							? {
-									label: 'Undo',
+									label: t('flowView.page.undo'),
 									onClick: () =>
 										updateObject.mutate(
 											{
@@ -604,25 +605,25 @@ function LoopDetailRoute() {
 												},
 											},
 											{
-												onSuccess: () => toast.success('Change undone'),
-												onError: () => toast.error('Could not undo that change'),
+												onSuccess: () => toast.success(t('flowView.page.changeUndone')),
+												onError: () => toast.error(t('flowView.page.undoFailed')),
 											},
 										),
 								}
 							: undefined,
 					})
 				},
-				onError: () => toast.error('Could not apply that change'),
+				onError: () => toast.error(t('flowView.page.applyFailed')),
 			},
 		)
-	}, [proposedEdit, updateObject, loopId, canWrite, object?.metadata])
+	}, [proposedEdit, updateObject, loopId, canWrite, object?.metadata, t])
 
 	if (loopFailed) {
 		return (
 			<div className="max-w-3xl mx-auto">
 				<QueryStateError
-					title="Couldn't load flow"
-					error={loopError ?? new Error(SLOW_LOAD_MESSAGE)}
+					title={t('flowView.page.loadFailed')}
+					error={loopError ?? new Error(t('flowView.page.slowLoad'))}
 					onRetry={() => refetchLoop()}
 				/>
 			</div>
@@ -644,8 +645,8 @@ function LoopDetailRoute() {
 		return (
 			<div className="max-w-3xl mx-auto">
 				<EmptyState
-					title="Flow not found"
-					description="This flow may have been deleted or you don't have access to it."
+					title={t('flowView.page.notFound')}
+					description={t('flowView.page.notFoundHint')}
 				/>
 			</div>
 		)
@@ -654,9 +655,9 @@ function LoopDetailRoute() {
 	const loopTriggers = (triggers ?? []).filter((t) => loop.triggerIds.includes(t.id))
 	// D3 AskBanner content sourcing: the banner names the loop's first agent.
 	const askAgentActor = firstAgentActor ?? null
-	const askAgentName = askAgentActor?.name ?? 'This flow'
+	const askAgentName = askAgentActor?.name ?? t('flowView.page.thisFlowCapital')
 	// Copy pattern per SPEC: `{agentName} asks — {askText}`.
-	const askText = 'is waiting on your input.'
+	const askText = t('flowView.page.askText')
 	const askAvatarType = firstAgentActor?.type
 	const decideJumpHref = '#loop-decisions'
 
@@ -719,14 +720,14 @@ function LoopDetailRoute() {
 	return (
 		<>
 			<PageHeader
-				title={loop.name ?? 'Untitled flow'}
+				title={loop.name ?? t('flowView.page.untitled')}
 				actions={
 					confirmDelete ? (
 						// Inline confirm mirrors the agent-detail delete affordance
 						// (PR #1667) — a Radix Dialog would collide with the
 						// LoopUtteranceInput at the bottom of the page on mobile.
 						<div className="flex items-center gap-2">
-							<span className="text-xs text-error">Delete this flow?</span>
+							<span className="text-xs text-error">{t('flowView.page.deleteConfirm')}</span>
 							<ViewerTooltip>
 								<Button
 									variant="destructive"
@@ -734,11 +735,13 @@ function LoopDetailRoute() {
 									onClick={handleDelete}
 									disabled={deleteObject.isPending || !canWrite}
 								>
-									{deleteObject.isPending ? 'Deleting...' : 'Confirm'}
+									{deleteObject.isPending
+										? t('flowView.page.deleting')
+										: t('shared:action.confirm')}
 								</Button>
 							</ViewerTooltip>
 							<Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-								Cancel
+								{t('shared:action.cancel')}
 							</Button>
 						</div>
 					) : (
@@ -750,7 +753,7 @@ function LoopDetailRoute() {
 											variant="ghost"
 											size="icon"
 											className="h-7 w-7 text-muted-foreground"
-											aria-label="More"
+											aria-label={t('flowView.tabs.more')}
 											disabled={!canWrite}
 										>
 											<MoreHorizontal size={15} />
@@ -764,7 +767,7 @@ function LoopDetailRoute() {
 												createView.open?.({
 													kind: 'flow',
 													id: loop.id,
-													name: loop.name ?? 'Untitled flow',
+													name: loop.name ?? t('flowView.page.untitled'),
 												})
 											}
 										>
@@ -777,17 +780,17 @@ function LoopDetailRoute() {
 									>
 										{isPaused ? (
 											<>
-												<Play size={14} /> Resume flow
+												<Play size={14} /> {t('flowView.page.resumeFlow')}
 											</>
 										) : (
 											<>
-												<Pause size={14} /> Pause flow
+												<Pause size={14} /> {t('flowView.page.pauseFlow')}
 											</>
 										)}
 									</DropdownMenuItem>
 									{install?.isLocked && (
 										<DropdownMenuItem onSelect={() => setForkOpen(true)}>
-											<GitFork size={14} /> Fork this flow
+											<GitFork size={14} /> {t('flowView.page.forkFlow')}
 										</DropdownMenuItem>
 									)}
 									{install && (
@@ -795,7 +798,7 @@ function LoopDetailRoute() {
 											onSelect={() => setUninstallOpen(true)}
 											className="text-error focus:text-error"
 										>
-											<Trash2 size={14} /> Remove from workspace
+											<Trash2 size={14} /> {t('flowView.page.removeFromWorkspace')}
 										</DropdownMenuItem>
 									)}
 									<DropdownMenuItem
@@ -803,7 +806,7 @@ function LoopDetailRoute() {
 										disabled={!canWrite}
 										className="text-error focus:text-error"
 									>
-										<Trash2 size={14} /> Delete flow
+										<Trash2 size={14} /> {t('flowView.page.deleteFlow')}
 									</DropdownMenuItem>
 								</DropdownMenuContent>
 							</DropdownMenu>
@@ -816,8 +819,8 @@ function LoopDetailRoute() {
 					value={loop.name}
 					entityId={loop.id}
 					onChange={object && canWrite ? handleUpdateTitle : undefined}
-					ariaLabel="Flow title"
-					placeholder="Untitled flow"
+					ariaLabel={t('flowView.page.flowTitle')}
+					placeholder={t('flowView.page.untitled')}
 					className="text-[clamp(24px,3vw,33px)]"
 				/>
 
@@ -836,7 +839,7 @@ function LoopDetailRoute() {
 				{objectFailed && (
 					<LoopBlockError
 						className="mt-4"
-						message={`Couldn't load the description. ${SLOW_LOAD_MESSAGE}`}
+						message={t('flowView.page.descriptionFailed')}
 						onRetry={() => objectQuery.refetch?.()}
 					/>
 				)}
@@ -847,7 +850,7 @@ function LoopDetailRoute() {
 						params={{ workspaceId }}
 						className="mt-3 text-[13px] leading-[1.55] text-muted-foreground hover:text-foreground hover:underline"
 					>
-						Installed from marketplace
+						{t('flowView.page.installedFromMarketplace')}
 					</Link>
 				)}
 				{install && <InstalledFlowStatus install={install} />}
@@ -857,7 +860,7 @@ function LoopDetailRoute() {
 						onOpenChange={setUninstallOpen}
 						workspaceId={workspaceId}
 						installedLoopId={install.id}
-						loopName={loop.name ?? 'this flow'}
+						loopName={loop.name ?? t('flowView.page.thisFlow')}
 						isLocked={install.isLocked}
 						// Removing everything deletes this flow too, so leave its page.
 						onRemoved={(keepItems) => {
@@ -871,7 +874,7 @@ function LoopDetailRoute() {
 						onOpenChange={setForkOpen}
 						workspaceId={workspaceId}
 						installedLoopId={install.id}
-						loopName={loop.name ?? 'this flow'}
+						loopName={loop.name ?? t('flowView.page.thisFlow')}
 						installedVersion={install.installedVersion}
 						pendingVersion={install.hasUpdate ? install.availableVersion : null}
 					/>
@@ -885,7 +888,7 @@ function LoopDetailRoute() {
 									type="button"
 									data-testid="loop-pill"
 									disabled={!canWrite || !object}
-									aria-label={`Stage: ${loopPillStyle(loop.status).label}`}
+									aria-label={t('flowView.page.stage', { label: loopPillStyle(loop.status).label })}
 									className="inline-flex h-9 items-center gap-2 rounded-full border border-border px-3.5 text-[13.5px] font-semibold text-foreground disabled:cursor-default"
 								>
 									<span
@@ -943,9 +946,7 @@ function LoopDetailRoute() {
 							data-testid="loop-decisions-chip"
 							className="inline-flex h-9 items-center rounded-full border border-border px-3.5 text-[13.5px] font-semibold text-foreground"
 						>
-							{needsYouRows.length === 1
-								? '1 decision needed'
-								: `${needsYouRows.length} decisions needed`}
+							{t('flowView.page.decisionsNeeded', { count: needsYouRows.length })}
 						</span>
 					)}
 					<LoopTags
@@ -962,23 +963,28 @@ function LoopDetailRoute() {
 							// Custom views come first, the briefing ahead of the rest, with a hairline
 							// between them and the built-in tabs.
 							...(hasBriefings
-								? [{ value: 'briefings', label: pinnedBriefing?.name ?? 'Briefings' }]
+								? [
+										{
+											value: 'briefings',
+											label: pinnedBriefing?.name ?? t('flowView.page.tabBriefings'),
+										},
+									]
 								: []),
 							...viewTabs.map((v) => ({ value: v.value, label: v.name })),
 							{
 								value: 'overview',
-								label: 'Overview',
+								label: t('flowView.page.tabOverview'),
 								count: needsYouRows.length,
 								startsGroup: hasBriefings || viewTabs.length > 0,
 							},
-							{ value: 'items', label: 'Items', count: itemCount },
-							{ value: 'activity', label: 'Activity' },
-							{ value: 'setup', label: 'Setup' },
+							{ value: 'items', label: t('flowView.page.tabItems'), count: itemCount },
+							{ value: 'activity', label: t('flowView.page.tabActivity') },
+							{ value: 'setup', label: t('flowView.page.tabSetup') },
 						]}
 						value={activeTab}
 						onChange={setTab}
 						onAdd={canWrite && object && viewBuilder ? handleNewView : undefined}
-						addLabel="Ask for a new view"
+						addLabel={t('flowView.page.askNewView')}
 					/>
 				</div>
 
@@ -1016,12 +1022,12 @@ function LoopDetailRoute() {
 
 						<TargetsAndOwners loop={loop} actors={actors} />
 
-						<SetupBlock label="Ends when" text={loop.closeCondition} />
+						<SetupBlock label={t('flowView.page.endsWhen')} text={loop.closeCondition} />
 
-						<SetupBlock label="Latest activity">
+						<SetupBlock label={t('flowView.page.latestActivity')}>
 							{activityFailed ? (
 								<LoopBlockError
-									message={`Couldn't load the latest activity. ${SLOW_LOAD_MESSAGE}`}
+									message={t('flowView.page.latestActivityFailed')}
 									onRetry={() => activityQuery.refetch?.()}
 								/>
 							) : activityQuery.isLoading ? (
@@ -1029,7 +1035,9 @@ function LoopDetailRoute() {
 							) : activityEvents?.[0] ? (
 								<ActivityItem event={activityEvents[0]} compact />
 							) : (
-								<p className="text-[14px] leading-[1.55] text-foreground">No activity yet.</p>
+								<p className="text-[14px] leading-[1.55] text-foreground">
+									{t('flowView.page.noActivity')}
+								</p>
 							)}
 						</SetupBlock>
 
@@ -1083,7 +1091,7 @@ function LoopDetailRoute() {
 					<div role="tabpanel" className="mt-4 flex min-w-0 flex-col">
 						{edgesFailed || childrenFailed ? (
 							<LoopBlockError
-								message={`Couldn't load the items of this flow. ${SLOW_LOAD_MESSAGE}`}
+								message={t('flowView.page.itemsFailed')}
 								onRetry={() => childrenQuery.refetch?.()}
 							/>
 						) : edgesQuery.isLoading || childrenQuery.isLoading ? (
@@ -1094,8 +1102,8 @@ function LoopDetailRoute() {
 							</div>
 						) : sortedChildren.length === 0 ? (
 							<EmptyState
-								title="No items in this flow yet"
-								description="Items show up here once the flow starts working on them."
+								title={t('flowView.page.noItems')}
+								description={t('flowView.page.noItemsHint')}
 							/>
 						) : (
 							<ListView
@@ -1118,7 +1126,7 @@ function LoopDetailRoute() {
 						{activityFailed && (
 							<LoopBlockError
 								className="mb-3"
-								message={`Couldn't load the flow's recent activity. ${SLOW_LOAD_MESSAGE}`}
+								message={t('flowView.page.recentActivityFailed')}
 								onRetry={() => activityQuery.refetch?.()}
 							/>
 						)}
@@ -1138,12 +1146,12 @@ function LoopDetailRoute() {
 							asksWaiting={asksWaiting}
 							nextFire={nextFire}
 						/>
-						<SetupBlock label="Starts when" text={loop.entryCondition} />
-						<SetupBlock label="Ends when" text={loop.closeCondition} />
+						<SetupBlock label={t('flowView.page.startsWhen')} text={loop.entryCondition} />
+						<SetupBlock label={t('flowView.page.endsWhen')} text={loop.closeCondition} />
 						<div>
 							{flowFailed ? (
 								<LoopBlockError
-									message={`Couldn't load how this flow runs. ${SLOW_LOAD_MESSAGE}`}
+									message={t('flowView.page.runsFailed')}
 									onRetry={() => {
 										for (const [failed, query] of [
 											[triggersFailed, triggersQuery],
@@ -1171,7 +1179,12 @@ function LoopDetailRoute() {
 					ref={composerRef}
 					loop={loop}
 					placeholder={
-						driver ? `Message ${driver.name}, who drives ${loop.name ?? 'this flow'}` : undefined
+						driver
+							? t('flowView.page.messageDriver', {
+									driver: driver.name,
+									flow: loop.name ?? t('flowView.page.thisFlow'),
+								})
+							: undefined
 					}
 					agent={driver?.type === 'agent' ? { id: driver.id, name: driver.name } : undefined}
 					onUtterance={handleUtterance}

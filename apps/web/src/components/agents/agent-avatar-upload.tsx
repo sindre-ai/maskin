@@ -7,6 +7,7 @@ import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { ImageUp } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const ACCEPTED_MIME = new Set(['image/png', 'image/jpeg'])
 const ACCEPT_ATTR = 'image/png,image/jpeg'
@@ -35,6 +36,7 @@ export function AgentAvatarUpload({
 	agent: ActorResponse
 	workspaceId: string
 }) {
+	const { t } = useTranslation('agents')
 	const { data: members } = useWorkspaceMembers(workspaceId)
 	const isAdmin = isCurrentActorAdmin(members)
 	const uploadMutation = useUploadActorAvatar(workspaceId)
@@ -47,17 +49,17 @@ export function AgentAvatarUpload({
 		async (file: File) => {
 			setError(null)
 			if (!ACCEPTED_MIME.has(file.type)) {
-				setError('Only PNG or JPG images are supported.')
+				setError(t('agentAvatar.onlyImages'))
 				return
 			}
 			try {
 				await uploadMutation.mutateAsync({ id: agent.id, file })
 			} catch (err) {
 				if (err instanceof ApiError || err instanceof Error) setError(err.message)
-				else setError('Upload failed')
+				else setError(t('agentAvatar.uploadFailed'))
 			}
 		},
-		[uploadMutation, agent.id],
+		[uploadMutation, agent.id, t],
 	)
 
 	const handlePick = useCallback(() => inputRef.current?.click(), [])
@@ -132,21 +134,19 @@ export function AgentAvatarUpload({
 					className={cn(
 						'inline-flex min-h-11 items-center gap-1.5 self-start rounded-md px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50',
 					)}
-					aria-label="Upload avatar image"
+					aria-label={t('agentAvatar.upload')}
 				>
 					<ImageUp size={14} />
 					<span>
 						{isUploading
-							? 'Uploading…'
+							? t('agentAvatar.uploading')
 							: avatarUrl
-								? 'Replace avatar image'
-								: 'Upload avatar image'}
+								? t('agentAvatar.replace')
+								: t('agentAvatar.upload')}
 					</span>
 				</button>
 				<p className="text-xs text-muted-foreground">
-					{isDragging
-						? 'Drop a PNG or JPG to upload'
-						: 'PNG or JPG, up to 2 MB. Or drag an image onto the avatar.'}
+					{isDragging ? t('agentAvatar.drop') : t('agentAvatar.hint')}
 				</p>
 				{error && <p className="text-xs text-error">{error}</p>}
 			</div>

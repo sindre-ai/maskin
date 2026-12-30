@@ -646,7 +646,12 @@ export class LiveActivityFanout {
 
 	private async deliver(
 		targets: Target[],
-		push: { event: LiveActivityEvent; workspaceId: string; agents: WorkingAgent[] },
+		push: {
+			event: LiveActivityEvent
+			workspaceId: string
+			agents: WorkingAgent[]
+			language?: 'da' | 'en'
+		},
 	): Promise<void> {
 		const dead: string[] = []
 		await Promise.all(

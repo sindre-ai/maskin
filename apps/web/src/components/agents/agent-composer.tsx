@@ -6,6 +6,7 @@ import { EMPTY_CHAT_SELECTION, chatSelectionReducer } from '@/lib/chat-selection
 import { useWorkspace } from '@/lib/workspace-context'
 import { useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useCallback, useReducer } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /**
@@ -28,7 +29,7 @@ import { toast } from 'sonner'
 export function AgentComposer({
 	agent,
 	leading,
-	placeholder = `Message ${agent.name}…`,
+	placeholder,
 	attachAtEnd,
 }: {
 	agent: ActorResponse
@@ -38,6 +39,7 @@ export function AgentComposer({
 	/** The + menu follows the box, so Tab reaches the box first. */
 	attachAtEnd?: boolean
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const navigate = useNavigate()
 	const createConversation = useCreateConversation(workspaceId)
@@ -82,7 +84,7 @@ export function AgentComposer({
 			} catch {
 				// Thrown, not toasted: the composer renders a failed send inline and
 				// keeps the draft so the message can be retried without retyping.
-				throw new Error(`Couldn't start a chat with ${agent.name}`)
+				throw new Error(t('agentComposer.startFailed', { name: agent.name }))
 			}
 
 			trackChatSessionStarted({
@@ -93,13 +95,13 @@ export function AgentComposer({
 				participant_count: 1,
 			})
 			dispatchSelection({ type: 'clear_all' })
-			toast.success(`${agent.name} picked it up`)
+			toast.success(t('agentComposer.pickedUp', { name: agent.name }))
 			navigate({
 				to: '/$workspaceId/chats/$conversationId',
 				params: { workspaceId, conversationId: conversation.id },
 			})
 		},
-		[agent.id, agent.name, createConversation, navigate, selection, workspaceId],
+		[agent.id, agent.name, createConversation, navigate, selection, workspaceId, t],
 	)
 
 	return (
@@ -111,10 +113,10 @@ export function AgentComposer({
 				disabled={false}
 				pending={false}
 				surface="pulse-bar"
-				placeholder={placeholder}
+				placeholder={placeholder ?? t('agentComposer.placeholder', { name: agent.name })}
 				leading={leading}
 				attachAtEnd={attachAtEnd}
-				textareaLabel={`Message ${agent.name}`}
+				textareaLabel={t('agentComposer.label', { name: agent.name })}
 				selection={selection}
 				onDispatchSelection={dispatchSelection}
 				onRemoveAgent={(id) => dispatchSelection({ type: 'remove_agent', id })}
@@ -123,7 +125,7 @@ export function AgentComposer({
 				onRemoveFile={(fileId) => dispatchSelection({ type: 'remove_file', fileId })}
 			/>
 			<p className="mt-1.5 px-1 text-[11.5px] text-muted-foreground">
-				Opens your chat with {agent.name}
+				{t('agentComposer.hint', { name: agent.name })}
 			</p>
 		</div>
 	)

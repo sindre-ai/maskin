@@ -10,17 +10,19 @@ import { cn } from '@/lib/cn'
 import { costPercentOfPlan, formatPlanPercent } from '@/lib/plan-usage'
 import { uiLocale } from '@/lib/ui-language'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 type Preset = '24h' | '7d' | '30d' | 'all' | 'custom'
 
 const DAY_MS = 86_400_000
-const PRESETS: { id: Preset; label: string }[] = [
-	{ id: '24h', label: '24h' },
-	{ id: '7d', label: '7d' },
-	{ id: '30d', label: '30d' },
-	{ id: 'all', label: 'All time' },
-	{ id: 'custom', label: 'Custom' },
+const PRESETS: { id: Preset; labelKey: string }[] = [
+	{ id: '24h', labelKey: 'usage.preset.24h' },
+	{ id: '7d', labelKey: 'usage.preset.7d' },
+	{ id: '30d', labelKey: 'usage.preset.30d' },
+	{ id: 'all', labelKey: 'usage.chart.preset.all' },
+	{ id: 'custom', labelKey: 'usage.chart.preset.custom' },
 ]
 
 function presetRange(preset: Exclude<Preset, 'custom'>, agentCreatedAt?: string): DateRangeValue {
@@ -39,19 +41,28 @@ function presetRange(preset: Exclude<Preset, 'custom'>, agentCreatedAt?: string)
 	return { from, to }
 }
 
-const fullNumber = new Intl.NumberFormat(uiLocale('en-US'))
-const compactCurrency = new Intl.NumberFormat(uiLocale('en-US'), {
-	style: 'currency',
-	currency: 'USD',
-	notation: 'compact',
-	maximumFractionDigits: 1,
-})
-const currency = new Intl.NumberFormat(uiLocale('en-US'), {
-	style: 'currency',
-	currency: 'USD',
-	minimumFractionDigits: 2,
-	maximumFractionDigits: 4,
-})
+// Built per call so a language change shows at once.
+const fullNumber = {
+	format: (value: number) => new Intl.NumberFormat(uiLocale('en-US')).format(value),
+}
+const compactCurrency = {
+	format: (value: number) =>
+		new Intl.NumberFormat(uiLocale('en-US'), {
+			style: 'currency',
+			currency: 'USD',
+			notation: 'compact',
+			maximumFractionDigits: 1,
+		}).format(value),
+}
+const currency = {
+	format: (value: number) =>
+		new Intl.NumberFormat(uiLocale('en-US'), {
+			style: 'currency',
+			currency: 'USD',
+			minimumFractionDigits: 2,
+			maximumFractionDigits: 4,
+		}).format(value),
+}
 
 function formatBucketLabel(iso: string, bucket: 'hour' | 'day' | 'week'): string {
 	const d = new Date(iso)
@@ -68,6 +79,7 @@ export function AgentUsageChart({
 	agent: ActorResponse
 	workspaceId: string
 }) {
+	const { t } = useTranslation('agents')
 	const [preset, setPreset] = useState<Preset>('30d')
 	const [customRange, setCustomRange] = useState<DateRangeValue>(() =>
 		presetRange('30d', agent.createdAt ?? undefined),
@@ -103,7 +115,7 @@ export function AgentUsageChart({
 		<div className="mb-6">
 			<div className="flex items-center justify-between mb-3">
 				<h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-					Usage
+					{t('usage.title')}
 				</h3>
 			</div>
 
@@ -115,7 +127,7 @@ export function AgentUsageChart({
 						size="sm"
 						onClick={() => setPreset(p.id)}
 					>
-						{p.label}
+						{t(p.labelKey)}
 					</Button>
 				))}
 				<DateRangePicker
@@ -130,7 +142,7 @@ export function AgentUsageChart({
 
 			<div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
 				<Stat
-					label={percentOn ? 'Plan used' : 'Total cost'}
+					label={percentOn ? t('usage.chart.planUsed') : t('usage.chart.totalCost')}
 					value={
 						totals
 							? percentOn
@@ -141,7 +153,7 @@ export function AgentUsageChart({
 					loading={isLoading}
 				/>
 				<Stat
-					label="Sessions"
+					label={t('usage.chart.sessions')}
 					value={totals ? fullNumber.format(totals.session_count) : '—'}
 					loading={isLoading}
 				/>
@@ -151,17 +163,13 @@ export function AgentUsageChart({
 				<Skeleton className="h-56 w-full" />
 			) : error ? (
 				<EmptyState
-					title="Couldn't load usage"
+					title={t('usage.chart.loadError')}
 					description={error instanceof Error ? error.message : undefined}
 				/>
 			) : chartData.length === 0 ? (
 				<EmptyState
-					title="No usage in this range"
-					description={
-						percentOn
-							? 'Once this agent runs sessions, its share of the plan will appear here.'
-							: 'Once this agent runs sessions, cost will appear here.'
-					}
+					title={t('usage.chart.emptyTitle')}
+					description={percentOn ? t('usage.chart.emptyPlan') : t('usage.chart.emptyCost')}
 				/>
 			) : (
 				<div className="h-56 w-full">
@@ -192,8 +200,8 @@ export function AgentUsageChart({
 								labelStyle={{ color: 'var(--muted-foreground)', fontSize: 11 }}
 								formatter={(value) =>
 									percentOn
-										? [`${Number(value)}%`, 'Plan used']
-										: [currency.format(Number(value)), 'Cost']
+										? [`${Number(value)}%`, t('usage.chart.planUsed')]
+										: [currency.format(Number(value)), t('usage.chart.cost')]
 								}
 							/>
 							<Bar dataKey="cost" fill="var(--primary)" radius={[3, 3, 0, 0]} maxBarSize={32} />

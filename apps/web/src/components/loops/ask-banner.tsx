@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 import { ArrowDown } from 'lucide-react'
 import { useCallback, useEffect } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 interface AskBannerProps {
 	agentName: string
@@ -36,6 +37,7 @@ export function AskBanner({
 	avatarId,
 	avatarType,
 }: AskBannerProps) {
+	const { t } = useTranslation('agents')
 	const badge = pendingCount && pendingCount > 1 ? `+${pendingCount - 1}` : null
 
 	// Keyboard `d` triggers Decide, matching the inbox-triage modifier-less
@@ -66,7 +68,7 @@ export function AskBanner({
 
 	return (
 		<section
-			aria-label="Pending ask"
+			aria-label={t('flow.ask.aria')}
 			data-testid="ask-banner"
 			className="flex flex-wrap items-center gap-2 rounded-[11px] bg-secondary px-[11px] py-[9px]"
 		>
@@ -78,9 +80,12 @@ export function AskBanner({
 				className="size-5 shrink-0 text-[8.5px]"
 			/>
 			<p className="min-w-0 flex-1 truncate text-[11.5px] leading-[1.45] text-muted-foreground">
-				<span className="font-bold text-foreground">{agentName} asks</span>
-				{' — '}
-				{askText}
+				<Trans
+					i18nKey="flow.ask.line"
+					ns="agents"
+					values={{ name: agentName, text: askText }}
+					components={{ b: <span className="font-bold text-foreground" /> }}
+				/>
 			</p>
 			{badge && (
 				<span
@@ -88,7 +93,7 @@ export function AskBanner({
 						'shrink-0 rounded-full bg-card px-2 py-0.5',
 						'font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-warning',
 					)}
-					aria-label={`${pendingCount} pending`}
+					aria-label={t('flow.ask.pending', { count: pendingCount })}
 				>
 					{badge}
 				</span>
@@ -100,7 +105,7 @@ export function AskBanner({
 				data-ask-banner-decide
 				data-jump-href={jumpHref}
 			>
-				Decide
+				{t('flow.ask.decide')}
 				<ArrowDown size={12} />
 			</Button>
 		</section>

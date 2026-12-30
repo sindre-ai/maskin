@@ -145,5 +145,5 @@ export function withDeviceLanguages<T extends Record<string, unknown> | null>(
 	if (callerType !== 'human') return metadata
 	const languages = parseAcceptLanguage(acceptLanguage)
 	if (languages.length === 0) return metadata
-	return { ...(metadata ?? {}), device_languages: languages } as T
+	return { ...(metadata ?? {}), device_languages: languages } as unknown as T
 }
