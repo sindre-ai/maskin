@@ -2,6 +2,7 @@ import type { Database, Transaction } from '@maskin/db'
 import { events, actors } from '@maskin/db/schema'
 import type { AnswerReason, ObjectPreview } from '@maskin/shared'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
+import { trackDraftDecision } from './analytics/compliance-flow'
 import { withAttachmentNames } from './email-attachments'
 import { recordEventReturning } from './events/record-event'
 import { withPreviewMedia } from './object-preview'
@@ -264,7 +265,7 @@ export async function recordObjectApproval(
 		chat?: { messageId: number; conversationId: string; agentId: string }
 	},
 ) {
-	return recordEventReturning(db, {
+	const approval = await recordEventReturning(db, {
 		workspaceId: params.workspaceId,
 		actorId: params.actorId,
 		action: APPROVED_ACTION,
@@ -284,6 +285,15 @@ export async function recordObjectApproval(
 				: {}),
 		},
 	})
+	// Counted in analytics for a declaration only; every other kind sends nothing here.
+	void trackDraftDecision({
+		kind: params.preview.kind,
+		step: 'draft_accepted',
+		workspaceId: params.workspaceId,
+		actorId: params.actorId,
+		objectId: params.objectId,
+	})
+	return approval
 }
 
 /**
@@ -304,7 +314,7 @@ export async function recordObjectRejection(
 		chat: { messageId: number; conversationId: string; agentId: string }
 	},
 ) {
-	return recordEventReturning(db, {
+	const rejection = await recordEventReturning(db, {
 		workspaceId: params.workspaceId,
 		actorId: params.actorId,
 		action: REJECTED_ACTION,
@@ -320,6 +330,14 @@ export async function recordObjectRejection(
 			...(params.reason ? { reason: params.reason } : {}),
 		},
 	})
+	void trackDraftDecision({
+		kind: params.preview.kind,
+		step: 'draft_rejected',
+		workspaceId: params.workspaceId,
+		actorId: params.actorId,
+		objectId: params.objectId,
+	})
+	return rejection
 }
 
 /** The rejection already recorded for this chat message on this draft, if any. */

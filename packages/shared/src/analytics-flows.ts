@@ -54,6 +54,10 @@ export const FLOW_STEPS = {
 		'reply_received',
 		'computer_view_opened',
 	],
+	// A person accepting or turning down a draft declaration (product compliance). flow_id is the
+	// draft's object id, so a draft counts once however often it is approved again. Sent by the
+	// server only, ids and step names only, never declaration text or supplier data.
+	product_compliance: ['draft_accepted', 'draft_rejected'],
 } as const satisfies Record<string, readonly string[]>
 
 export type FlowName = keyof typeof FLOW_STEPS
