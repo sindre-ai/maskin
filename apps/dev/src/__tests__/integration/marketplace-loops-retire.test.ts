@@ -158,6 +158,7 @@ describe('Marketplace loop retirement', () => {
 			'knowledge-wiki-loop',
 			'market-competitor-watch-loop',
 			'meeting-loop',
+			'packaging-compliance-loop',
 			'presentation-designer',
 			'product-delivery-loop',
 			'product-discovery-loop',
@@ -167,7 +168,7 @@ describe('Marketplace loop retirement', () => {
 			'supplier-watch-loop',
 			'workspace-improvements-loop',
 		])
-		expect(body.counts.total).toBe(14)
+		expect(body.counts.total).toBe(15)
 	})
 
 	it('restores a retired slug that is back in the seed list', async () => {
