@@ -123,7 +123,7 @@ describe('tiles and status line', () => {
 		const tiles = tileList(
 			lastDay({ tiles: { tasksDone: 3, inReview: 0, findingsFiled: 0, contactsAdded: 1 } }),
 		)
-		expect(tiles.map((t) => t.label)).toEqual(['tasks done', 'contacts added'])
+		expect(tiles.map((t) => t.label)).toEqual(['tasks done', 'contact added'])
 	})
 	it('says one in the singular: 1 task done, 1 finding filed, 1 contact added', () => {
 		const tiles = tileList(
