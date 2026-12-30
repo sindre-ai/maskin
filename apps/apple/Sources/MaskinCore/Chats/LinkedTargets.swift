@@ -437,8 +437,22 @@ public enum LinkedConversationItems {
 
 	/// Cheap test before scanning a message for links: does it name an address of a kind we look up?
 	public static func mayLink(_ content: String) -> Bool {
-		["/objects/", "/files/", "/agents/", "/chats/", "/loops/", "/triggers/"].contains { content.contains($0) }
+		// One pass over the bytes. Six `contains` calls each walked the whole text by characters, and a
+		// thread asks for every message on every render (Sentry MASKIN-IOS-1F).
+		var text = content
+		return text.withUTF8 { bytes in
+			let slash = UInt8(ascii: "/")
+			for start in bytes.indices where bytes[start] == slash {
+				for segment in linkSegments where start + segment.count <= bytes.count {
+					if bytes[start..<start + segment.count].elementsEqual(segment) { return true }
+				}
+			}
+			return false
+		}
 	}
+
+	private static let linkSegments: [[UInt8]] = ["objects", "files", "agents", "chats", "loops", "triggers"]
+		.map { Array("/\($0)/".utf8) }
 
 	/// For each target the conversation links to, the message (`ChatMessage.id`) that links it first.
 	/// A target is a card in that message only; later messages show it as a link. `messages` run
@@ -523,4 +537,6 @@ enum LinkScanCaches {
 	static let chipMarkdown = LinkScanCache<String>()
 	static let chipAddresses = LinkScanCache<Set<String>>()
 	static let figures = LinkScanCache<StoryCard.LeadingFigure?>()
+	static let previewPlain = LinkScanCache<String>()
+	static let previewPieces = LinkScanCache<[ChatPreviewText.Piece]>()
 }
