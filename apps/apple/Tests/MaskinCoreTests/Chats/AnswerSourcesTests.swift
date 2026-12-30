@@ -114,4 +114,15 @@ struct AnswerSourcesTests {
 		#expect(AnswerSources.hidingSourcesLine(in: notLast) == notLast)
 		#expect(AnswerSources.hidingSourcesLine(in: "A.\n<!--sourcesX") == "A.\n<!--sourcesX")
 	}
+
+	@Test("times read with and without fractions, and a repeat read gives the same time")
+	func readsBothTimeShapes() {
+		for _ in 0..<3 {
+			let plain = AnswerSources(metadata: block(items: [item("A", "2026-12-05T20:16:00+01:00")]))
+			let fractional = AnswerSources(metadata: block(items: [item("A", "2026-12-05T19:16:00.250Z")]))
+			#expect(plain?.items.first?.asOf == Date(timeIntervalSince1970: 1_796_498_160))
+			#expect(fractional?.items.first?.asOf == Date(timeIntervalSince1970: 1_796_498_160.25))
+		}
+		#expect(AnswerSources(metadata: block(items: [item("A", "not a time")])) == nil)
+	}
 }

@@ -435,4 +435,17 @@ struct LinkedTargetsTests {
 		let plain = LinkedMessageLayout.parts(segments: LinkedMessageSplitter.split(around), isCard: { _ in false })
 		#expect(plain == [.markdown(around)])
 	}
+
+	@Test("mayLink finds each kind of address anywhere in the text and nothing else")
+	func mayLinkSeesEveryKind() {
+		for kind in ["objects", "files", "agents", "chats", "loops", "triggers"] {
+			#expect(LinkedConversationItems.mayLink("see https://maskin.io/ws/\(kind)/abc now"))
+			#expect(LinkedConversationItems.mayLink("/\(kind)/"))
+		}
+		#expect(LinkedConversationItems.mayLink(String(repeating: "word ", count: 5000) + "/files/x"))
+		#expect(LinkedConversationItems.mayLink("æøå 🙂 /objects/ end"))
+		#expect(!LinkedConversationItems.mayLink(""))
+		#expect(!LinkedConversationItems.mayLink("/objects and objects/ and /unknown/ and //"))
+		#expect(!LinkedConversationItems.mayLink("ends with a slash /"))
+	}
 }
