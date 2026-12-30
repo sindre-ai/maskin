@@ -7,6 +7,7 @@ import { useObject } from '@/hooks/use-objects'
 import { trackLoopViewCardAction } from '@/lib/analytics'
 import { X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface LoopViewItemPanelProps {
 	workspaceId: string
@@ -26,6 +27,7 @@ export function LoopViewItemPanel({
 	objectId,
 	onClose,
 }: LoopViewItemPanelProps) {
+	const { t } = useTranslation('agents')
 	const { data: object, isLoading } = useObject(objectId)
 	const found = object && object.workspaceId === workspaceId ? object : null
 
@@ -46,11 +48,11 @@ export function LoopViewItemPanel({
 	}, [foundId, foundType])
 
 	return (
-		<section aria-label="Item" className="flex min-w-0 flex-col gap-2">
+		<section aria-label={t('flowView.itemPanel.item')} className="flex min-w-0 flex-col gap-2">
 			<div className="flex justify-end">
 				<Button type="button" variant="ghost" size="sm" onClick={onClose}>
 					<X className="size-3.5" aria-hidden="true" />
-					Close
+					{t('shared:action.close')}
 				</Button>
 			</div>
 			{isLoading ? (
@@ -76,7 +78,10 @@ export function LoopViewItemPanel({
 					/>
 				</LinkedPanelContext.Provider>
 			) : (
-				<EmptyState title="Can't open this item" description="It may have been deleted." />
+				<EmptyState
+					title={t('flowView.itemPanel.cantOpen')}
+					description={t('flowView.itemPanel.cantOpenHint')}
+				/>
 			)}
 		</section>
 	)

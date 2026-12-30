@@ -33,6 +33,7 @@ import { usesItemDriverTarget } from '@maskin/shared'
 import { useNavigate } from '@tanstack/react-router'
 import { Trash2 } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 const TAB_TRIGGER_CLASS =
@@ -48,6 +49,7 @@ export function AgentDetailView({
 	tab?: AgentTab
 	onTabChange?: (tab: AgentTab) => void
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const { data: sessions } = useActorSessions(agent.id, workspaceId)
 	const { data: triggers } = useTriggers(workspaceId)
@@ -82,12 +84,12 @@ export function AgentDetailView({
 	const triggerCount = useMemo(
 		() =>
 			(triggers ?? []).filter(
-				(t) => t.targetActorId === agent.id && !usesItemDriverTarget(t.config),
+				(trigger) => trigger.targetActorId === agent.id && !usesItemDriverTarget(trigger.config),
 			).length,
 		[triggers, agent.id],
 	)
 	const triggerNames = useMemo(
-		() => new Map((triggers ?? []).map((t) => [t.id, t.name])),
+		() => new Map((triggers ?? []).map((trigger) => [trigger.id, trigger.name])),
 		[triggers],
 	)
 
@@ -96,8 +98,8 @@ export function AgentDetailView({
 	// from the banner brings the person to Sessions first.
 	const openRun = useCallback(
 		(sessionId: string) => {
-			const thread = buildBackgroundThreads(sessionList, agent.name).find((t) =>
-				t.sessionIds.includes(sessionId),
+			const thread = buildBackgroundThreads(sessionList, agent.name).find((thread) =>
+				thread.sessionIds.includes(sessionId),
 			)
 			if (!thread) return
 			if (tab !== 'sessions') changeTab('sessions')
@@ -133,19 +135,23 @@ export function AgentDetailView({
 			onRun={() =>
 				run.mutate(
 					{ id: agent.id },
-					{ onError: () => toast.error(`Couldn't enable ${agent.name}`) },
+					{ onError: () => toast.error(t('agentDetail.enableFailed', { name: agent.name })) },
 				)
 			}
 			onPause={() =>
 				pause.mutate(agent.id, {
 					onError: (err) =>
-						toast.error(err instanceof ApiError ? err.message : `Couldn't disable ${agent.name}`),
+						toast.error(
+							err instanceof ApiError
+								? err.message
+								: t('agentDetail.disableFailed', { name: agent.name }),
+						),
 				})
 			}
 			isRunPending={run.isPending}
 			isPausePending={pause.isPending}
-			runLabel="Enable agent"
-			pauseLabel="Disable agent"
+			runLabel={t('agentDetail.enableAgent')}
+			pauseLabel={t('agentDetail.disableAgent')}
 			tone="warning"
 			density="nav"
 		/>
@@ -162,7 +168,7 @@ export function AgentDetailView({
 					disabled={!canWrite}
 					onClick={message}
 				>
-					Message
+					{t('agentDetail.message')}
 				</Button>
 			</ViewerTooltip>
 			<AgentCallButton agent={agent} variant="thread" />
@@ -170,17 +176,17 @@ export function AgentDetailView({
 			{!agent.isSystem &&
 				(confirmDelete ? (
 					<div className="flex items-center gap-2">
-						<span className="text-xs text-error">Delete this agent?</span>
+						<span className="text-xs text-error">{t('agentDetail.deleteConfirm')}</span>
 						<Button
 							variant="destructive"
 							size="sm"
 							onClick={handleDelete}
 							disabled={deleteActor.isPending}
 						>
-							{deleteActor.isPending ? 'Deleting...' : 'Confirm'}
+							{deleteActor.isPending ? t('agentDetail.deleting') : t('shared:action.confirm')}
 						</Button>
 						<Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 					</div>
 				) : (
@@ -191,7 +197,7 @@ export function AgentDetailView({
 							className="h-7 w-7 text-muted-foreground hover:text-error"
 							disabled={!canWrite}
 							onClick={() => setConfirmDelete(true)}
-							aria-label="Delete agent"
+							aria-label={t('agentDetail.deleteAgent')}
 						>
 							<Trash2 size={15} />
 						</Button>
@@ -214,7 +220,7 @@ export function AgentDetailView({
 			    enable/disable switch at the right. */}
 			<PageHeader
 				crumb={{
-					parentLabel: 'Agents',
+					parentLabel: t('agentList.title'),
 					parentTo: '/$workspaceId/agents',
 					parentParams: { workspaceId },
 					label: agent.name,
@@ -226,9 +232,7 @@ export function AgentDetailView({
 			<div className="flex w-full max-w-280 flex-col gap-6">
 				<AgentDetailHeader agent={agent} portrait={portrait} />
 				{isDisabled ? (
-					<EditorBanner tone="info">
-						Disabled. Running sessions were held where they stopped. Enable the agent to continue.
-					</EditorBanner>
+					<EditorBanner tone="info">{t('agentDetail.disabledBanner')}</EditorBanner>
 				) : focus?.kind === 'working' && liveSession ? (
 					<AgentWorkingNowCard
 						session={liveSession}
@@ -247,26 +251,26 @@ export function AgentDetailView({
 				<Tabs value={tab} onValueChange={(v) => changeTab(v as AgentTab)}>
 					<TabsList
 						variant="default"
-						aria-label="Agent sections"
+						aria-label={t('agentDetail.sections')}
 						className="h-auto w-full justify-start gap-6 overflow-x-auto rounded-none border-b border-border bg-transparent p-0"
 					>
 						<TabsTrigger value="setup" className={TAB_TRIGGER_CLASS}>
-							Setup
+							{t('agentDetail.tabSetup')}
 						</TabsTrigger>
 						<TabsTrigger value="triggers" className={TAB_TRIGGER_CLASS}>
-							Triggers
+							{t('agentDetail.tabTriggers')}
 							<TabCount count={triggerCount} />
 						</TabsTrigger>
 						<TabsTrigger value="items" className={TAB_TRIGGER_CLASS}>
-							Items
+							{t('agentDetail.tabItems')}
 							<TabCount count={drivenFacets?.total ?? 0} />
 						</TabsTrigger>
 						<TabsTrigger value="sessions" className={TAB_TRIGGER_CLASS}>
-							Sessions
+							{t('agentDetail.tabSessions')}
 							<TabCount count={sessionList.length} />
 						</TabsTrigger>
 						<TabsTrigger value="computer" className={TAB_TRIGGER_CLASS}>
-							Computer
+							{t('agentDetail.tabComputer')}
 						</TabsTrigger>
 					</TabsList>
 
@@ -321,19 +325,20 @@ function SetupDelete({
 	pending: boolean
 	onDelete: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const [confirming, setConfirming] = useState(false)
 	return (
 		<section className="flex items-center justify-between gap-3 border-t border-border pt-4">
 			<p className="text-[15px] text-muted-foreground">
-				{confirming ? 'Remove it for good?' : 'Removes the agent and its setup.'}
+				{confirming ? t('agentDetail.removeConfirm') : t('agentDetail.removeHint')}
 			</p>
 			{confirming ? (
 				<div className="flex items-center gap-2">
 					<Button variant="destructive" size="sm" onClick={onDelete} disabled={pending}>
-						{pending ? 'Removing...' : 'Remove'}
+						{pending ? t('agentDetail.removing') : t('agentDetail.remove')}
 					</Button>
 					<Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-						Keep
+						{t('agentDetail.keep')}
 					</Button>
 				</div>
 			) : (
@@ -345,7 +350,7 @@ function SetupDelete({
 						disabled={disabled}
 						onClick={() => setConfirming(true)}
 					>
-						Delete this agent
+						{t('agentDetail.deleteThisAgent')}
 					</Button>
 				</ViewerTooltip>
 			)}

@@ -5,20 +5,12 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useSlackConversations, useSlackUsers } from '@/hooks/use-integrations'
 import type { SlackConversation } from '@/lib/api'
 import { capture } from '@/lib/posthog'
+import type { TFunction } from 'i18next'
 import { AlertCircle, X } from 'lucide-react'
 import type * as React from 'react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { type MultiSelectItem, SearchableMultiSelect } from './searchable-multi-select'
-
-const NON_MEMBER_TOOLTIP =
-	'Bot not in this channel — auto-joins on save (public) or requires invite (private).'
-
-const EMPTY_CHANNELS_COPY_V2 =
-	"No channels match — the bot lists every public channel and every private channel it's been invited to."
-
-const ERROR_COPY_V2 = "Couldn't list Slack channels — reconnect Slack from Integrations."
-
-const TRUNCATION_FOOTER_V2 = 'Showing 2000 of many — type to filter.'
 
 // Matches `MAX_PAGES * PAGE_LIMIT` in apps/dev/src/lib/integrations/providers/slack/client.ts.
 // When the picker sees this many items, the workspace has more channels than the
@@ -57,27 +49,33 @@ const CONVERSATION_TYPES_BY_ENTITY: Record<string, string[] | undefined> = {
 	'slack.reaction': ['public_channel', 'private_channel', 'im', 'mpim'],
 }
 
-function formatConversation(c: {
-	id: string
-	name: string
-	is_im: boolean
-	is_mpim: boolean
-}): MultiSelectItem {
+function formatConversation(
+	c: {
+		id: string
+		name: string
+		is_im: boolean
+		is_mpim: boolean
+	},
+	t: TFunction<'agents'>,
+): MultiSelectItem {
 	let label: string
-	if (c.is_im) label = c.name ? `@${c.name}` : `DM ${c.id}`
-	else if (c.is_mpim) label = c.name || `Group DM ${c.id}`
+	if (c.is_im) label = c.name ? `@${c.name}` : t('trigger.slackFilters.dm', { id: c.id })
+	else if (c.is_mpim) label = c.name || t('trigger.slackFilters.groupDm', { id: c.id })
 	else label = `#${c.name || c.id}`
 	return { id: c.id, label, hint: c.id }
 }
 
-function formatUser(u: {
-	id: string
-	name: string
-	real_name: string
-	is_bot: boolean
-}): MultiSelectItem {
+function formatUser(
+	u: {
+		id: string
+		name: string
+		real_name: string
+		is_bot: boolean
+	},
+	t: TFunction<'agents'>,
+): MultiSelectItem {
 	const label = u.real_name ? `${u.real_name} (@${u.name})` : u.name ? `@${u.name}` : u.id
-	return { id: u.id, label, hint: u.is_bot ? 'bot' : undefined }
+	return { id: u.id, label, hint: u.is_bot ? t('trigger.slackFilters.bot') : undefined }
 }
 
 interface EmojiListProps {
@@ -87,6 +85,7 @@ interface EmojiListProps {
 }
 
 function EmojiList({ value, onChange, placeholder }: EmojiListProps) {
+	const { t } = useTranslation('agents')
 	const [draft, setDraft] = useState('')
 	function add() {
 		const next = draft.replace(/^:|:$/g, '').trim()
@@ -111,7 +110,7 @@ function EmojiList({ value, onChange, placeholder }: EmojiListProps) {
 								type="button"
 								className="rounded-sm hover:bg-accent"
 								onClick={() => remove(name)}
-								aria-label={`Remove ${name}`}
+								aria-label={t('trigger.slackFilters.removeEmoji', { name })}
 							>
 								<X size={12} />
 							</button>
@@ -133,7 +132,7 @@ function EmojiList({ value, onChange, placeholder }: EmojiListProps) {
 					className="h-8 max-w-xs"
 				/>
 				<Button type="button" variant="outline" size="sm" onClick={add} disabled={!draft.trim()}>
-					Add
+					{t('trigger.slackFilters.addEmoji')}
 				</Button>
 			</div>
 		</div>
@@ -155,6 +154,7 @@ export function SlackFilters({
 	value,
 	onChange,
 }: SlackFiltersProps) {
+	const { t } = useTranslation('agents')
 	const conversationTypes = CONVERSATION_TYPES_BY_ENTITY[entityType]
 	const {
 		data: conversations,
@@ -164,10 +164,10 @@ export function SlackFilters({
 	const { data: users, isLoading: usersLoading } = useSlackUsers(integrationId, workspaceId)
 
 	const conversationItems = useMemo(
-		() => (conversations ?? []).map(formatConversation),
-		[conversations],
+		() => (conversations ?? []).map((c) => formatConversation(c, t)),
+		[conversations, t],
 	)
-	const userItems = useMemo(() => (users ?? []).map(formatUser), [users])
+	const userItems = useMemo(() => (users ?? []).map((u) => formatUser(u, t)), [users, t])
 
 	// Fast-lookup for `is_member` when rendering chips / per-row trailing hints.
 	const conversationById = useMemo(
@@ -206,7 +206,7 @@ export function SlackFilters({
 	}
 
 	const showFooter = conversationItems.length === CHANNEL_TRUNCATION_LIMIT
-	const truncationFooter = showFooter ? TRUNCATION_FOOTER_V2 : undefined
+	const truncationFooter = showFooter ? t('trigger.slackFilters.truncated') : undefined
 
 	// Per-chip render: a small warning dot when the bot isn't a member.
 	function renderChipMembership(item: MultiSelectItem): React.ReactNode {
@@ -218,13 +218,13 @@ export function SlackFilters({
 					<TooltipTrigger asChild>
 						<span
 							role="img"
-							aria-label="Bot not a member of this channel"
+							aria-label={t('trigger.slackFilters.notMemberLabel')}
 							className="inline-flex items-center text-warning"
 						>
 							<AlertCircle size={12} />
 						</span>
 					</TooltipTrigger>
-					<TooltipContent>{NON_MEMBER_TOOLTIP}</TooltipContent>
+					<TooltipContent>{t('trigger.slackFilters.notMemberTooltip')}</TooltipContent>
 				</Tooltip>
 			</TooltipProvider>
 		)
@@ -234,13 +234,15 @@ export function SlackFilters({
 	function renderRowMembership(item: MultiSelectItem): React.ReactNode {
 		const conv = conversationById.get(item.id)
 		if (!conv || conv.is_member !== false) return null
-		return <span className="shrink-0 text-xs text-warning">not a member</span>
+		return (
+			<span className="shrink-0 text-xs text-warning">{t('trigger.slackFilters.notMember')}</span>
+		)
 	}
 
 	if (!integrationId) {
 		return (
 			<div className="rounded-md border border-border bg-muted px-3 py-2 text-xs text-muted-foreground">
-				Connect Slack to add channel and user filters.
+				{t('trigger.slackFilters.connect')}
 			</div>
 		)
 	}
@@ -249,25 +251,25 @@ export function SlackFilters({
 		<div className="space-y-4">
 			{convError && (
 				<div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-					{ERROR_COPY_V2}{' '}
+					{t('trigger.slackFilters.listError')}{' '}
 					<a
 						href={`/${workspaceId}/settings/integrations`}
 						className="underline underline-offset-2"
 					>
-						Open Integrations
+						{t('trigger.slackFilters.openIntegrations')}
 					</a>
 				</div>
 			)}
 			<div className="space-y-2">
 				<p className="text-xs font-medium text-muted-foreground">
-					Only fire if in these channels (optional)
+					{t('trigger.slackFilters.channelsInclude')}
 				</p>
 				<SearchableMultiSelect
 					items={conversationItems}
 					selectedIds={value.channelsInclude}
 					onChange={handleIncludeChange}
-					placeholder="Search channels…"
-					emptyText={EMPTY_CHANNELS_COPY_V2}
+					placeholder={t('trigger.slackFilters.searchChannels')}
+					emptyText={t('trigger.slackFilters.noChannels')}
 					loading={convLoading}
 					trailing={renderRowMembership}
 					renderSelected={renderChipMembership}
@@ -277,14 +279,14 @@ export function SlackFilters({
 
 			<div className="space-y-2">
 				<p className="text-xs font-medium text-muted-foreground">
-					Never fire if in these channels (optional)
+					{t('trigger.slackFilters.channelsExclude')}
 				</p>
 				<SearchableMultiSelect
 					items={conversationItems}
 					selectedIds={value.channelsExclude}
 					onChange={handleExcludeChange}
-					placeholder="Search channels…"
-					emptyText={EMPTY_CHANNELS_COPY_V2}
+					placeholder={t('trigger.slackFilters.searchChannels')}
+					emptyText={t('trigger.slackFilters.noChannels')}
 					loading={convLoading}
 					trailing={renderRowMembership}
 					renderSelected={renderChipMembership}
@@ -294,28 +296,28 @@ export function SlackFilters({
 
 			<div className="space-y-2">
 				<p className="text-xs font-medium text-muted-foreground">
-					Only fire if sent by these users (optional)
+					{t('trigger.slackFilters.usersInclude')}
 				</p>
 				<SearchableMultiSelect
 					items={userItems}
 					selectedIds={value.usersInclude}
 					onChange={(ids) => onChange({ ...value, usersInclude: ids })}
-					placeholder="Search users…"
-					emptyText="No users found."
+					placeholder={t('trigger.slackFilters.searchUsers')}
+					emptyText={t('trigger.slackFilters.noUsers')}
 					loading={usersLoading}
 				/>
 			</div>
 
 			<div className="space-y-2">
 				<p className="text-xs font-medium text-muted-foreground">
-					Never fire if sent by these users (optional)
+					{t('trigger.slackFilters.usersExclude')}
 				</p>
 				<SearchableMultiSelect
 					items={userItems}
 					selectedIds={value.usersExclude}
 					onChange={(ids) => onChange({ ...value, usersExclude: ids })}
-					placeholder="Search users…"
-					emptyText="No users found."
+					placeholder={t('trigger.slackFilters.searchUsers')}
+					emptyText={t('trigger.slackFilters.noUsers')}
 					loading={usersLoading}
 				/>
 			</div>
@@ -324,22 +326,22 @@ export function SlackFilters({
 				<>
 					<div className="space-y-2">
 						<p className="text-xs font-medium text-muted-foreground">
-							Only fire for these reactions (optional)
+							{t('trigger.slackFilters.reactionsInclude')}
 						</p>
 						<EmojiList
 							value={value.reactionsInclude}
 							onChange={(next) => onChange({ ...value, reactionsInclude: next })}
-							placeholder="Emoji name (e.g. thumbsup)"
+							placeholder={t('trigger.slackFilters.emojiPlaceholderExample')}
 						/>
 					</div>
 					<div className="space-y-2">
 						<p className="text-xs font-medium text-muted-foreground">
-							Never fire for these reactions (optional)
+							{t('trigger.slackFilters.reactionsExclude')}
 						</p>
 						<EmojiList
 							value={value.reactionsExclude}
 							onChange={(next) => onChange({ ...value, reactionsExclude: next })}
-							placeholder="Emoji name"
+							placeholder={t('trigger.slackFilters.emojiPlaceholder')}
 						/>
 					</div>
 				</>

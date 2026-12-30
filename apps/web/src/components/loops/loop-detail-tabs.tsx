@@ -9,6 +9,7 @@ import { cn } from '@/lib/cn'
 import { fitChips } from '@/lib/fit-chips'
 import { ChevronDown, Plus } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export interface LoopTabItem {
 	value: string
@@ -50,8 +51,8 @@ export function LoopDetailTabs({
 	value,
 	onChange,
 	onAdd,
-	addLabel = 'Add',
-	ariaLabel = 'Flow sections',
+	addLabel,
+	ariaLabel,
 }: {
 	tabs: LoopTabItem[]
 	value: string
@@ -62,6 +63,9 @@ export function LoopDetailTabs({
 	/** What the tab row is called to a screen reader. */
 	ariaLabel?: string
 }) {
+	const { t } = useTranslation('agents')
+	const addText = addLabel ?? t('shared:action.add')
+	const rowText = ariaLabel ?? t('flowView.tabs.sections')
 	const rowRef = useRef<HTMLDivElement>(null)
 	const measureRef = useRef<HTMLDivElement>(null)
 	// Folded until measured; the layout effect runs before paint.
@@ -98,11 +102,11 @@ export function LoopDetailTabs({
 
 	const shown = tabs.slice(0, visibleCount)
 	const folded = tabs.slice(visibleCount)
-	const activeFolded = folded.find((t) => t.value === value)
+	const activeFolded = folded.find((tab) => tab.value === value)
 
 	return (
 		<div ref={rowRef} className="relative border-b border-border">
-			<div role="tablist" aria-label={ariaLabel} className="flex gap-6 px-1">
+			<div role="tablist" aria-label={rowText} className="flex gap-6 px-1">
 				{shown.map((tab) => (
 					<button
 						key={tab.value}
@@ -123,10 +127,10 @@ export function LoopDetailTabs({
 						<DropdownMenuTrigger asChild>
 							<button
 								type="button"
-								aria-label={`More (${folded.length})`}
+								aria-label={t('flowView.tabs.moreCount', { count: folded.length })}
 								className={tabClass(Boolean(activeFolded))}
 							>
-								{activeFolded ? activeFolded.label : 'More'}
+								{activeFolded ? activeFolded.label : t('flowView.tabs.more')}
 								<ChevronDown size={12} aria-hidden="true" />
 							</button>
 						</DropdownMenuTrigger>
@@ -149,8 +153,8 @@ export function LoopDetailTabs({
 				<button
 					type="button"
 					onClick={onAdd}
-					aria-label={addLabel}
-					title={addLabel}
+					aria-label={addText}
+					title={addText}
 					className="absolute right-0 top-1 flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 				>
 					<Plus size={16} aria-hidden="true" />
@@ -171,7 +175,7 @@ export function LoopDetailTabs({
 					</span>
 				))}
 				<span className={tabClass(false)}>
-					More
+					{t('flowView.tabs.more')}
 					<ChevronDown size={12} />
 				</span>
 			</div>

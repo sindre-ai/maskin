@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/sessions/$sessionId')({
 	component: SessionLinkPage,
@@ -15,6 +16,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/sessions/$sessionId'
  * the chat, which keeps Back from landing here again.
  */
 function SessionLinkPage() {
+	const { t } = useTranslation('agents')
 	const { sessionId } = Route.useParams()
 	const { workspaceId } = useWorkspace()
 	const navigate = useNavigate()
@@ -43,8 +45,8 @@ function SessionLinkPage() {
 	if (failed) {
 		return (
 			<EmptyState
-				title="Chat not found"
-				description="This session may have been deleted or you don't have access to it."
+				title={t('sessionLink.notFoundTitle')}
+				description={t('sessionLink.notFoundDescription')}
 			/>
 		)
 	}
