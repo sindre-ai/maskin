@@ -8,7 +8,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActor, useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useExistingViews } from '@/hooks/use-existing-views'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
@@ -51,6 +50,7 @@ import { ObjectDetailBody } from './object-detail-body'
 import { getAsk } from './object-detail-fixtures'
 import { ObjectDetailBarActions, ObjectDetailIdentity } from './object-detail-header'
 import { DeleteConfirmDialog } from './object-document'
+import { ObjectLockControls } from './object-lock-controls'
 import { ObjectPropertiesSidebar } from './object-properties-sidebar'
 import { Origin, OriginPanel } from './origin'
 import { PossibleDuplicateBanner } from './possible-duplicate-banner'
@@ -238,11 +238,10 @@ export function ObjectDetailShell({
 	)
 
 	// Possible duplicates: duplicates links still carrying the pending flag, shown as a line under
-	// the meta row with Confirm and Remove. Read once here, behind the flag.
-	const confirmDuplicateFlag = useFeatureFlag('confirm-duplicate')
+	// the meta row with Confirm and Remove.
 	const pendingDuplicates = useMemo(
-		() => (confirmDuplicateFlag ? pendingDuplicateRows(graph, allObjects, object.id) : []),
-		[confirmDuplicateFlag, graph, allObjects, object.id],
+		() => pendingDuplicateRows(graph, allObjects, object.id),
+		[graph, allObjects, object.id],
 	)
 
 	const activityCount = graph?.events?.length ?? 0
@@ -650,6 +649,8 @@ export function ObjectDetailShell({
 							expanded={originOpen}
 							onToggle={() => setOriginOpen((open) => !open)}
 						/>
+
+						<ObjectLockControls object={object} workspaceId={workspaceId} />
 
 						{/* The top of the page, in this order: the open question (with Answer), the Now
 						    card with the next step, then one Done when row that carries the go-ahead. An

@@ -35,6 +35,8 @@ export const ApiErrorCode = {
 	NAME_TAKEN: 'NAME_TAKEN',
 	// Keychain: a credential name matched a high-confidence secret pattern.
 	NAME_LOOKS_LIKE_SECRET: 'NAME_LOOKS_LIKE_SECRET',
+	// A person locked this item against agent changes, so an agent's change is refused. 423.
+	LOCKED: 'LOCKED',
 	// File writes (apps/dev/src/lib/file-write-guard.ts). The message of each carries the
 	// recovery step, because the MCP layer rethrows only the message.
 	// A content update would shrink a good file sharply. 409.
@@ -45,6 +47,8 @@ export const ApiErrorCode = {
 	CHECKSUM_MISMATCH: 'CHECKSUM_MISMATCH',
 	// Base64 text sent as utf8 for a binary type, so the text itself would be stored. 400.
 	ENCODING_MISMATCH: 'ENCODING_MISMATCH',
+	// An agent's saved system prompt would be replaced by an empty one. 422.
+	SYSTEM_PROMPT_WOULD_EMPTY: 'SYSTEM_PROMPT_WOULD_EMPTY',
 } as const
 
 export type ApiErrorCode = (typeof ApiErrorCode)[keyof typeof ApiErrorCode]
@@ -93,6 +97,8 @@ export function mapStatusToCode(status: number): ApiErrorCode {
 			return ApiErrorCode.NOT_FOUND
 		case 409:
 			return ApiErrorCode.CONFLICT
+		case 423:
+			return ApiErrorCode.LOCKED
 		case 429:
 			return ApiErrorCode.RATE_LIMITED
 		default:

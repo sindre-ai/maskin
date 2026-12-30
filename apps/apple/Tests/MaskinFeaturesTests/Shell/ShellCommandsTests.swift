@@ -9,6 +9,14 @@ struct ShellCommandsTests {
 		#expect(ShellCommands.shortcutTabs == [.forYou, .chats, .loops, .objects])
 	}
 
+	/// The UI row for Cmd K skips when the CI simulator drops the key (MK-28), so this is what fails when the
+	/// Search item loses its Cmd K binding.
+	@Test func searchKeepsItsCmdKBinding() {
+		#expect(ShellCommands.search.title == "Search")
+		#expect(ShellCommands.search.key == "k")
+		#expect(ShellCommands.search.modifiers == .command)
+	}
+
 	@Test func numberShortcutsStayWithinSingleDigits() {
 		#expect(ShellCommands.shortcutTabs.count <= 9)
 	}
@@ -47,6 +55,14 @@ struct ShellCommandsTests {
 		let runtime = AppRuntime(environment: .preview())
 		runtime.selectedTab = .objects
 		runtime.selectedTab = .search
+		#expect(runtime.selectedTab == .objects)
+		#expect(runtime.presentation == .search)
+	}
+
+	@MainActor @Test func theSearchShortcutOpensTheSheetAndKeepsTheTab() {
+		let runtime = AppRuntime(environment: .preview())
+		runtime.selectedTab = .objects
+		runtime.focusSearch()
 		#expect(runtime.selectedTab == .objects)
 		#expect(runtime.presentation == .search)
 	}

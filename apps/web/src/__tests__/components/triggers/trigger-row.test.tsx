@@ -6,6 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const navigateSpy = vi.fn()
 
+// The "Change waiting" badge reads the pending count through a query client and the workspace
+// context. This file tests the row itself, so the badge is stubbed out.
+vi.mock('@/components/shared/pending-change-count', () => ({
+	PendingChangeBadge: () => null,
+}))
+
 vi.mock('@tanstack/react-router', () => ({
 	Link: ({
 		to,

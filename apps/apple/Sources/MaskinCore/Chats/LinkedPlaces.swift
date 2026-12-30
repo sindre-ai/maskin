@@ -11,20 +11,42 @@ public struct LinkedAgent: Equatable, Sendable {
 	public var isWorking: Bool?
 	/// How many of its sessions wait for a slot (queued, pending or starting).
 	public var waiting: Int
+	/// The title of the item its running session was started for. Nil when it is not working, when
+	/// the run was not started for an item (a chat, a schedule) or when the item could not be read.
+	/// Only the fuller card shows it.
+	public var currentItem: String?
+	/// When its newest session last moved, from its newest sessions. Nil when it has none in them.
+	public var lastActive: Date?
+	/// Its skill names, A to Z. Empty when it has none.
+	public var skills: [String]
 
 	public init(
-		target: LinkedTarget, name: String, summary: String? = nil, isWorking: Bool? = nil, waiting: Int = 0
+		target: LinkedTarget, name: String, summary: String? = nil, isWorking: Bool? = nil, waiting: Int = 0,
+		currentItem: String? = nil, lastActive: Date? = nil, skills: [String] = []
 	) {
 		self.target = target
 		self.name = name
 		self.summary = summary
 		self.isWorking = isWorking
 		self.waiting = waiting
+		self.currentItem = currentItem
+		self.lastActive = lastActive
+		self.skills = skills
 	}
 
 	/// How many of these sessions wait for a slot (queued, pending or starting).
 	public static func waitingCount(of sessions: [AgentSession]) -> Int {
 		sessions.filter(\.isQueued).count
+	}
+
+	/// When the newest of these sessions last moved: its end, else its last step, start or creation.
+	public static func newestActivity(in sessions: [AgentSession]) -> Date? {
+		sessions.compactMap { $0.completedAt ?? $0.lastStepAt ?? $0.startedAt ?? $0.createdAt }.max()
+	}
+
+	/// Skill names A to Z, ignoring case, as every list in the app reads.
+	public static func sortedSkills(_ names: [String]) -> [String] {
+		names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
 	}
 
 	/// The agent's name, or "Untitled agent" when it has none.

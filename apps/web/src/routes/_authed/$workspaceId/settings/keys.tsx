@@ -9,7 +9,6 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Switch } from '@/components/ui/switch'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import {
 	type ClaudeOAuthImportInput,
@@ -919,9 +918,6 @@ function CustomLlmEditor({
 	const settings = workspace.settings as Record<string, unknown>
 	const saved = (settings?.custom_llm as CustomLlmConfig | undefined) ?? {}
 	const keySaved = Boolean(workspace.llm_configured?.custom_llm)
-	// A workspace that already has EU-only saved always sees the toggle, flag or not.
-	const euOnlyFlag = useFeatureFlag('eu-only-model-route')
-	const showEuOnly = euOnlyFlag || Boolean(saved.eu_only)
 
 	const [enabled, setEnabled] = useState(Boolean(saved.enabled))
 	const [euOnly, setEuOnly] = useState(Boolean(saved.eu_only))
@@ -955,10 +951,8 @@ function CustomLlmEditor({
 			model: model.trim() || null,
 			small_fast_model: smallModel.trim() || null,
 		}
-		if (showEuOnly) {
-			next.eu_only = euOnly
-			next.aws_region = region.trim() || null
-		}
+		next.eu_only = euOnly
+		next.aws_region = region.trim() || null
 		if (keyMode === 'clear') next.api_key = null
 		else if (typedKey) next.api_key = typedKey
 		updateWorkspace.mutate(
@@ -1041,33 +1035,31 @@ function CustomLlmEditor({
 					<span className="text-sm text-foreground">{enabled ? 'Enabled' : 'Disabled'}</span>
 				</div>
 
-				{showEuOnly && (
-					<div className="flex items-start gap-2">
-						<ViewerTooltip>
-							<Switch
-								checked={euOnly}
-								onCheckedChange={(next) => {
-									setEuOnly(next)
-									if (!next) return
-									// A key and model for another endpoint do not carry over to Bedrock.
-									if (!model.trim().startsWith(EU_PROFILE_PREFIX)) setModel('')
-									if (!smallModel.trim().startsWith(EU_PROFILE_PREFIX)) setSmallModel('')
-								}}
-								disabled={!canWrite}
-								aria-label="EU-only model calls"
-							/>
-						</ViewerTooltip>
-						<div>
-							<span className="text-sm text-foreground">EU-only model calls (AWS Bedrock)</span>
-							<p className="text-[13px] text-muted-foreground">
-								Every agent run goes to Claude on AWS Bedrock through an EU inference profile, with
-								no fallback to another route. Chat checks, agents on the OpenAI provider, voice
-								calls, dictation and file transcription are switched off: audio has no EU route.
-								Model calls only: what agent tools send out is not limited.
-							</p>
-						</div>
+				<div className="flex items-start gap-2">
+					<ViewerTooltip>
+						<Switch
+							checked={euOnly}
+							onCheckedChange={(next) => {
+								setEuOnly(next)
+								if (!next) return
+								// A key and model for another endpoint do not carry over to Bedrock.
+								if (!model.trim().startsWith(EU_PROFILE_PREFIX)) setModel('')
+								if (!smallModel.trim().startsWith(EU_PROFILE_PREFIX)) setSmallModel('')
+							}}
+							disabled={!canWrite}
+							aria-label="EU-only model calls"
+						/>
+					</ViewerTooltip>
+					<div>
+						<span className="text-sm text-foreground">EU-only model calls (AWS Bedrock)</span>
+						<p className="text-[13px] text-muted-foreground">
+							Every agent run goes to Claude on AWS Bedrock through an EU inference profile, with no
+							fallback to another route. Chat checks, agents on the OpenAI provider, voice calls,
+							dictation and file transcription are switched off: audio has no EU route. Model calls
+							only: what agent tools send out is not limited.
+						</p>
 					</div>
-				)}
+				</div>
 
 				{euOnly ? (
 					<div>

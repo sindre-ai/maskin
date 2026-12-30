@@ -206,6 +206,18 @@ const MAX_HELPER_JOB_NUDGES = 2
 const helperJobsNudge = (jobs: number): string =>
 	`${jobs} background ${jobs === 1 ? 'job is' : 'jobs are'} still running. Giving your final message now ends this session and stops ${jobs === 1 ? 'it' : 'them'}, so nothing they were doing will finish. Wait for ${jobs === 1 ? 'it' : 'them'} to finish, then give your final message. If you do want to stop anyway, say so.`
 
+/**
+ * How many times a helper is sent back for closing a turn that made no tool call at all. One: a
+ * model that stopped on a plan line ("I'll start by reading the task...") does the work when told,
+ * and a helper that really had nothing to do pays one short extra turn, not a loop. Per session,
+ * not per turn, so the correction's own turn cannot start a fresh budget.
+ */
+const MAX_HELPER_NO_WORK_NUDGES = 1
+
+/** What a helper is told when its turn closed without a single tool call. */
+const HELPER_NO_WORK_NUDGE =
+	'[system correction] Your turn ended without doing any work. If the work is already done, give your final message saying what you did. If not, do it now with your tools and give your final message when it is done.'
+
 /** Switches the end-of-turn "work remains" send-back off when set to `0`. Default on. */
 export const TURN_SEND_BACK_KILLSWITCH_ENV_VAR = 'FEATURE_TURN_SEND_BACK'
 
@@ -552,6 +564,8 @@ export class InteractiveTurnFinalizer {
 	private readonly pseudoToolCallNudges = new Map<string, number>()
 	/** sessionId -> how many times a helper was told its jobs are still running. */
 	private readonly helperJobNudges = new Map<string, number>()
+	/** sessionId -> how many times a helper was sent back for closing a turn with no tool call. */
+	private readonly helperNoWorkNudges = new Map<string, number>()
 	/**
 	 * sessionId -> attempts spent on the empty turn answering one chat message.
 	 *
@@ -684,6 +698,7 @@ export class InteractiveTurnFinalizer {
 		this.clearRetryCounts(sessionId)
 		this.pseudoToolCallNudges.delete(sessionId)
 		this.helperJobNudges.delete(sessionId)
+		this.helperNoWorkNudges.delete(sessionId)
 		this.emptyTurns.delete(sessionId)
 		this.turnSendBacks.delete(sessionId)
 		this.backstopSent.delete(sessionId)
@@ -1240,7 +1255,10 @@ export class InteractiveTurnFinalizer {
 		const dedupeKey = createHash('sha256').update(result.raw).digest('hex').slice(0, 32)
 		if (this.seen.has(dedupeKey)) return
 		if (!(await this.isNewestTurn(sessionId, logId))) return
-		if (!result.isError && (await this.nudgeHelperAboutJobs(sessionId))) return
+		if (!result.isError) {
+			if (await this.nudgeHelperAboutJobs(sessionId)) return
+			if (await this.nudgeHelperAboutNoWork(sessionId, logId, result.raw)) return
+		}
 		this.rememberKey(dedupeKey)
 		try {
 			await this.onHelperResult?.(sessionId, { isError: result.isError, text: result.text })
@@ -1280,6 +1298,43 @@ export class InteractiveTurnFinalizer {
 		} catch (err) {
 			logger.error(
 				`Helper session ${sessionId} could not be told about its running jobs: ${describeError(err)}`,
+			)
+			return false
+		}
+	}
+
+	/**
+	 * A helper closed a turn that made no tool call: it said what it would do ("I'll start by
+	 * reading the task...") and stopped, and ending the session now loses all of the work. Write it
+	 * one user turn on the same live session instead. Returns true when the nudge was written and
+	 * the session must stay open.
+	 *
+	 * Counts calls with the same walker as the chat backstop and reads no words. Capped once per
+	 * session, and any failure to count or write falls through to ending the session, so this can
+	 * never hold one open.
+	 */
+	private async nudgeHelperAboutNoWork(
+		sessionId: string,
+		logId: number,
+		resultRaw: string,
+	): Promise<boolean> {
+		if (!this.retryTurn) return false
+		const spent = this.helperNoWorkNudges.get(sessionId) ?? 0
+		if (spent >= MAX_HELPER_NO_WORK_NUDGES) return false
+		try {
+			if ((await this.countTurnToolCalls(sessionId, logId, resultRaw, 1)) > 0) return false
+			this.helperNoWorkNudges.set(sessionId, spent + 1)
+			logger.warn(
+				`Helper session ${sessionId} closed a turn without a tool call; asking it to do the work (nudge ${spent + 1}/${MAX_HELPER_NO_WORK_NUDGES})`,
+			)
+			await this.retryTurn(sessionId, {
+				type: 'user',
+				message: { role: 'user', content: HELPER_NO_WORK_NUDGE },
+			})
+			return true
+		} catch (err) {
+			logger.error(
+				`Helper session ${sessionId} could not be sent back after a turn with no work: ${describeError(err)}`,
 			)
 			return false
 		}

@@ -1,7 +1,7 @@
 // The platform starts the next run on a task when a run ended with an open, due next step: found
 // through the run's own task or through its comment, never while the step waits on something, a
-// person or a blocker, held by caps with one card each, and started once even when the Developer
-// restarter would pick the same task.
+// person or a blocker, held by caps with one card each, and started once even when the stalled-work
+// sweep would pick the same task.
 
 import { events, actors, nextSteps, notifications, objects, triggers } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
@@ -19,7 +19,7 @@ import {
 	SessionContinuation,
 	readContinuationSummary,
 } from '../../services/session-continuation'
-import { DEVELOPER_NAME, TaskSessionRestarter } from '../../services/task-session-restart'
+import { StalledWorkSweep } from '../../services/stalled-work'
 import {
 	ensureWorkspaceMember,
 	insertActor,
@@ -687,9 +687,9 @@ describe('SessionContinuation', () => {
 		})
 	})
 
-	describe('with the Developer restarter', () => {
+	describe('with the stalled-work sweep', () => {
 		it('starts a Developer task once when both would pick it', async () => {
-			const developer = await insertActor(db, { type: 'agent', name: DEVELOPER_NAME })
+			const developer = await insertActor(db, { type: 'agent', name: 'Developer' })
 			await ensureWorkspaceMember(db, workspaceId, developer.id)
 			await db.update(objects).set({ driver: developer.id }).where(eq(objects.id, taskId))
 			const trigger = await insertTrigger(db, workspaceId, humanId, developer.id)
@@ -715,9 +715,9 @@ describe('SessionContinuation', () => {
 			await openStep({ ownerActorId: developer.id })
 
 			await continuation().run(ended.id, now)
-			// Leave only the newer-run check to hold the restarter back.
+			// Leave only the newer-run check to hold the sweep back.
 			await db.update(objects).set({ activeSessionId: null }).where(eq(objects.id, taskId))
-			await new TaskSessionRestarter(db, {}).sweep(now)
+			await new StalledWorkSweep(db, {}).sweep(now)
 
 			expect(startSessionMock).toHaveBeenCalledTimes(1)
 			expect(startSessionMock.mock.calls[0][0].config).toMatchObject({ start_reason: 'continue' })

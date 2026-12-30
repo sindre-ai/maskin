@@ -183,13 +183,13 @@ describe('IntegrationConnectCard', () => {
 		expect(connectMutate).toHaveBeenCalledWith({ provider: 'github', returnTo: RETURN_TO })
 	})
 
-	it('states the LinkedIn price on the card before connecting', () => {
+	it('states the LinkedIn charge on the card before connecting', () => {
 		providers = [provider({ name: 'linkedin-unipile', displayName: 'LinkedIn' })]
 		pricing = { isFree: false, isPaid: true }
 		renderCard('linkedin-unipile')
 
 		expect(
-			screen.getByText('$49/month per connected identity, added to your Maskin subscription.'),
+			screen.getByText('Billed per connected identity, added to your Maskin subscription.'),
 		).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Connect' })).toBeInTheDocument()
 	})

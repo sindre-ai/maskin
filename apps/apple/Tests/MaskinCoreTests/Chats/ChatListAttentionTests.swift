@@ -488,4 +488,13 @@ struct ChatListWireTests {
 		#expect(patch.value(forHTTPHeaderField: "Content-Type") == "application/json")
 		#expect(String(data: patch.httpBody ?? Data(), encoding: .utf8) == "{\"later\":true}")
 	}
+
+	@Test("the server's own words are read from an error body")
+	func serverMessage() {
+		let body = #"{"error":{"code":"CONFLICT","message":"This question has already been answered"}}"#
+		#expect(APIChatAttention.serverMessage(Data(body.utf8)) == "This question has already been answered")
+		#expect(APIChatAttention.serverMessage(Data("{}".utf8)) == nil)
+		#expect(APIChatAttention.serverMessage(Data("not json".utf8)) == nil)
+		#expect(APIChatAttention.serverMessage(Data(#"{"error":{"message":"  "}}"#.utf8)) == nil)
+	}
 }

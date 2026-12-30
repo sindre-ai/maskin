@@ -56,6 +56,7 @@ describe('SettingsLayout', () => {
 			'Trash',
 			'Skills',
 			'Item types',
+			'Autonomy',
 			'Keys and MCP',
 			'Keychain',
 		])

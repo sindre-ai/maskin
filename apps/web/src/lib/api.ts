@@ -933,6 +933,42 @@ export const api = {
 			}),
 	},
 
+	/**
+	 * Changes an agent asked for on a locked agent, trigger, item or flow, kept until a person approves or
+	 * rejects them (bet "Lock items against agent changes").
+	 */
+	pendingItemChanges: {
+		list: (
+			workspaceId: string,
+			filter: { entityType: PendingItemKind; entityId: string; status?: PendingItemStatus },
+		) => {
+			const query = new URLSearchParams({
+				entity_type: filter.entityType,
+				entity_id: filter.entityId,
+			})
+			if (filter.status) query.set('status', filter.status)
+			return request<{ items: PendingItemChange[] }>(`/pending-item-changes?${query}`, {
+				workspaceId,
+			})
+		},
+		/** How many are waiting for one kind of item, and which items they are on. */
+		count: (workspaceId: string, entityType: PendingItemKind) =>
+			request<{ count: number; entity_ids: string[] }>(
+				`/pending-item-changes/count?entity_type=${entityType}`,
+				{ workspaceId },
+			),
+		approve: (id: string, workspaceId: string) =>
+			request<{ id: string; status: 'approved' }>(`/pending-item-changes/${id}/approve`, {
+				method: 'POST',
+				workspaceId,
+			}),
+		reject: (id: string, workspaceId: string) =>
+			request<{ id: string; status: 'rejected' }>(`/pending-item-changes/${id}/reject`, {
+				method: 'POST',
+				workspaceId,
+			}),
+	},
+
 	/** Custom MCP servers: a workspace's own tool servers, shared with agents through grants. */
 	customMcpServers: {
 		get: (id: string, workspaceId: string) =>
@@ -2519,6 +2555,8 @@ export interface LinkedInIdentityAddonLine {
 	unit_price_cents: number | null
 	currency: string | null
 	monthly_total_cents: number | null
+	// The free trial on the add-on's own Stripe subscription; null when it is not trialing.
+	trial?: StripeTrial | null
 }
 
 export interface TrialSetupResponse {
@@ -2990,6 +3028,8 @@ export interface UpdateActorInput {
 	default_workspace_id?: string | null
 	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
 	mailbox?: string | null
+	/** The Lock switch: while true an agent cannot change this agent. Only a person can set it. */
+	edit_locked?: boolean
 	/** Agents only. Replaces the whole list: up to 10 tags of 40 characters. */
 	tags?: string[]
 }
@@ -3154,6 +3194,32 @@ export interface CreateRelationshipInput {
 	type: string
 }
 
+/** An 'object' is an item of any type, a flow included. */
+export type PendingItemKind = 'agent' | 'trigger' | 'object' | 'skill'
+export type PendingItemStatus = 'pending' | 'approved' | 'rejected' | 'void'
+
+/** One field of a change waiting for a person: the stored value now and the one asked for. */
+export interface PendingItemFieldChange {
+	field: string
+	old: unknown
+	/** Null for a reset, which puts the agent back to its factory values. */
+	new: unknown
+}
+
+export interface PendingItemChange {
+	id: string
+	entity_type: PendingItemKind
+	entity_id: string
+	operation: string
+	status: PendingItemStatus
+	proposed_by: string | null
+	proposed_by_name: string | null
+	proposed_at: string
+	resolved_by: string | null
+	resolved_at: string | null
+	changes: PendingItemFieldChange[]
+}
+
 export interface CreateTriggerInput {
 	name: string
 	type: 'cron' | 'event' | 'reminder'
@@ -3169,6 +3235,8 @@ export interface UpdateTriggerInput {
 	action_prompt?: string
 	target_actor_id?: string
 	enabled?: boolean
+	/** The Lock switch: while true an agent cannot change this trigger. Only a person can set it. */
+	edit_locked?: boolean
 }
 
 /** One DNS record the customer must add to verify the sending / receiving
@@ -3497,6 +3565,8 @@ export interface WorkspaceSkillListItem {
 	// values fall through to the single-file render path.
 	isFolder?: boolean
 	fileCount?: number | null
+	/** True while a person has Lock on: an agent's change waits for a person to approve it. */
+	edit_locked?: boolean
 	createdBy: string | null
 	createdAt: string
 	updatedAt: string
@@ -3526,7 +3596,9 @@ export interface CreateWorkspaceSkillInput {
 
 export interface UpdateWorkspaceSkillInput {
 	name?: string
-	content: string
+	/** Left out when only the Lock switch is sent. */
+	content?: string
+	edit_locked?: boolean
 }
 
 export interface FileListItem {
@@ -3760,6 +3832,8 @@ export interface MessageFinalOutput {
 export interface MessageQuestionOption {
 	label: string
 	description?: string
+	/** The agent's suggested choice. A label ending in "(Recommended)" counts too. */
+	recommended?: boolean
 }
 
 export interface MessageQuestionItem {

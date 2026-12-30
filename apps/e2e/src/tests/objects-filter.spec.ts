@@ -120,13 +120,20 @@ test.describe('Objects Metadata Filtering', () => {
 			await expect(page.getByText('Region EMEA Bet')).toBeVisible({ timeout: 10000 })
 			await expect(page.getByText('Region APAC Bet')).toBeVisible()
 
-			// Open the Display panel and set the metadata filter. The control must be
+			// Pick the field in the Filter menu and type its value. The control must be
 			// reachable and interactive at every ship-gate viewport.
-			await page.getByRole('button', { name: /display/i }).click()
+			await page.getByRole('button', { name: 'Filter', exact: true }).click()
+			await page.getByRole('combobox').fill('region')
+			await page.keyboard.press('Enter')
 			const regionFilter = page.getByPlaceholder('Any')
 			await expect(regionFilter).toBeVisible()
 			await regionFilter.fill('emea')
-			await page.keyboard.press('Escape')
+			if (viewport.width < 768) {
+				await page.getByRole('button', { name: 'Done' }).click()
+			} else {
+				await page.keyboard.press('Escape')
+				await page.keyboard.press('Escape')
+			}
 
 			// List narrows to the matching bet.
 			await expect(page.getByText('Region EMEA Bet')).toBeVisible()

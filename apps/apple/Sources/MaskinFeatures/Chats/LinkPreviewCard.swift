@@ -122,6 +122,8 @@ struct LinkPreviewCard: View {
 	private func readyContent(_ entry: LinkPreview) -> some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
 			eyebrow(icon: entry.iconURL.flatMap { LinkCards.assetURL($0, base: runtime?.environment.baseURL) })
+				// Room for the Remove button, which sits in this corner on a message you sent.
+				.padding(.trailing, onSetRemoved == nil ? 0 : MaskinSpace.s14)
 			HStack(alignment: .top, spacing: MaskinSpace.s6) {
 				VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 					if let title = entry.title {
@@ -151,13 +153,6 @@ struct LinkPreviewCard: View {
 					.accessibilityHidden(true)
 				}
 			}
-			Rectangle().fill(MaskinSurface.line).frame(height: 1)
-			Text(LinkCards.shortAddress(address))
-				.font(MaskinTypeface.mono(MaskinFontSize.t12, relativeTo: .caption))
-				.foregroundStyle(MaskinColor.ink4)
-				.lineLimit(1).truncationMode(.middle)
-				// Room for the Remove button at the right end of the footer.
-				.padding(.trailing, onSetRemoved == nil ? 0 : MaskinSpace.s14)
 		}
 		.padding(MaskinSpace.s7)
 		.frame(maxWidth: .infinity, alignment: .leading)
@@ -169,11 +164,7 @@ struct LinkPreviewCard: View {
 	private func eyebrow(icon: URL? = nil) -> some View {
 		HStack(spacing: MaskinSpace.s5) {
 			tile(icon: icon)
-			Text(domain.uppercased())
-				.maskinText(.microLabel)
-				.tracking(ChatType.mono11Tracking)
-				.foregroundStyle(MaskinColor.ink4)
-				.lineLimit(1)
+			LinkedEyebrow(text: domain)
 			Spacer(minLength: 0)
 			Image(systemName: "arrow.up.right")
 				.maskinSymbol(MaskinFontSize.t11, weight: .semibold)
@@ -225,7 +216,8 @@ struct LinkPreviewCard: View {
 				.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)
-		.frame(maxHeight: .infinity, alignment: .bottom)
+		.frame(maxHeight: .infinity, alignment: .top)
+		.padding(.top, MaskinSpace.s4)
 		.padding(.trailing, MaskinSpace.s2)
 		.accessibilityLabel("Remove preview")
 	}

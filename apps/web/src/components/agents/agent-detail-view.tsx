@@ -1,24 +1,21 @@
 import { AgentAccessSection } from '@/components/agents/agent-access-section'
 import { AgentCallButton } from '@/components/agents/agent-call-button'
-import { AgentComposer } from '@/components/agents/agent-composer'
 import { AgentComputerSection } from '@/components/agents/agent-computer-section'
 import { AgentDetailHeader, AgentWorksIn } from '@/components/agents/agent-detail-header'
 import { AgentDrivingSection } from '@/components/agents/agent-driving-section'
 import { AgentExtensionsSection } from '@/components/agents/agent-extensions-section'
-import { AgentFailedBanner, AgentWorkingNowCard } from '@/components/agents/agent-focus-card'
+import { AgentFailedBanner } from '@/components/agents/agent-focus-card'
 import { AgentInstructionsSection } from '@/components/agents/agent-instructions-section'
 import { AgentOverview } from '@/components/agents/agent-overview'
 import { getPortraitStatus } from '@/components/agents/agent-portrait-card'
-import { AgentRunPauseButton } from '@/components/agents/agent-run-pause-button'
 import { AgentSectionHeading } from '@/components/agents/agent-section-heading'
-import { AgentSessionsSection } from '@/components/agents/agent-sessions-section'
 import { AgentSetupLine, type SetupSection } from '@/components/agents/agent-setup-line'
 import { AgentSkillsSection } from '@/components/agents/agent-skills-section'
 import { AgentTriggersSection } from '@/components/agents/agent-triggers-section'
 import { AgentUsageBlock } from '@/components/agents/agent-usage-block'
 import { PageHeader } from '@/components/layout/page-header'
 import { EditorBanner } from '@/components/shared/editor-banner'
-import { FLOATING_CONTROLS } from '@/components/shared/floating-footer'
+import { PendingChangeCard } from '@/components/shared/pending-change-card'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import {
@@ -30,19 +27,16 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAgentPause, useAgentRun, useDeleteActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useObjectFacets } from '@/hooks/use-objects'
 import { useActiveWorkspaceSessions, useActorSessions } from '@/hooks/use-sessions'
-import { useTriggerSummaries } from '@/hooks/use-triggers'
 import { type AgentTab, DEFAULT_AGENT_TAB, deriveAgentFocus } from '@/lib/agent-detail'
 import { deriveAgentStatus, groupSessionsByAgent, isActive } from '@/lib/agent-status'
 import { type ActorResponse, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { errorSentence } from '@/lib/error-sentence'
-import { backgroundTitle, buildBackgroundThreads } from '@/lib/session-thread'
+import { buildBackgroundThreads } from '@/lib/session-thread'
 import { useWorkspace } from '@/lib/workspace-context'
-import { usesItemDriverTarget } from '@maskin/shared'
 import { useNavigate } from '@tanstack/react-router'
-import { ChevronLeft, ChevronRight, MoreHorizontal, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -53,26 +47,17 @@ export function AgentDetailView({
 	agent,
 	tab: controlledTab,
 	onTabChange,
-	simplified = false,
 }: {
 	agent: ActorResponse
 	/** The open tab, when the route owns it (the `tab` search param). Without it the view keeps its own. */
 	tab?: AgentTab
 	onTabChange?: (tab: AgentTab) => void
-	/**
-	 * The simpler page (flag simpler-agent-page, read once by the route): opens on Overview, Setup,
-	 * Triggers, Items and Computer are tabs, the muted setup line sits under the name, and Disable and
-	 * Delete sit in a menu. Off draws the page as it was.
-	 */
-	simplified?: boolean
 }) {
 	const { workspaceId } = useWorkspace()
 	const { data: sessions } = useActorSessions(agent.id, workspaceId)
 	// The pill, the Now block and the queue read the small active-sessions request, so they do not
 	// wait on the history list. The Agents list makes the same request.
-	const { data: activeSessions } = useActiveWorkspaceSessions(workspaceId, simplified)
-	const { data: triggers } = useTriggerSummaries(workspaceId)
-	const { data: drivenFacets } = useObjectFacets(workspaceId, { driver: agent.id })
+	const { data: activeSessions } = useActiveWorkspaceSessions(workspaceId)
 	const run = useAgentRun(workspaceId)
 	const pause = useAgentPause(workspaceId)
 	const deleteActor = useDeleteActor(workspaceId)
@@ -80,10 +65,10 @@ export function AgentDetailView({
 	const navigate = useNavigate()
 	const [confirmDelete, setConfirmDelete] = useState(false)
 	const [ownTab, setOwnTab] = useState<AgentTab>(DEFAULT_AGENT_TAB)
-	// A route that owns the tab (it passes onTabChange) has no ?tab= on the default Setup tab, so an
-	// absent value means Setup, never a stale local tab left over from the previous agent.
+	// A route that owns the tab (it passes onTabChange) has no ?tab= on the default Overview tab, so
+	// an absent value means Overview, never a stale local tab left over from the previous agent.
 	const tab = controlledTab ?? (onTabChange ? DEFAULT_AGENT_TAB : ownTab)
-	// The run open in the side panel. The banner and the Working-now card open runs too, so
+	// The run open in the side panel. The failed banner opens runs too, so
 	// the page owns it and hands it to whichever sessions list is on screen.
 	const [openSessionId, setOpenSessionId] = useState<string | null>(null)
 
@@ -98,43 +83,27 @@ export function AgentDetailView({
 	const sessionList = sessions ?? []
 	const sessionsByAgent = useMemo(() => groupSessionsByAgent(sessionList), [sessionList])
 	const sessionsForStatus = useMemo(() => {
-		if (!simplified || !activeSessions) return sessionsByAgent
+		if (!activeSessions) return sessionsByAgent
 		// Live state is the active request's; the history only adds a failed latest run.
 		const mine = activeSessions
 			.filter((s) => s.actorId === agent.id)
 			.map((s) => ({ actorId: s.actorId, status: s.status, createdAt: null as string | null }))
 		const finished = sessionList.filter((s) => !isActive(s.status))
 		return groupSessionsByAgent([...mine, ...finished])
-	}, [simplified, activeSessions, sessionsByAgent, sessionList, agent.id])
+	}, [activeSessions, sessionsByAgent, sessionList, agent.id])
 	const portrait = getPortraitStatus(agent, deriveAgentStatus(agent.id, sessionsForStatus))
 	const isDisabled = portrait === 'paused'
 	const focus = useMemo(() => deriveAgentFocus(sessionList), [sessionList])
-	const triggerCount = useMemo(
-		() =>
-			(triggers ?? []).filter(
-				(t) => t.targetActorId === agent.id && !usesItemDriverTarget(t.config),
-			).length,
-		[triggers, agent.id],
-	)
-	const triggerNames = useMemo(
-		() => new Map((triggers ?? []).map((t) => [t.id, t.name])),
-		[triggers],
-	)
-
 	// A run is opened through its thread (a follow-up carries on in the run it continues).
-	// The panel lives in the sessions list, which only the Sessions tab has, so opening a run
-	// from the banner brings the person to Sessions first.
 	const openRun = useCallback(
 		(sessionId: string) => {
 			const thread = buildBackgroundThreads(sessionList, agent.name).find((t) =>
 				t.sessionIds.includes(sessionId),
 			)
 			if (!thread) return
-			// The simpler page's Recent list is on Overview, where the run opens in place.
-			if (!simplified && tab !== 'sessions') changeTab('sessions')
 			setOpenSessionId(thread.id)
 		},
-		[sessionList, agent.name, tab, changeTab, simplified],
+		[sessionList, agent.name],
 	)
 
 	// The setup line opens Setup at one section: scroll there and put focus on its heading.
@@ -172,34 +141,8 @@ export function AgentDetailView({
 		[navigate, workspaceId, agent.id, agent.name],
 	)
 
-	// The bar's agent-level control is the enable/disable switch, bordered and amber in both
-	// states. `POST /actors/:id/pause` sets agentState `paused` and stops its live sessions,
-	// `POST /actors/:id/run` sets it back to `running` and resumes.
-	const runPause = (
-		<AgentRunPauseButton
-			isActive={!isDisabled}
-			onRun={() =>
-				run.mutate(
-					{ id: agent.id },
-					{ onError: (err) => toast.error(errorSentence(err, `Couldn't enable ${agent.name}`)) },
-				)
-			}
-			onPause={() =>
-				pause.mutate(agent.id, {
-					onError: (err) => toast.error(errorSentence(err, `Couldn't disable ${agent.name}`)),
-				})
-			}
-			isRunPending={run.isPending}
-			isPausePending={pause.isPending}
-			runLabel="Enable agent"
-			pauseLabel="Disable agent"
-			tone="warning"
-			density="nav"
-		/>
-	)
-
 	// System agents cannot be removed — the backend enforces it on DELETE /api/actors/:id too.
-	// The trash icon swaps in an inline "Delete this agent?" confirm rather than a dialog.
+	// Delete agent in the ··· menu opens an inline "Delete this agent?" confirm rather than a dialog.
 	const actions = (
 		<div className="flex items-center gap-2">
 			<ViewerTooltip>
@@ -213,71 +156,46 @@ export function AgentDetailView({
 				</Button>
 			</ViewerTooltip>
 			<AgentCallButton agent={agent} variant="thread" />
-			{!simplified && runPause}
-			{simplified && (
-				<AgentMoreMenu
-					isDisabled={isDisabled}
-					canDelete={!agent.isSystem}
-					canWrite={canWrite}
-					onToggle={() =>
-						isDisabled
-							? run.mutate(
-									{ id: agent.id },
-									{
-										onError: (err) =>
-											toast.error(errorSentence(err, `Couldn't enable ${agent.name}`)),
-									},
-								)
-							: pause.mutate(agent.id, {
+			<AgentMoreMenu
+				isDisabled={isDisabled}
+				canDelete={!agent.isSystem}
+				canWrite={canWrite}
+				onToggle={() =>
+					isDisabled
+						? run.mutate(
+								{ id: agent.id },
+								{
 									onError: (err) =>
-										toast.error(
-											err instanceof ApiError ? err.message : `Couldn't disable ${agent.name}`,
-										),
-								})
-					}
-					onDelete={() => setConfirmDelete(true)}
-				/>
+										toast.error(errorSentence(err, `Couldn't enable ${agent.name}`)),
+								},
+							)
+						: pause.mutate(agent.id, {
+								onError: (err) =>
+									toast.error(
+										err instanceof ApiError ? err.message : `Couldn't disable ${agent.name}`,
+									),
+							})
+				}
+				onDelete={() => setConfirmDelete(true)}
+			/>
+			{!agent.isSystem && confirmDelete && (
+				<div className="flex items-center gap-2">
+					<span className="text-xs text-error">Delete this agent?</span>
+					<Button
+						variant="destructive"
+						size="sm"
+						onClick={handleDelete}
+						disabled={deleteActor.isPending}
+					>
+						{deleteActor.isPending ? 'Deleting...' : 'Confirm'}
+					</Button>
+					<Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
+						Cancel
+					</Button>
+				</div>
 			)}
-			{!agent.isSystem &&
-				(confirmDelete ? (
-					<div className="flex items-center gap-2">
-						<span className="text-xs text-error">Delete this agent?</span>
-						<Button
-							variant="destructive"
-							size="sm"
-							onClick={handleDelete}
-							disabled={deleteActor.isPending}
-						>
-							{deleteActor.isPending ? 'Deleting...' : 'Confirm'}
-						</Button>
-						<Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-							Cancel
-						</Button>
-					</div>
-				) : simplified ? null : (
-					<ViewerTooltip>
-						<Button
-							variant="ghost"
-							size="icon"
-							className="h-7 w-7 text-muted-foreground hover:text-error"
-							disabled={!canWrite}
-							onClick={() => setConfirmDelete(true)}
-							aria-label="Delete agent"
-						>
-							<Trash2 size={15} />
-						</Button>
-					</ViewerTooltip>
-				))}
 		</div>
 	)
-
-	const liveSession = focus?.kind === 'working' ? focus.session : null
-	const liveTitle = liveSession
-		? backgroundTitle(
-				liveSession.triggerId ? triggerNames.get(liveSession.triggerId) : undefined,
-				liveSession.actionPrompt,
-			)
-		: ''
 
 	return (
 		<>
@@ -295,9 +213,9 @@ export function AgentDetailView({
 			{/* w-full: a flex item otherwise shrink-wraps to its widest no-wrap text (an agent's
 			    description) and overflows a phone screen. Left-aligned, as in v3. */}
 			<div className="flex w-full max-w-280 flex-col gap-6">
-				{/* Below 640px the simpler page's other tabs open as their own screens: the identity
+				{/* Below 640px the other tabs open as their own screens: the identity
 				    block gives way to a back row. */}
-				{simplified && tab !== 'overview' && (
+				{tab !== 'overview' && (
 					<button
 						type="button"
 						onClick={() => changeTab('overview')}
@@ -307,30 +225,19 @@ export function AgentDetailView({
 						{agent.name}
 					</button>
 				)}
-				<div
-					className={cn(
-						'flex flex-col gap-6',
-						simplified && tab !== 'overview' && 'hidden sm:flex',
-					)}
-				>
+				{/* The lock card sits outside the block that hides on a phone, so it shows above the
+				    content on every tab. */}
+				<PendingChangeCard kind="agent" id={agent.id} locked={agent.edit_locked === true} />
+				<div className={cn('flex flex-col gap-6', tab !== 'overview' && 'hidden sm:flex')}>
 					<AgentDetailHeader
 						agent={agent}
 						portrait={portrait}
-						setupLine={
-							simplified ? <AgentSetupLine agent={agent} onOpen={openSetupSection} /> : undefined
-						}
+						setupLine={<AgentSetupLine agent={agent} onOpen={openSetupSection} />}
 					/>
 					{isDisabled ? (
 						<EditorBanner tone="info">
 							Disabled. Running sessions were held where they stopped. Enable the agent to continue.
 						</EditorBanner>
-					) : !simplified && focus?.kind === 'working' && liveSession ? (
-						<AgentWorkingNowCard
-							session={liveSession}
-							title={liveTitle}
-							onWatch={() => openRun(liveSession.id)}
-							onMessage={message}
-						/>
 					) : focus?.kind === 'failed' ? (
 						<AgentFailedBanner
 							agent={agent}
@@ -346,55 +253,40 @@ export function AgentDetailView({
 						aria-label="Agent sections"
 						className={cn(
 							'h-auto w-full justify-start gap-6 overflow-x-auto rounded-none border-b border-border bg-transparent p-0',
-							simplified && 'hidden sm:flex',
+							'hidden sm:flex',
 						)}
 					>
-						{simplified && (
-							<TabsTrigger value="overview" className={TAB_TRIGGER_CLASS}>
-								Overview
-							</TabsTrigger>
-						)}
+						<TabsTrigger value="overview" className={TAB_TRIGGER_CLASS}>
+							Overview
+						</TabsTrigger>
 						<TabsTrigger value="setup" className={TAB_TRIGGER_CLASS}>
 							Setup
 						</TabsTrigger>
 						<TabsTrigger value="triggers" className={TAB_TRIGGER_CLASS}>
 							Triggers
-							{!simplified && <TabCount count={triggerCount} />}
 						</TabsTrigger>
 						<TabsTrigger value="items" className={TAB_TRIGGER_CLASS}>
 							Items
-							{!simplified && <TabCount count={drivenFacets?.total ?? 0} />}
 						</TabsTrigger>
-						{!simplified && (
-							<TabsTrigger value="sessions" className={TAB_TRIGGER_CLASS}>
-								Sessions
-								<TabCount count={sessionList.length} />
-							</TabsTrigger>
-						)}
 						<TabsTrigger value="computer" className={TAB_TRIGGER_CLASS}>
 							Computer
 						</TabsTrigger>
 					</TabsList>
 
-					{simplified && (
-						<TabsContent value="overview" className="mt-5">
-							<AgentOverview
-								agent={agent}
-								openId={openSessionId}
-								onOpenIdChange={setOpenSessionId}
-								onOpenRun={openRun}
-								sectionsList={<AgentSectionsList onOpen={changeTab} />}
-							/>
-						</TabsContent>
-					)}
+					<TabsContent value="overview" className="mt-5">
+						<AgentOverview
+							agent={agent}
+							openId={openSessionId}
+							onOpenIdChange={setOpenSessionId}
+							onOpenRun={openRun}
+							sectionsList={<AgentSectionsList onOpen={changeTab} />}
+						/>
+					</TabsContent>
 					<TabsContent value="setup" className="mt-4 flex flex-col gap-6">
 						<div id="setup-prompt">
-							<AgentInstructionsSection
-								agent={agent}
-								title={simplified ? 'System prompt' : 'Instructions'}
-							/>
+							<AgentInstructionsSection agent={agent} title="System prompt" />
 						</div>
-						{simplified && <AgentWorksIn agent={agent} />}
+						<AgentWorksIn agent={agent} />
 						<AgentExtensionsSection agent={agent} />
 						<div id="setup-skills">
 							<AgentSkillsSection agent={agent} />
@@ -403,8 +295,8 @@ export function AgentDetailView({
 							<AgentAccessSection agent={agent} />
 						</div>
 						{/* "Reset to defaults" (v3) waits for backend support. The model is read only here. */}
-						{simplified && <AgentModelRow provider={agent.llm_provider} />}
-						{simplified && <AgentUsageBlock agent={agent} workspaceId={workspaceId} />}
+						<AgentModelRow provider={agent.llm_provider} />
+						<AgentUsageBlock agent={agent} workspaceId={workspaceId} />
 						{!agent.isSystem && (
 							<SetupDelete
 								disabled={!canWrite}
@@ -419,20 +311,6 @@ export function AgentDetailView({
 					<TabsContent value="items" className="mt-5">
 						<AgentDrivingSection agent={agent} />
 					</TabsContent>
-					{!simplified && (
-						<TabsContent value="sessions" className="mt-5 flex flex-col gap-6">
-							<AgentSessionsSection
-								agent={agent}
-								openId={openSessionId}
-								onOpenIdChange={setOpenSessionId}
-							/>
-							<AgentUsageBlock agent={agent} workspaceId={workspaceId} />
-							{/* Pinned to the bottom of the view with no background: the sessions scroll up behind it. */}
-							<div className={`pointer-events-none sticky bottom-0 z-10 pt-4 ${FLOATING_CONTROLS}`}>
-								<AgentComposer agent={agent} />
-							</div>
-						</TabsContent>
-					)}
 					<TabsContent value="computer" className="mt-5">
 						<AgentComputerSection agent={agent} />
 					</TabsContent>
@@ -442,7 +320,7 @@ export function AgentDetailView({
 	)
 }
 
-/** The ··· menu of the simpler page: the rare actions that used to sit in the bar. */
+/** The ··· menu: the rare actions (Disable and Delete). */
 function AgentMoreMenu({
 	isDisabled,
 	canDelete,
@@ -563,9 +441,4 @@ function SetupDelete({
 			)}
 		</section>
 	)
-}
-
-function TabCount({ count }: { count: number }) {
-	if (count <= 0) return null
-	return <span className="ml-1.5 text-[15px] font-medium text-muted-foreground">{count}</span>
 }

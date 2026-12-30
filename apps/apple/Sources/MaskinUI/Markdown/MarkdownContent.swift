@@ -627,15 +627,40 @@ enum MarkdownInline {
 		}
 	}
 
+	/// The markdown read alone, by source text. A text with a link into the app is never remembered above (its
+	/// look depends on the app's link lookup), so its body ran the parser again on every change; the parse
+	/// itself does not depend on that lookup, so it is remembered here (Sentry MASKIN-IOS-21, 25).
+	enum ParseCache {
+		final class Box: @unchecked Sendable {
+			let value: AttributedString?
+			init(_ value: AttributedString?) { self.value = value }
+		}
+
+		nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = {
+			let cache = NSCache<NSString, Box>()
+			cache.countLimit = 300
+			return cache
+		}()
+
+		/// Whether the read of `markdown` is remembered (tests pin that a text with an app link is).
+		static func remembers(_ markdown: String) -> Bool { cache.object(forKey: markdown as NSString) != nil }
+
+		static func parsed(_ markdown: String) -> AttributedString? {
+			let key = markdown as NSString
+			let cacheable = markdown.utf8.count <= 20_000
+			if cacheable, let hit = cache.object(forKey: key) { return hit.value }
+			let value = try? AttributedString(
+				markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+			if cacheable { cache.setObject(Box(value), forKey: key) }
+			return value
+		}
+	}
+
 	private static func build(
 		_ markdown: String, base: Font, onInverse: Bool, linkInfo: (URL) -> MarkdownLinkInfo?
 	) -> AttributedString {
 		let linkColor = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
-		guard
-			var attr = try? AttributedString(
-				markdown: markdown,
-				options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-		else { return AttributedString(markdown) }
+		guard var attr = ParseCache.parsed(markdown) else { return AttributedString(markdown) }
 		// Internal links shown by name, or as a chip with dots: edits to make once the runs are read.
 		var edits: [(range: Range<AttributedString.Index>, edit: Edit)] = []
 		for run in attr.runs {

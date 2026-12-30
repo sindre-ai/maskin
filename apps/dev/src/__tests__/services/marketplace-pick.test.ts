@@ -60,33 +60,49 @@ describe('pickWeekOpen', () => {
 describe('summary email with a pick', () => {
 	const base = {
 		digest: {
-			waitingCount: 1,
-			waiting: [
+			sections: [
 				{
 					workspaceId: 'w',
-					title: 'Approve the launch email',
-					line: null,
-					typeLabel: 'Task',
-					typeKind: 'task',
-					at: new Date('2026-03-10T07:00:00Z'),
-					dueAt: null,
-					path: '/w/objects/o',
-					buttonLabel: 'Review' as const,
+					workspaceName: 'Vaerksted',
+					total: 1,
+					securityCount: 0,
+					securitySince: null,
+					securityPath: null,
+					gettingStarted: [],
+					fresh: [],
+					freshCount: 0,
+					waiting: [
+						{
+							key: 'n:1',
+							sig: 'abc',
+							workspaceId: 'w',
+							kind: 'card' as const,
+							title: 'Approve the launch email',
+							at: new Date('2026-03-10T07:00:00Z'),
+							path: '/w/objects/o',
+							answers: [],
+							security: false,
+						},
+					],
+					same: [],
+					more: 0,
+					mentions: null,
 				},
 			],
-			groups: [],
-			updatesCount: 0,
+			hiddenSections: 0,
+			waitingCount: 1,
+			securityCount: 0,
+			freshCount: 0,
+			mentionsCount: 0,
+			headed: {},
 			anchorWorkspaceId: 'w',
 		},
-		step: 'daily' as const,
 		appUrl: 'https://maskin.test',
 		timezone: 'UTC',
 		now: new Date('2026-03-10T08:00:00Z'),
 		sendTime: '08:00',
 		rhythm: null,
-		buttonUrl: 'https://maskin.test/w?surface=email&block=summary',
 		stopUrl: 'https://maskin.test/api/email/stop?token=x',
-		nextStep: null,
 	}
 	const pick = {
 		name: 'Beta Watch',
@@ -99,14 +115,14 @@ describe('summary email with a pick', () => {
 	it('puts the pick below the summary button and above the stop link, in text and html', () => {
 		const mail = buildSummaryEmail({ ...base, pick })
 		const { text, html } = mail
-		expect(text.indexOf('Open Maskin:')).toBeLessThan(text.indexOf('Marketplace pick'))
+		expect(text.indexOf('Open Vaerksted:')).toBeLessThan(text.indexOf('Marketplace pick'))
 		expect(text.indexOf('Marketplace pick')).toBeLessThan(text.indexOf('Stop these emails'))
 		expect(text).toContain('Why you see this: you already use Alpha Watch')
 		expect(text).toContain(`Not useful: ${pick.dismissUrl}`)
 		expect(html).toContain('Not useful</a>')
 		expect(html).toContain('&lt;b&gt;for you&lt;/b&gt;')
 		expect(html).not.toContain('<b>for you</b>')
-		expect(mail.subject).toBe('1 needs you')
+		expect(mail.subject).toBe('Vaerksted: 1 question waits on you')
 	})
 
 	it('has no pick block, no price talk and no urgency without one', () => {

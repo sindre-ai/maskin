@@ -1,5 +1,5 @@
 import { CHIEF_ID, OUTREACH_ID, PRIYA_ID } from './actor-ids.mjs'
-import { CONTOSO_ROOM, keyConnected, mustKeepMore } from './must-keep-fixtures.mjs'
+import { CONTOSO_ROOM, GESTURE_ROOMS, keyConnected, mustKeepMore } from './must-keep-fixtures.mjs'
 import { addPerfRoom, perfOverrides } from './perf-fixtures.mjs'
 
 // Demo data for the design review: the Northwind workspace from the Watch, iPad and TV prototypes.
@@ -57,11 +57,11 @@ const decisions = [
 		obj: object(100, 'insight', 'Northwind renewal risk', 'open'),
 		at: 12,
 		content:
-			"Seven follow-ups to Northwind are drafted and approved by Sales. Sending now reaches them before Thursday's review.",
+			"Seven follow-ups to Northwind are drafted and ready to send. Sending now reaches them before Thursday's review.",
 		decision: {
 			title: 'Send 7 follow-ups to Northwind?',
 			summary:
-				"Seven follow-ups to Northwind are drafted and approved by Sales. Sending now reaches them before Thursday's review.",
+				"Seven follow-ups to Northwind are drafted and ready to send. Sending now reaches them before Thursday's review.",
 			ask: 'Send them today?',
 			options: [
 				{
@@ -83,21 +83,21 @@ const decisions = [
 		obj: object(101, 'bet', 'Q4 webinar', 'active'),
 		at: 2 * DAY,
 		content:
-			'The Q4 webinar campaign needs $2,400 for ads and a speaker fee. Signups are at 210 of 600.',
+			'The Q4 webinar campaign needs budget for ads and a speaker fee. Signups are at 210 of 600.',
 		decision: {
 			title: 'Approve the Q4 webinar spend?',
 			summary:
-				'The Q4 webinar campaign needs $2,400 for ads and a speaker fee. Signups are at 210 of 600.',
-			ask: 'Approve the spend?',
+				'The Q4 webinar campaign needs budget for ads and a speaker fee. Signups are at 210 of 600.',
+			ask: 'Approve the budget?',
 			options: [
 				{
-					label: 'Approve $2,400',
+					label: 'Approve the budget',
 					consequences: ['Charges real cards', 'Cannot be undone'],
 					recommended: true,
 					destructive: true,
 				},
 				{
-					label: 'Approve $1,200 first',
+					label: 'Approve half first',
 					consequences: ['Half now, half at 400 signups'],
 					recommended: false,
 					destructive: false,
@@ -142,6 +142,14 @@ const decisions = [
 			],
 		},
 	},
+]
+
+// Items that wait on no one, so the Items list is full. Nothing here is a decision: the For you
+// feed and its tab badge read `decisions` only.
+const extraItems = [
+	{ ...object(103, 'task', 'Onboarding checklist', 'in_progress'), unread_count: 0 },
+	{ ...object(104, 'bet', 'Support reply times', 'active'), unread_count: 0 },
+	{ ...object(105, 'insight', 'Late invoices by month', 'open'), unread_count: 0 },
 ]
 
 function unreadFeed(item) {
@@ -213,6 +221,36 @@ const flows = [
 		closed: 6,
 		headline: 'Pipeline steady',
 	},
+	{
+		n: 204,
+		name: 'Onboarding',
+		pill: 'supervised',
+		status: 'supervised',
+		waiting: 0,
+		open: 3,
+		closed: 8,
+		headline: 'Setup time halved',
+	},
+	{
+		n: 205,
+		name: 'Support',
+		pill: 'supervised',
+		status: 'supervised',
+		waiting: 0,
+		open: 5,
+		closed: 12,
+		headline: 'Replies come faster',
+	},
+	{
+		n: 206,
+		name: 'Invoicing',
+		pill: 'supervised',
+		status: 'supervised',
+		waiting: 0,
+		open: 2,
+		closed: 7,
+		headline: 'Fewer late payments',
+	},
 ]
 
 const loopRow = (f, row) => ({
@@ -281,6 +319,7 @@ const rooms = [
 		at: DAY,
 	},
 	CONTOSO_ROOM,
+	...GESTURE_ROOMS,
 ]
 
 const PERF = process.env.DEMO_PERF === '1'
@@ -767,6 +806,8 @@ export function overrides({ method, path, params, query, body, base, item }) {
 		}
 		const d = decisions.find((x) => x.obj.id === id)
 		if (d) return { body: { ...base, object: d.obj, events } }
+		const extra = extraItems.find((x) => x.id === id)
+		if (extra) return { body: { ...base, object: extra, events } }
 		return events.length ? { body: { ...base, events } } : null
 	}
 	if (method === 'get' && path === '/api/files') {
@@ -878,7 +919,8 @@ export function overrides({ method, path, params, query, body, base, item }) {
 					participants: [...r.with.map(participantRow), participantRow(ME.id)],
 					// `error` is a required field, so the schema sample fills it with its first reason
 					// (usage_limit). The chat list row now always shows that stop line instead of the last message.
-					error: null,
+					// Only a room that stopped (MK-23b) sends one.
+					error: r.error ?? null,
 				})),
 				has_more: false,
 			},
@@ -963,7 +1005,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 					messages: [
 						m(1, first, 'Seven follow-ups to Northwind are ready.', 30),
 						m(2, ME, 'Why not all 47 contacts?', 20),
-						m(3, first, 'Only 7 have Sales approval. The other 40 still need review.', 10),
+						m(3, first, 'Only 7 are ready to contact. The other 40 still need review.', 10),
 						...sent,
 					],
 					has_more: false,
@@ -1117,7 +1159,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 	}
 	if (method === 'get' && path === '/api/objects') {
 		return {
-			body: decisions.map((d) => ({ ...item, ...d.obj })),
+			body: [...decisions.map((d) => d.obj), ...extraItems].map((o) => ({ ...item, ...o })),
 		}
 	}
 	return null
