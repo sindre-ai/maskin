@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { DigestLine } from '../../lib/held-sends/digest'
 import {
 	type AutoActionRow,
 	MAX_AUTO_ACTION_ROWS,
+	loadAutoActions,
 	rowsOfDigest,
 	shapeAutoActions,
 } from '../../services/briefing-auto-actions-data'
+
+const { buildAutoActionDigest } = vi.hoisted(() => ({ buildAutoActionDigest: vi.fn() }))
+vi.mock('../../lib/held-sends/digest', () => ({ buildAutoActionDigest }))
 
 const W = { id: 'w1', name: 'Vaerksted' }
 
@@ -81,5 +85,28 @@ describe('shapeAutoActions', () => {
 		expect(block?.rows).toHaveLength(MAX_AUTO_ACTION_ROWS)
 		expect(block?.more).toBe(2)
 		expect(block?.anchorWorkspaceId).toBe('w1')
+	})
+})
+
+describe('loadAutoActions', () => {
+	const input = (role: string) => ({
+		workspaces: [{ id: 'w1', name: 'Vaerksted', role }],
+		now: new Date('2026-12-24T08:00:00Z'),
+		timezone: 'Europe/Copenhagen',
+	})
+
+	it('gives a member no block and does not read the workspace', async () => {
+		buildAutoActionDigest.mockClear()
+		expect(await loadAutoActions({} as never, input('member'))).toBeNull()
+		expect(buildAutoActionDigest).not.toHaveBeenCalled()
+	})
+
+	it('gives an owner the rows of their workspace', async () => {
+		buildAutoActionDigest.mockResolvedValueOnce({
+			...none,
+			done: [line('a', '2026-12-24T05:00:00Z')],
+		})
+		const block = await loadAutoActions({} as never, input('owner'))
+		expect(block?.rows.map((r) => r.actionId)).toEqual(['a'])
 	})
 })

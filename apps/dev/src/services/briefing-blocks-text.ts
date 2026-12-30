@@ -254,8 +254,6 @@ const KIND_NOUN: Record<string, string> = {
 	slack_message: 'Slack message',
 }
 
-const TAP_LABEL = { not_gone: 'It should not have gone', put_back: 'Put back' } as const
-
 function withArticle(noun: string): string {
 	return `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`
 }
@@ -285,20 +283,25 @@ function timeLabel(at: Date, timezone: string): string {
 }
 
 /** One sentence per row, written from the row's state and kind only. */
-export function autoActionSentence(row: AutoActionRow): { name: string; rest: string } {
+export function autoActionSentence(row: AutoActionRow): {
+	name: string
+	rest: string
+	/** The space between name and rest; empty when rest starts with 's. */
+	gap: string
+} {
 	const name = row.agentName ?? 'An agent'
 	const noun = KIND_NOUN[row.kind] ?? 'action'
 	switch (row.state) {
 		case 'done':
-			return { name, rest: `sent ${withArticle(noun)} on its own.` }
+			return { name, gap: ' ', rest: `sent ${withArticle(noun)} on its own.` }
 		case 'checked':
-			return { name, rest: `sent ${withArticle(noun)} after a check.` }
+			return { name, gap: ' ', rest: `sent ${withArticle(noun)} after a check.` }
 		case 'cancelled':
-			return { name, rest: `had ${withArticle(noun)} cancelled before it went.` }
+			return { name, gap: ' ', rest: `had ${withArticle(noun)} cancelled before it went.` }
 		case 'back_to_ask':
-			return { name, rest: `sent ${withArticle(noun)} back to you.` }
+			return { name, gap: '', rest: `'s ${noun} came back to you for a yes.` }
 		case 'dropped':
-			return { name, rest: `now asks first for ${noun} actions.` }
+			return { name, gap: ' ', rest: `now asks first for ${noun} actions.` }
 	}
 }
 
@@ -306,13 +309,13 @@ function autoActionLinks(
 	row: AutoActionRow,
 	urlFor: (path: string) => string,
 ): Array<{ url: string; label: string }> {
-	const why = { url: urlFor(row.whyPath), label: 'Why' }
-	// A mail sends nothing: the tap opens the Why page, where the person makes it.
-	return row.tap ? [why, { url: urlFor(row.whyPath), label: TAP_LABEL[row.tap] }] : [why]
+	// A mail sends nothing and the web app has no screen for the tap yet, so the one link opens the
+	// Why page and promises only that: a row with a tap open says the person can review it there.
+	return [{ url: urlFor(row.whyPath), label: row.tap ? 'Why and review' : 'Why' }]
 }
 
 function moreAutoActionsText(block: AutoActionsBlock): string {
-	return `${block.more} more done on their own`
+	return `${block.more} more actions`
 }
 
 export function autoActionsText(
@@ -325,7 +328,7 @@ export function autoActionsText(
 		...block.rows.flatMap((row) => {
 			const s = autoActionSentence(row)
 			return [
-				`- ${s.name} ${s.rest} (${row.workspaceName}, ${timeLabel(row.at, args.timezone)})`,
+				`- ${s.name}${s.gap}${s.rest} (${row.workspaceName}, ${timeLabel(row.at, args.timezone)})`,
 				...autoActionLinks(row, args.urlFor).map((l) => `  ${l.label}: ${l.url}`),
 			]
 		}),
@@ -344,7 +347,7 @@ export function autoActionsHtml(
 			const links = autoActionLinks(row, args.urlFor)
 				.map((l) => quietLink(l.url, l.label))
 				.join(' &nbsp;&middot;&nbsp; ')
-			return `<div class="m-text" style="font-family: ${FONT}; font-size: 16px; line-height: 24px; color: ${INK}; padding-top: ${i === 0 ? 0 : 16}px;"><b>${escapeHtml(s.name)}</b> ${escapeHtml(s.rest)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED};">${escapeHtml(`${row.workspaceName}, ${timeLabel(row.at, args.timezone)}`)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED}; padding-top: 4px;">${links}</div>`
+			return `<div class="m-text" style="font-family: ${FONT}; font-size: 16px; line-height: 24px; color: ${INK}; padding-top: ${i === 0 ? 0 : 16}px;"><b>${escapeHtml(s.name)}</b>${s.gap}${escapeHtml(s.rest)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED};">${escapeHtml(`${row.workspaceName}, ${timeLabel(row.at, args.timezone)}`)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED}; padding-top: 4px;">${links}</div>`
 		})
 		.join('')
 	const more =

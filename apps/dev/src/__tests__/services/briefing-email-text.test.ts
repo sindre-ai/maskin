@@ -600,31 +600,35 @@ describe('Done on their own', () => {
 			expect([...order].sort((a, b) => a - b)).toEqual(order)
 		}
 		expect(m.text).toContain('Sales Rep sent an email on its own.')
-		expect(m.text).toContain('Why: https://app.maskin.test/')
-		expect(m.text).toContain('It should not have gone: ')
+		expect(m.text).toContain('Why and review: https://app.maskin.test/')
+		expect(m.text).not.toContain('It should not have gone')
 		expect(m.html).toContain('surface=email&amp;block=auto-actions')
-		expect(m.html).toContain('>Why</a>')
+		expect(m.html).toContain('>Why and review</a>')
 	})
 
-	it('a dropped row offers Put back; a cancelled one has no tap', () => {
+	it('a dropped row offers review; a cancelled one has only Why; a sent-back one asks for a yes', () => {
 		const m = mail(
 			digest([section()], {
 				autoActions: block([
 					row({ state: 'dropped', tap: 'put_back' }),
 					row({ actionId: 'a2', state: 'cancelled', tap: null }),
+					row({ actionId: 'a3', state: 'back_to_ask', tap: null }),
 				]),
 			}),
 		)
-		expect(m.text).toContain('Put back: ')
+		expect(m.text).toContain('Why and review: ')
+		expect(m.text).not.toContain('Put back')
+		expect(m.text).toContain("Sales Rep's email came back to you for a yes.")
+		expect(m.html).toContain('</b>&#39;s email came back to you for a yes.')
 		expect(m.text).toContain('Sales Rep now asks first for email actions.')
 		expect(m.text).toContain('Sales Rep had an email cancelled before it went.')
-		expect(m.text.match(/It should not have gone/g)).toBeNull()
+		expect(m.text.match(/Why and review/g)).toHaveLength(1)
 	})
 
 	it('names the rest in a more link', () => {
 		const m = mail(digest([section()], { autoActions: block([row()], 4) }))
-		expect(m.text).toContain('4 more done on their own: https://app.maskin.test/')
-		expect(m.html).toContain('4 more done on their own')
+		expect(m.text).toContain('4 more actions: https://app.maskin.test/')
+		expect(m.html).toContain('4 more actions')
 	})
 
 	it('is left out, heading included, when there is no block', () => {
