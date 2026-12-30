@@ -18,6 +18,7 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/lib/actor-tools-redaction.ts',
 	'apps/dev/src/lib/agent-delete-references.ts',
 	'apps/dev/src/lib/analytics/team-member.ts',
+	'apps/dev/src/lib/billing-people.ts',
 	'apps/dev/src/lib/capabilities/holders.ts',
 	'apps/dev/src/lib/check/checker-role.ts',
 	'apps/dev/src/lib/chief-of-staff.ts',

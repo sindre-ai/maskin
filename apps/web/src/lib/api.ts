@@ -1652,6 +1652,13 @@ export const api = {
 		},
 		cancel: (workspaceId: string) =>
 			request<{ ok: true }>('/billing/cancel', { method: 'POST', workspaceId }),
+		/** A member who cannot change the plan asks the billing owner and the admins to do it. */
+		askOwner: (workspaceId: string) =>
+			request<{ status: 'asked' | 'already_asked'; notified: number }>('/billing/ask-owner', {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
 		dailyBudget: (workspaceId: string) =>
 			request<DailyBudgetResponse>('/billing/daily-budget', { workspaceId }),
 		setDailyBudget: (workspaceId: string, daily_budget: DailyBudget | null) =>
@@ -2601,6 +2608,9 @@ export interface BillingUsageResponse {
 	linkedin_identity_addon: LinkedInIdentityAddonLine | null
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	trial_state?: 'awaiting_card' | 'started' | null
+	// Only for a plain member who cannot change the plan, in a workspace with the
+	// ask-billing-owner flag: who to ask. Absent for everyone else.
+	ask_owner?: { owner_name: string | null }
 	// A paid plan that starts with a Stripe trial: when it ends and the first charge as Stripe
 	// reports it. Null when the subscription is not trialing. `status` still reads active.
 	trial?: StripeTrial | null

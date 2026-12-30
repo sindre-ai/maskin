@@ -1,3 +1,4 @@
+import { AskBillingOwnerButton } from '@/components/billing/ask-billing-owner-button'
 import { PLAN_NAME } from '@/components/billing/plan-picker'
 import { PlanExpiredDialog } from '@/components/billing/trial-expired-banner'
 import { BuyCreditsDialog } from '@/components/settings/buy-credits-dialog'
@@ -96,16 +97,23 @@ export function PlanLimitBanner({ workspaceId }: { workspaceId: string }) {
 					<AlertTriangle size={14} className="shrink-0" />
 					<span>{pause.copy.banner}</span>
 				</div>
-				<div className="flex shrink-0 flex-wrap items-center gap-2">
-					{pause.topUp && (
-						<Button size="sm" onClick={() => setBuyOpen(true)}>
-							Buy usage credits
+				{pause.usage.ask_owner ? (
+					<AskBillingOwnerButton
+						workspaceId={workspaceId}
+						ownerName={pause.usage.ask_owner.owner_name}
+					/>
+				) : (
+					<div className="flex shrink-0 flex-wrap items-center gap-2">
+						{pause.topUp && (
+							<Button size="sm" onClick={() => setBuyOpen(true)}>
+								Buy usage credits
+							</Button>
+						)}
+						<Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+							{pause.copy.button}
 						</Button>
-					)}
-					<Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-						{pause.copy.button}
-					</Button>
-				</div>
+					</div>
+				)}
 			</PlanLimitBar>
 			{pause.topUp && (
 				<BuyCreditsDialog workspaceId={workspaceId} open={buyOpen} onOpenChange={setBuyOpen} />
