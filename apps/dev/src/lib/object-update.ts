@@ -313,7 +313,7 @@ function betTerminalNotificationContent(
 	type: 'good_news' | 'alert'
 	title: string
 } {
-	const title = bet.title
+	const title = bet.title ?? ''
 	switch (bet.status) {
 		case 'succeeded':
 			return { type: 'good_news', title: t(language, 'notify.betSucceeded', { title }) }
