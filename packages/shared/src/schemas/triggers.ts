@@ -46,6 +46,7 @@ export const TRIGGER_HANDLER_NAMES = [
 	'link_flow_pool',
 	'posthog_signup_sync',
 	'publish_due_posts',
+	'stalled_work',
 ] as const
 export const triggerHandlerNameSchema = z.enum(TRIGGER_HANDLER_NAMES)
 export type TriggerHandlerName = z.infer<typeof triggerHandlerNameSchema>
@@ -128,10 +129,16 @@ export const publishSettingsSchema = z.object({
 })
 export type PublishSettings = z.infer<typeof publishSettingsSchema>
 
+// stalled_work: the stalled-work sweep (services/stalled-work.ts) for this trigger's workspace. The
+// lanes live in code, so there is nothing to set.
+export const stalledWorkSettingsSchema = z.object({}).strict()
+export type StalledWorkSettings = z.infer<typeof stalledWorkSettingsSchema>
+
 export const triggerHandlerSettingsSchemas = {
 	link_flow_pool: linkFlowPoolSettingsSchema,
 	posthog_signup_sync: signupSyncSettingsSchema,
 	publish_due_posts: publishSettingsSchema,
+	stalled_work: stalledWorkSettingsSchema,
 } satisfies Record<TriggerHandlerName, z.ZodTypeAny>
 
 export const cronConfigSchema = z
@@ -375,6 +382,9 @@ export const updateTriggerSchema = z
 		// exposing a generic `metadata` write on this endpoint; other keys on
 		// `metadata` (notably PR B's `slack_setup`) are preserved.
 		clear_auto_paused: z.boolean().optional(),
+		// The Lock switch (stored at metadata.edit_locked). While on, an agent cannot change the
+		// trigger. Only a person can set it: an agent that sends it is refused.
+		edit_locked: z.boolean().optional(),
 	})
 	.superRefine((data, ctx) => {
 		if (!data.type) return

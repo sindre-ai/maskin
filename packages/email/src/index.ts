@@ -117,6 +117,11 @@ export interface SendEmailParams {
 	html: string
 	/** Extra headers, e.g. List-Unsubscribe and List-Unsubscribe-Post. */
 	headers?: Record<string, string>
+	/**
+	 * Resend tags, echoed back on every delivery, open and click event for this mail. Names and
+	 * values may hold only letters, numbers, underscores and dashes (Resend's rule).
+	 */
+	tags?: Array<{ name: string; value: string }>
 }
 
 export class EmailSendError extends Error {
@@ -155,6 +160,7 @@ export async function sendEmail(params: SendEmailParams): Promise<boolean> {
 		text: params.text,
 		html: params.html,
 		...(params.headers ? { headers: params.headers } : {}),
+		...(params.tags?.length ? { tags: params.tags } : {}),
 	})
 	if (error) throw new EmailSendError(error.name, error.message)
 	return true

@@ -57,10 +57,20 @@ const renderChip = (
 		</span>
 	)
 
-const renderGithubChip = (target: { type: string; repo: string; number: number }, href: string) => (
-	<a data-testid="github-chip" href={href}>
+const renderGithubChip = (
+	target: { type: string; repo: string; number: number },
+	href: string,
+	context?: { lookup: boolean },
+) => (
+	<a data-testid="github-chip" data-lookup={context?.lookup ? '' : undefined} href={href}>
 		{`${target.type}:${target.repo}#${target.number}`}
 	</a>
+)
+// A stand-in for the real card, which draws the card once the server has read the link.
+const renderGithubCard = (link: { href: string }, fallback: ReactNode) => (
+	<div data-testid="github-card" data-href={link.href}>
+		{fallback}
+	</div>
 )
 
 const WS = 'ws-1'
@@ -172,6 +182,78 @@ describe('MarkdownContent linkedCards, GitHub links', () => {
 		for (const text of ['files', 'repo', 'lookalike', 'elsewhere']) {
 			expect(screen.getByRole('link', { name: text })).toBeInTheDocument()
 		}
+	})
+
+	describe('with lookups on (renderGithubCard)', () => {
+		const drawLookups = (content: string) =>
+			render(
+				<MarkdownContent
+					content={content}
+					size="sm"
+					linkedCards={{
+						workspaceId: WS,
+						renderCard,
+						renderChip,
+						renderGithubChip,
+						renderGithubCard,
+					}}
+				/>,
+				{ wrapper: TestWrapper },
+			)
+		const pr = (n: number) => `https://github.com/sindre-ai/maskin/pull/${n}`
+
+		it('marks a chip in a sentence for lookup and leaves it a chip', () => {
+			drawLookups(`See ${PR} for context.`)
+			expect(screen.getByTestId('github-chip')).toHaveAttribute('data-lookup')
+			expect(screen.queryByTestId('github-card')).not.toBeInTheDocument()
+		})
+
+		it('gives a link alone on its line the card slot, with the chip as what shows until it is read', () => {
+			drawLookups(`Here you go.\n\n${PR}`)
+			const card = screen.getByTestId('github-card')
+			expect(card).toHaveAttribute('data-href', PR)
+			expect(card.querySelector('[data-testid="github-chip"]')).not.toBeNull()
+		})
+
+		it('does not look anything up without the card renderer', () => {
+			draw(`Here you go.\n\n${PR}`)
+			expect(screen.queryByTestId('github-card')).not.toBeInTheDocument()
+			expect(screen.getByTestId('github-chip')).not.toHaveAttribute('data-lookup')
+		})
+
+		it('looks up the same pull request once and gives it one card', () => {
+			drawLookups(`${PR}\n\n${PR}`)
+			expect(screen.getAllByTestId('github-card')).toHaveLength(1)
+			expect(screen.getAllByTestId('github-chip')).toHaveLength(2)
+		})
+
+		it('shares three cards with objects: a fourth link on its own line stays a chip', () => {
+			qualifying = new Set()
+			drawLookups([1, 2, 3, 4].map((n) => pr(n)).join('\n\n'))
+			expect(screen.getAllByTestId('github-card')).toHaveLength(3)
+			expect(screen.getAllByTestId('github-chip')).toHaveLength(4)
+			expect(
+				screen.getAllByTestId('github-chip').filter((c) => c.hasAttribute('data-lookup')),
+			).toHaveLength(4)
+		})
+
+		it('counts GitHub links with objects toward the ten lookups of a message', () => {
+			const ids = Array.from(
+				{ length: 6 },
+				(_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+			)
+			const objects = ids.map((id) => `[o](${objectUrl(id)})`)
+			const pulls = [1, 2, 3, 4, 5, 6].map((n) => `[p](${pr(n)})`)
+			// Reading order: object, pull, object, pull... so the cap cuts both kinds.
+			const mixed = ids.flatMap((_, i) => [objects[i], pulls[i]]).join(' ')
+			drawLookups(`${mixed} and ${pr(7)} and ${pr(8)}`)
+			const lookedUpPulls = screen
+				.getAllByTestId('github-chip')
+				.filter((c) => c.hasAttribute('data-lookup')).length
+			const objectChips = screen.getAllByTestId('chip').length
+			expect(lookedUpPulls + objectChips).toBe(10)
+			expect(lookedUpPulls).toBe(5)
+		})
 	})
 
 	it('stays a plain link when nothing draws GitHub chips, and without the prop', () => {

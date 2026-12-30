@@ -107,11 +107,20 @@ public enum LinkCards {
 		return nil
 	}
 
+	/// `addressLine` per line, remembered by the line: a message row asks on every render of the thread, and each
+	/// ask is a regex pass per line (Sentry MASKIN-IOS-1J). Only this pure step is remembered, never the parts:
+	/// a GitHub line is a card or stays text depending on `githubCard`, which changes as replies arrive.
+	static func cachedAddressLine(_ line: String, cache: LinkScanCache<String?> = LinkScanCaches.addressLines) -> String? {
+		cache.value(for: line) { addressLine(line) }
+	}
+
 	// MARK: Layout
 
 	/// The message as text and cards, or nil when no line is a card. The first three address lines are cards;
-	/// fenced code is never touched.
-	public static func parts(of markdown: String) -> [Part]? {
+	/// fenced code is never touched. A GitHub pull request or issue on a line of its own is a card too, but only
+	/// once `githubCard` says its reply has arrived: until then (or when it cannot be read) the line stays as it
+	/// is. GitHub cards count toward the same three.
+	public static func parts(of markdown: String, githubCard: (GitHubLink) -> Bool = { _ in false }) -> [Part]? {
 		var parts: [Part] = []
 		var pending: [String] = []
 		var cards = 0
@@ -129,7 +138,9 @@ public enum LinkCards {
 			} else if fence != nil {
 				if marker == fence { fence = nil }
 				pending.append(line)
-			} else if cards < maxPerMessage, let address = addressLine(line), isWebAddress(address) {
+			} else if cards < maxPerMessage, let address = cachedAddressLine(line),
+				isWebAddress(address) || isGitHubCard(address, githubCard)
+			{
 				flush()
 				parts.append(.card(address))
 				cards += 1
@@ -142,9 +153,22 @@ public enum LinkCards {
 		return parts
 	}
 
+	private static func isGitHubCard(_ address: String, _ githubCard: (GitHubLink) -> Bool) -> Bool {
+		guard let url = URL(string: address), let link = GitHubLink(url: url) else { return false }
+		return githubCard(link)
+	}
+
 	/// The text with each bare web address inside it written as a link to itself, so it draws as a chip. An
 	/// address that is already a link (with words or not), and anything in code, is left as it is.
 	public static func chipMarkdown(_ markdown: String) -> String {
+		chipMarkdown(markdown, cache: LinkScanCaches.chipMarkdown)
+	}
+
+	static func chipMarkdown(_ markdown: String, cache: LinkScanCache<String>) -> String {
+		cache.value(for: markdown) { scanChipMarkdown(markdown) }
+	}
+
+	private static func scanChipMarkdown(_ markdown: String) -> String {
 		var text = markdown
 		for link in LinkScanner.links(in: markdown).reversed() where !link.isImage {
 			let written = markdown[link.range]
@@ -158,6 +182,14 @@ public enum LinkCards {
 	/// The web addresses a sentence shows as chips: those written as the address itself, never words the sender
 	/// linked. The chip is told apart from linked words by this set.
 	public static func chipAddresses(in markdown: String) -> Set<String> {
+		chipAddresses(in: markdown, cache: LinkScanCaches.chipAddresses)
+	}
+
+	static func chipAddresses(in markdown: String, cache: LinkScanCache<Set<String>>) -> Set<String> {
+		cache.value(for: markdown) { scanChipAddresses(in: markdown) }
+	}
+
+	private static func scanChipAddresses(in markdown: String) -> Set<String> {
 		var found = Set<String>()
 		for link in LinkScanner.links(in: markdown) where !link.isImage && isWebAddress(link.href) {
 			let written = String(markdown[link.range])

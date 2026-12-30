@@ -8,7 +8,10 @@ import SwiftUI
 /// description under it; the one the agent recommends is marked. Single-select questions replace
 /// the pick on tap; multi-select toggles. "Send answer" posts one ordinary message once every
 /// question has a pick, through the chat outbox, so it works offline. Once answered the card
-/// collapses to a read-only summary of what was picked.
+/// collapses to a read-only summary of what was picked. A card that is closed is always one row,
+/// never a live card: answered, typed, dismissed or no longer needed. A tap the server refused
+/// because the card was closed turns the card into that row, with one quiet line and no alert. A real
+/// failure keeps the card and the pick, with a warning line, and Send answer reads Try again.
 struct QuestionOptionsView: View {
 	let questions: [ChatQuestionItem]
 	/// What a later human message picked, when this question was already answered.
@@ -18,6 +21,8 @@ struct QuestionOptionsView: View {
 	let onSubmit: ([Int: [String]]) -> Void
 	/// Closes the card without answering (the X).
 	var onDismiss: (() -> Void)?
+	/// A send in flight, a failed send, or a refusal because the card was closed.
+	let status: ChatQuestionCardStatus
 
 	/// A question's text (a whole draft, say) shows this many lines; the rest opens with Show all.
 	static let detailLines = 6
@@ -29,10 +34,11 @@ struct QuestionOptionsView: View {
 	init(
 		questions: [ChatQuestionItem], answers: [ChatQuestionAnswer.Answer]?,
 		note: ChatQuestionState.Note? = nil,
-		picked: [Int: [String]] = [:], onSubmit: @escaping ([Int: [String]]) -> Void,
-		onDismiss: (() -> Void)? = nil
+		picked: [Int: [String]] = [:], status: ChatQuestionCardStatus = .none,
+		onSubmit: @escaping ([Int: [String]]) -> Void, onDismiss: (() -> Void)? = nil
 	) {
 		self.onDismiss = onDismiss
+		self.status = status
 		self.questions = questions
 		self.answers = answers
 		self.note = note
@@ -41,26 +47,51 @@ struct QuestionOptionsView: View {
 	}
 
 	var body: some View {
-		if let answers {
-			// Answered by typing or dismissed with no record of who: nothing to summarise.
-			if !answers.isEmpty || note != nil {
-				answeredRows(answers)
-			}
-		} else {
-			VStack(alignment: .leading, spacing: MaskinSpace.s8) {
-				ForEach(questions) { question in
-					group(question)
+		Group {
+			if let answers {
+				// Answered by typing or dismissed with no record of who: nothing to summarise.
+				if !answers.isEmpty || note != nil {
+					answeredRows(answers)
 				}
-				actionRow
+			} else if status.closedWithoutAnswer, let first = questions.first {
+				// Closed with no answer (the agent stopped waiting): one row, the pick is dropped.
+				AnsweredQuestionRow(question: first, outcome: .noLongerNeeded, note: nil, refusal: status.refusal)
+			} else {
+				VStack(alignment: .leading, spacing: MaskinSpace.s8) {
+					ForEach(questions) { question in
+						group(question)
+					}
+					if let failure = status.failure { failureLine(failure) }
+					actionRow
+				}
+				.padding(MaskinSpace.s8)
+				.frame(maxWidth: .infinity, alignment: .leading)
+				.background(MaskinSurface.card, in: cardShape)
+				.overlay(cardShape.strokeBorder(MaskinSurface.line, lineWidth: 1))
+				.padding(.top, MaskinSpace.s3)
+				.accessibilityElement(children: .contain)
+				.onAppear { if shownAt == nil { shownAt = Date() } }
 			}
-			.padding(MaskinSpace.s8)
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.background(MaskinSurface.card, in: cardShape)
-			.overlay(cardShape.strokeBorder(MaskinSurface.line, lineWidth: 1))
-			.padding(.top, MaskinSpace.s3)
-			.accessibilityElement(children: .contain)
-			.onAppear { if shownAt == nil { shownAt = Date() } }
 		}
+		// VoiceOver hears why a pick was not sent, and a failure, as they appear.
+		.onChange(of: status.refusal) { _, line in
+			if let line { AccessibilityNotification.Announcement(line).post() }
+		}
+		.onChange(of: status.failure) { _, line in
+			if let line { AccessibilityNotification.Announcement(line).post() }
+		}
+	}
+
+	/// A real failure: the card stays, the pick stays, and the warning colour says it needs a person
+	/// (no alert, no OK button).
+	private func failureLine(_ text: String) -> some View {
+		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s3) {
+			Image(systemName: "exclamationmark.triangle.fill").font(.caption).accessibilityHidden(true)
+			Text(text).maskinText(.caption)
+		}
+		.foregroundStyle(MaskinColor.noticeFg)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.accessibilityElement(children: .combine)
 	}
 
 	/// Send answer, the hint, and the X. On one line when they fit; otherwise the hint drops under
@@ -93,7 +124,7 @@ struct QuestionOptionsView: View {
 			Analytics.shared.questionAnswered(secondsSinceShown: Int(seconds))
 			onSubmit(picked)
 		} label: {
-			Text("Send answer")
+			Text(status.sending ? "Sending\u{2026}" : (status.failure != nil ? "Try again" : "Send answer"))
 				.maskinText(.subhead).fontWeight(.semibold)
 				.foregroundStyle(MaskinSurface.onInverse)
 				.padding(.horizontal, MaskinSpace.s9)
@@ -102,12 +133,15 @@ struct QuestionOptionsView: View {
 				.opacity(complete ? 1 : 0.35)
 		}
 		.buttonStyle(.maskinPressed(.shrink))
-		.disabled(!complete)
+		.disabled(!complete || status.sending)
 	}
 
-	private var hint: some View {
-		Text("or just type your reply").maskinText(.caption).foregroundStyle(MaskinColor.ink4)
-			.fixedSize(horizontal: false, vertical: true)
+	/// Hidden while a send is in flight: nothing else is offered until it comes back.
+	@ViewBuilder private var hint: some View {
+		if !status.sending {
+			Text("or just type your reply").maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+				.fixedSize(horizontal: false, vertical: true)
+		}
 	}
 
 	@ViewBuilder private var dismissButton: some View {
@@ -122,6 +156,7 @@ struct QuestionOptionsView: View {
 					.contentShape(Rectangle())
 			}
 			.buttonStyle(.maskinPressed)
+			.disabled(status.sending)
 			.accessibilityLabel("Dismiss question")
 		}
 	}
@@ -155,6 +190,7 @@ struct QuestionOptionsView: View {
 						OptionRowLabel(option: option, chosen: isChosen)
 					}
 					.buttonStyle(QuestionOptionStyle(chosen: isChosen, recommended: option.recommended))
+					.disabled(status.sending)
 					.accessibilityLabel(accessibilityLabel(option))
 					.accessibilityAddTraits(isChosen ? .isSelected : [])
 				}
@@ -190,7 +226,7 @@ struct QuestionOptionsView: View {
 				.map { (question, $0) }
 		}
 		ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-			AnsweredQuestionRow(question: row.0, outcome: row.1, note: note)
+			AnsweredQuestionRow(question: row.0, outcome: row.1, note: note, refusal: status.refusal)
 		}
 	}
 
@@ -242,11 +278,7 @@ private struct OptionRowLabel: View {
 				Text(option.label).maskinText(.subhead).fontWeight(.semibold)
 					.multilineTextAlignment(.leading)
 				Spacer(minLength: MaskinSpace.s3)
-				if option.recommended {
-					Text("Suggested").maskinText(.caption).fontWeight(.semibold)
-						.foregroundStyle(chosen ? MaskinSurface.onInverse : MaskinColor.sigInk)
-						.opacity(chosen ? 0.7 : 1)
-				}
+				if option.recommended { RecommendedTag(onFill: chosen) }
 			}
 			if let detail = option.detail, !detail.isEmpty {
 				Text(detail).maskinText(.caption).opacity(0.72).multilineTextAlignment(.leading)

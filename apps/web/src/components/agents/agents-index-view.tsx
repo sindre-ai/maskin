@@ -20,6 +20,7 @@ import {
 	SearchEverythingRow,
 } from '@/components/shared/list-search/list-search-parts'
 import { PageSearchInput } from '@/components/shared/page-search-input'
+import { PendingChangeBadge, PendingChangeCount } from '@/components/shared/pending-change-count'
 import { Button } from '@/components/ui/button'
 import {
 	DropdownMenu,
@@ -29,7 +30,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { sortByRank, usePageSearchRank } from '@/hooks/use-page-search-rank'
 import { useSearchEverything } from '@/hooks/use-search-everything'
@@ -124,7 +124,7 @@ interface AgentRow {
 	team: string
 	/** True while the active set has not answered: the row shows a neutral placeholder, not Idle. */
 	statusPending: boolean
-	/** Runs waiting for a slot, from the active set. Only counted on the simpler page; undefined otherwise. */
+	/** Runs waiting for a slot, from the active set. Undefined until the active set has answered. */
 	queuedCount?: number
 }
 
@@ -227,8 +227,6 @@ export function AgentsIndexView({
 	}, [activeSessions])
 
 	const teamByAgent = useMemo(() => buildTeamByAgentId(agents), [agents])
-	// Read once for the list: the simpler page's "Working on X · 3 queued" in the Latest column.
-	const simplerAgentPage = useFeatureFlag('simpler-agent-page')
 
 	const rows = useMemo<AgentRow[]>(
 		() =>
@@ -257,10 +255,10 @@ export function AgentsIndexView({
 					last30dCostUsd: counts.last30dCostUsd,
 					team: teamByAgent.get(agent.id) ?? NO_TEAM,
 					statusPending,
-					queuedCount:
-						simplerAgentPage && activeSessions
-							? deriveAgentWorkload(activeSessions, agent.id).queued.length
-							: undefined,
+					// "Working on X · 3 queued" in the Latest column.
+					queuedCount: activeSessions
+						? deriveAgentWorkload(activeSessions, agent.id).queued.length
+						: undefined,
 				}
 			}),
 		[
@@ -271,7 +269,6 @@ export function AgentsIndexView({
 			teamByAgent,
 			activeStatusByActor,
 			statusPending,
-			simplerAgentPage,
 			activeSessions,
 		],
 	)
@@ -638,6 +635,8 @@ export function AgentsIndexView({
 				</div>
 			)}
 
+			<PendingChangeCount kind="agent" />
+
 			{sortedRows.length === 0 ? (
 				narrowed ? (
 					<ListEmptyState
@@ -662,7 +661,6 @@ export function AgentsIndexView({
 						showTeam={showTeam}
 						showActivity={showActivity}
 						showSessions={showSessions}
-						wideLatest={simplerAgentPage}
 					/>
 					{groups.map((group) => (
 						<AgentGroupSection
@@ -672,7 +670,6 @@ export function AgentsIndexView({
 							showTeam={showTeam}
 							showActivity={showActivity}
 							showSessions={showSessions}
-							wideLatest={simplerAgentPage}
 							query={query}
 						/>
 					))}
@@ -689,7 +686,7 @@ export function AgentsIndexView({
 // Status). Hidden below md, where the row has no columns. Widths and
 // breakpoints mirror AgentRowItem exactly so every label sits over its column.
 /**
- * The Latest column's text. On the simpler page (queuedCount known) a running agent reads
+ * The Latest column's text. Once the queue is known (queuedCount) a running agent reads
  * "Working on <first line of the prompt>" and a queued one "Waiting for a free slot", each followed by
  * " · N queued" when runs wait. Every other state keeps its text.
  */
@@ -708,21 +705,17 @@ function describeLatestParts(
 	return { text: focus, queued: portrait === 'failed' || portrait === 'paused' ? '' : queued }
 }
 
-/** The Latest column: wider on the simpler page so "· 3 queued" is never cut off. */
-function latestWidth(wide: boolean): string {
-	return wide ? 'w-56 xl:w-72' : 'w-32 xl:w-[150px]'
-}
+/** The Latest column: wide so "· 3 queued" is never cut off. */
+const LATEST_WIDTH = 'w-56 xl:w-72'
 
 function AgentsColumnHeader({
 	showTeam,
 	showActivity,
 	showSessions,
-	wideLatest,
 }: {
 	showTeam: boolean
 	showActivity: boolean
 	showSessions: boolean
-	wideLatest: boolean
 }) {
 	return (
 		<div
@@ -734,7 +727,7 @@ function AgentsColumnHeader({
 				<span className="min-w-0 flex-1">Agent</span>
 				{showTeam && <span className="hidden w-36 shrink-0 xl:block">Team</span>}
 				{showActivity && (
-					<span className={cn('hidden shrink-0 lg:block', latestWidth(wideLatest))}>Latest</span>
+					<span className={cn('hidden shrink-0 lg:block', LATEST_WIDTH)}>Latest</span>
 				)}
 				{showSessions && <span className="hidden w-16 shrink-0 text-right lg:block">Sessions</span>}
 				<span className="w-[100px] shrink-0">Status</span>
@@ -751,7 +744,6 @@ function AgentGroupSection({
 	showTeam,
 	showActivity,
 	showSessions,
-	wideLatest,
 	query,
 }: {
 	workspaceId: string
@@ -759,10 +751,9 @@ function AgentGroupSection({
 	showTeam: boolean
 	showActivity: boolean
 	showSessions: boolean
-	wideLatest: boolean
 	query: string
 }) {
-	const rowProps = { workspaceId, showTeam, showActivity, showSessions, wideLatest, query }
+	const rowProps = { workspaceId, showTeam, showActivity, showSessions, query }
 	if (group.label === undefined) {
 		return (
 			<ul>
@@ -805,7 +796,6 @@ function AgentRowItem({
 	showTeam,
 	showActivity,
 	showSessions,
-	wideLatest,
 	query,
 }: {
 	workspaceId: string
@@ -813,8 +803,6 @@ function AgentRowItem({
 	showTeam: boolean
 	showActivity: boolean
 	showSessions: boolean
-	/** The simpler page's wider Latest column, which carries "· 3 queued". */
-	wideLatest: boolean
 	query: string
 }) {
 	const { agent, portrait, latestSession } = row
@@ -822,7 +810,7 @@ function AgentRowItem({
 	const outcome = agent.description?.split('\n')[0]?.trim() || 'No outcome set yet'
 	// "Standing by" would say Idle: leave the Latest text blank until the status is known.
 	const focus = row.statusPending ? '' : describeFocus(portrait, latestSession)
-	// Simpler page: "Working on <title> · 3 queued". The title shrinks to fit, the count never does.
+	// "Working on <title> · 3 queued". The title shrinks to fit, the count never does.
 	const latestParts = describeLatestParts(
 		portrait,
 		focus,
@@ -848,8 +836,11 @@ function AgentRowItem({
 					className="size-8 shrink-0"
 				/>
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-					<span className="truncate text-[15px] font-semibold text-foreground">
-						{highlightText(agent.name, query)}
+					<span className="flex min-w-0 items-center gap-2">
+						<span className="truncate text-[15px] font-semibold text-foreground">
+							{highlightText(agent.name, query)}
+						</span>
+						<PendingChangeBadge kind="agent" id={agent.id} />
 					</span>
 					<Tooltip>
 						<TooltipTrigger asChild>
@@ -892,7 +883,7 @@ function AgentRowItem({
 									'hidden shrink-0 text-[13px] text-muted-foreground',
 									// Without a queue suffix the cell is the original single truncating span.
 									latestParts.queued ? 'lg:flex' : 'truncate lg:block',
-									latestWidth(wideLatest),
+									LATEST_WIDTH,
 								)}
 							>
 								{latestParts.queued ? (

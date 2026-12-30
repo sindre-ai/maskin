@@ -2,8 +2,10 @@ import { outsideChatLinkedCards } from '@/components/chat/linked-object-preview'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { CardBodyClamp } from '@/components/shared/chat-card-look'
 import { MarkdownContent } from '@/components/shared/markdown-content'
+import { WorkingMark } from '@/components/shared/working-mark'
 import { Button } from '@/components/ui/button'
 import { useDuration } from '@/hooks/use-duration'
+import { trackHandoffCardShown } from '@/lib/analytics'
 import type { SpawnedSession } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatDurationMs } from '@/lib/format-duration'
@@ -15,7 +17,7 @@ import {
 	threadPill,
 } from '@/lib/handed-off-strip'
 import { ChevronDown } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 
 const STATE_WORDS = {
 	QUEUED: 'Queued',
@@ -34,6 +36,10 @@ const STATE_TEXT_CLASSES = {
 	WAITING: 'text-warning',
 } as const
 
+// Cards already counted in this browser session. A card remounts when its group moves (for example
+// from the foot of the thread to sit before a new message), and that must not count a second time.
+const countedCards = new Set<string>()
+
 interface HandoffGroupCardProps {
 	workspaceId: string
 	sessions: SpawnedSession[]
@@ -49,6 +55,13 @@ interface HandoffGroupCardProps {
  */
 export function HandoffGroupCard({ workspaceId, sessions, onViewThread }: HandoffGroupCardProps) {
 	const visible = sessions.filter((s) => statusToPill(s.status) !== null)
+	const firstSessionId = visible[0]?.id
+	const visibleCount = visible.length
+	useEffect(() => {
+		if (!firstSessionId || countedCards.has(firstSessionId)) return
+		countedCards.add(firstSessionId)
+		trackHandoffCardShown({ firstSessionId, subAgentCount: visibleCount })
+	}, [firstSessionId, visibleCount])
 	if (visible.length === 0) return null
 	const working = visible.filter((s) => statusToPill(s.status) === 'WORKING').length
 	return (
@@ -132,11 +145,18 @@ function HandoffRow({
 						<span className="min-w-0 truncate text-[13px] font-semibold text-foreground">
 							{session.actorName}
 						</span>
-						<span
-							className={cn('shrink-0 text-[13px] font-medium', STATE_TEXT_CLASSES[display.label])}
-						>
-							{word}
-						</span>
+						{display.label === 'WORKING' ? (
+							<WorkingMark className="text-[13px]" />
+						) : (
+							<span
+								className={cn(
+									'shrink-0 text-[13px] font-medium',
+									STATE_TEXT_CLASSES[display.label],
+								)}
+							>
+								{word}
+							</span>
+						)}
 					</span>
 					<span className="truncate text-[13px] text-muted-foreground">
 						{session.currentActivity && pill === 'WORKING' ? session.currentActivity : task}

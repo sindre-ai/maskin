@@ -90,6 +90,8 @@ struct ChatThreadView: View {
 	@State private var handsFreeTracker = HandsFreeTracker()
 	/// A sent message waits out its Undo window here (undo send).
 	@State private var undoSend = UndoSendHold()
+	/// Keeps the reader's place when a GitHub chip above the screen turns into a taller card.
+	@State private var positionHolder = ChatPositionHolder()
 	private var failedCount: Int { store.messages.filter(\.isFailed).count }
 
 	private static let bottomID = "thread-bottom"
@@ -616,8 +618,10 @@ struct ChatThreadView: View {
 					// Readable measure on iPad and Mac; full width on iPhone.
 					.frame(maxWidth: Self.maxReadableWidth)
 					.frame(maxWidth: .infinity)
+					.environment(\.chatPositionHolder, positionHolder)
 			}
 			.defaultScrollAnchor(.bottom)
+			.holdingPosition(positionHolder)
 			.opacity(revealed ? 1 : 0)
 			.overlay {
 				if !revealed && slowOpen { ThreadSkeleton().allowsHitTesting(false).transition(.opacity) }
@@ -625,6 +629,7 @@ struct ChatThreadView: View {
 			.animation(.easeOut(duration: MaskinDuration.d180), value: revealed)
 			.onAppear {
 				viewportHeight = geometry.size.height
+				installPositionHold(proxy)
 				settleOpen(proxy)
 			}
 			.onChange(of: geometry.size.height) { _, height in viewportHeight = height }
@@ -1054,6 +1059,21 @@ struct ChatThreadView: View {
 		store.liveSessions().reduce(0) { $0 + (store.trace?.liveTurn(sessionID: $1.id)?.steps.count ?? 0) }
 	}
 
+	/// Tells the position holder where the reader is and how to keep them there. The closures read live state, so
+	/// they are installed once.
+	private func installPositionHold(_ proxy: ScrollViewProxy) {
+		positionHolder.isPinnedToBottom = { distanceFromBottom < MaskinSpace.touchMin }
+		// Until the opening position is chosen the thread scrolls itself.
+		positionHolder.isOpening = { !revealed }
+		positionHolder.keepAtBottom = {
+			// Next turn, once the row has its new height; not animated, so nothing is seen to move.
+			Task { @MainActor in
+				await Task.yield()
+				proxy.scrollTo(Self.bottomID, anchor: .bottom)
+			}
+		}
+	}
+
 	private func scrollToBottom(_ proxy: ScrollViewProxy) {
 		unseenCount = 0
 		withAnimation(MaskinMotion.standard) { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
@@ -1263,7 +1283,7 @@ struct ThreadTranscript: View {
 	/// the same way the inline card was.
 	private func waitingCard(_ asked: WaitingAsk) -> some View {
 		WaitingForYouCard(
-			agent: asked.agent, question: asked.question,
+			agent: asked.agent, question: asked.question, status: store.cardStatus(for: asked.question.serverID),
 			onAnswer: { picks in answerQuestion(asked.question, picks) },
 			onDismiss: { _ = store.dismiss(question: asked.question) })
 	}
@@ -1404,6 +1424,7 @@ struct ThreadTranscript: View {
 				},
 				questionAnswers: message.serverID.flatMap { answers[$0] },
 				questionNote: message.serverID.flatMap { store.questionNoteIndex[$0] },
+				questionStatus: message.questions.isEmpty ? .none : store.cardStatus(for: message.serverID),
 				questionOnCard: message.serverID.map { questionsOnCard.contains($0) } ?? false,
 				sendStatus: statusIDs.contains(message.id) ? MessageSendStatus.of(message, readBy: store.readBy(message)) : nil,
 				messageOverride: store.override(for: message.id), isPinned: store.isPinned(message),

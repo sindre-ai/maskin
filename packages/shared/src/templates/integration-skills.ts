@@ -1,5 +1,5 @@
 /**
- * Skills that belong to one integration. They are created in every new workspace but attached to
+ * Skills that belong to one integration. They are created in every workspace, new and existing, but attached to
  * no agent: at session start the server stages the skill for any agent with access to the
  * integration (see apps/dev/src/lib/integrations/integration-skills.ts), and the Integration access
  * block of the system prompt names it. Removing the access removes the skill from the session.

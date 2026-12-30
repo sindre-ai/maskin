@@ -22,6 +22,7 @@ import { logger } from './lib/logger'
 import { commitSha, createReadyHandler } from './lib/readiness'
 import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
+import { requestVia } from './lib/request-via'
 import { Sentry, resolveClientSourceTag } from './lib/sentry'
 import {
 	FlowCapExceededError,
@@ -58,6 +59,7 @@ import desktopRoutes from './routes/desktop'
 import deviceAuthRoutes from './routes/device-auth'
 import devicesRoutes from './routes/devices'
 import dineroReviewRoutes from './routes/dinero-review'
+import emailDigestFeedbackRoutes from './routes/email-digest-feedback'
 import emailPickRoutes from './routes/email-pick'
 import emailStopRoutes from './routes/email-stop'
 import eventsRoutes from './routes/events'
@@ -69,6 +71,7 @@ import fileSignRoutes from './routes/file-sign'
 import filesRoutes from './routes/files'
 import forYouRoutes from './routes/for-you'
 import gateRecordsRoutes from './routes/gate-records'
+import githubLinkLookupRoutes from './routes/github-link-lookup'
 import githubProxyRoutes from './routes/github-proxy'
 import graphRoutes from './routes/graph'
 import guardrailsRoutes from './routes/guardrails'
@@ -106,6 +109,7 @@ import keychainAdminRoutes from './routes/keychain-admin'
 import linkPreviewImageRoutes from './routes/link-preview-images'
 import liveActivitiesRoutes from './routes/live-activities'
 import loopsRoutes from './routes/loops'
+import { mailEventsWebhookApp } from './routes/mail-events'
 import mandatesRoutes from './routes/mandates'
 import marketplaceLoopsRoutes from './routes/marketplace-loops'
 import mcpRoutes from './routes/mcp'
@@ -126,6 +130,7 @@ import objectNextStepRoutes from './routes/object-next-step'
 import objectOutcomeRoutes from './routes/object-outcome'
 import objectsRoutes from './routes/objects'
 import openaiAppsChallengeRoutes from './routes/openai-apps-challenge'
+import pendingItemChangesRoutes from './routes/pending-item-changes'
 import pilotGateRoutes from './routes/pilot-gate'
 import publicBetStrategistRoutes from './routes/public-bet-strategist'
 import publicLandingEventsRoutes from './routes/public-landing-events'
@@ -147,6 +152,7 @@ import userDisplaySettingsRoutes from './routes/user-display-settings'
 import voiceSessionsRoutes from './routes/voice-sessions'
 import webPushRoutes from './routes/web-push'
 import workRoutes from './routes/work'
+import workReportRoutes from './routes/work-report'
 import workspaceInvitationsRoutes from './routes/workspace-invitations'
 import workspaceSkillsRoutes from './routes/workspace-skills'
 import workspacesRoutes from './routes/workspaces'
@@ -556,6 +562,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		if (path === '/api/email/stop' && (method === 'GET' || method === 'POST')) return next()
 		// The "Not useful" link under a Marketplace pick, same: signed token (routes/email-pick.ts).
 		if (path === '/api/email/pick-dismiss' && (method === 'GET' || method === 'POST')) return next()
+		// The Yes or No under "Was this useful?" in the daily mail, same: signed token (routes/email-digest-feedback.ts).
+		if (path === '/api/email/digest-feedback' && (method === 'GET' || method === 'POST'))
+			return next()
 		if (path.startsWith('/api/webhooks/')) return next()
 		// The receipt command route: a receipt key is the only credential, checked in the handler
 		// against receipt_intake_keys (routes/receipt-intake.ts). It is not an actor key.
@@ -641,6 +650,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		await next()
 	})
 
+	// Which outside tool is writing through MCP, so what it saves can show "via Claude".
+	app.use('/api/*', requestVia())
+
 	// A session started from a support chat on our side reads only that chat. Before the read cache
 	// so a cached chat list is never served to it.
 	app.use(
@@ -659,6 +671,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/objects', objectCheckResultsRoutes)
 	app.route('/api/objects', objectHeldSendsRoutes)
 	app.route('/api/held-sends', heldSendsRoutes)
+	app.route('/api/pending-item-changes', pendingItemChangesRoutes)
 	app.route('/api/objects', objectDoneWhenRoutes)
 	app.route('/api/objects', objectOutcomeRoutes)
 	app.route('/api/objects', objectGoAheadRoutes)
@@ -679,8 +692,11 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/account/api-keys', apiKeysRoutes)
 	app.route('/api/actors', actorAvatarRoutes)
 	app.route('/api/link-previews', linkPreviewImageRoutes)
+	// State and author of a GitHub pull request or issue link, for an owner this workspace is connected to.
+	app.route('/api/github-link-lookup', githubLinkLookupRoutes)
 	app.route('/api/actors', agentSkillsRoutes)
 	app.route('/api/actors', agentSkillAttachmentsRoutes)
+	app.route('/api/work', workReportRoutes)
 	app.route('/api/workspaces', workspacesRoutes)
 	app.route('/api/workspaces', workspaceSkillsRoutes)
 	app.route('/api/invites', workspaceInvitationsRoutes)
@@ -759,6 +775,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/mini-apps', miniAppRegenRoutes)
 	// Receipt email delivery, signed by Resend. More specific than the catchall below, mounted first.
 	app.route('/api/webhooks', receiptWebhookApp)
+	// Opens and clicks on the daily mail, signed by Resend. Also more specific than the catchall.
+	app.route('/api/webhooks', mailEventsWebhookApp)
 	app.route('/api/webhooks', webhookApp)
 	app.route('/api/receipt-intake', receiptUploadApp)
 	app.route('/api/receipt-intake', receiptIntakeRoutes)
@@ -783,6 +801,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/notification-preferences', notificationPreferencesRoutes)
 	app.route('/api/email/stop', emailStopRoutes)
 	app.route('/api/email/pick-dismiss', emailPickRoutes)
+	app.route('/api/email/digest-feedback', emailDigestFeedbackRoutes)
 	app.route('/api/live-activities', liveActivitiesRoutes)
 	app.route('/api/web-push', webPushRoutes)
 	app.route('/api/subscriptions', subscriptionsRoutes)

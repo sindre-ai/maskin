@@ -101,4 +101,21 @@ import Testing
 		#expect(ChatPreviewText.selectable("```swift\nlet x = 1\n```") == "let x = 1")
 		#expect(ChatPreviewText.selectable("") == "")
 	}
+
+	@Test("a preview line is worked out once per text, and a repeat gives the same answer")
+	func previewIsRememberedByText() {
+		let text = "Done: **shipped** [the post](https://maskin.io/x) https://maskin.io/y"
+		let plain = LinkScanCache<String>()
+		let first = ChatPreviewText.plain(text, cache: plain)
+		for _ in 0..<20 { #expect(ChatPreviewText.plain(text, cache: plain) == first) }
+		#expect(first == "Done: shipped the post https://maskin.io/y")
+		#expect(plain.computeCount == 1)
+
+		let pieces = LinkScanCache<[ChatPreviewText.Piece]>()
+		let line = ChatPreviewText.linePieces(text, cache: pieces)
+		for _ in 0..<20 { #expect(ChatPreviewText.linePieces(text, cache: pieces) == line) }
+		#expect(line.contains(ChatPreviewText.Piece("link", isLink: true)))
+		#expect(pieces.computeCount == 1)
+		#expect(ChatPreviewText.linePieces(text) == line)
+	}
 }

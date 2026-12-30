@@ -362,6 +362,8 @@ export function useUpdateCredential(workspaceId: string, integrationId: string) 
 			username?: string
 			password?: string
 			email?: string
+			allowedSites?: string[]
+			siteSubstitution?: { query: boolean; body: boolean }
 		}) => api.integrations.updateCredential(integrationId, workspaceId, body),
 		onSuccess: () => {
 			toast.success('Credential updated')

@@ -1,4 +1,4 @@
-import { sessions } from '@maskin/db/schema'
+import { sessions, workspaceCreditLedger } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { eq } from 'drizzle-orm'
 import type { MockInstance } from 'vitest'
@@ -181,5 +181,77 @@ describe('SessionManager.enforceRunningSessionBudget — live usage (Integration
 		// The second call is dropped by the once-per-period key before any await.
 		await vi.waitFor(() => expect(capturePosthogEventMock).toHaveBeenCalled())
 		expect(capturePosthogEventMock).toHaveBeenCalledTimes(1)
+	})
+
+	// The stop check asks what this session will be charged, not what the whole period owes.
+	// Mesh Firm, 28 Dec 2026: standard plan, cap 1043 cents, 2576 cents used this period, no debit
+	// ever written, so 1533 cents of overage that nobody will charge (no backfill). Comparing that
+	// whole overage with the balance stopped the running sessions after about 5.6 dollars more.
+	describe('what a running session is charged, not the period overage', () => {
+		const PERIOD_START_SEC = Math.floor(Date.now() / 1000) - 3600
+
+		async function meshFirm(balanceCents: number) {
+			const ws = await insertWorkspace(db, actorId, {
+				settings: {
+					billing: {
+						plan: 'standard',
+						status: 'active',
+						hard_cap_usd_cents: 1043,
+						period_start: PERIOD_START_SEC,
+						credit_balance_cents: balanceCents,
+					},
+				},
+			})
+			workspaceId = ws.id
+			// 2576 cents already used by sessions that ended without a debit.
+			await insertSession(db, workspaceId, actorId, actorId, {
+				status: 'completed',
+				config: { llm_route: 'maskin_plan' },
+				totalCostUsd: '25.76',
+				inputTokens: 0,
+				outputTokens: 0,
+			})
+		}
+
+		it('keeps a session running when its own spend is covered, though the whole overage is not', async () => {
+			await meshFirm(2091)
+			const row = await runningSession()
+			// 600 cents of its own: 3176 used, 2133 over the cap. The whole overage is more than
+			// the 2091 balance, but this session will be charged 600.
+			await insertSessionLog(db, row.id, { content: turn(2) })
+			await insertSessionLog(db, row.id, { content: turn(4) })
+			await insertSessionLog(db, row.id, { content: turn(6) })
+
+			expect(await check(row)).not.toHaveBeenCalled()
+		})
+
+		it('stops a session whose own spend is more than the balance', async () => {
+			await meshFirm(500)
+			const row = await runningSession()
+			await insertSessionLog(db, row.id, { content: turn(2) })
+			await insertSessionLog(db, row.id, { content: turn(4) })
+			await insertSessionLog(db, row.id, { content: turn(6) })
+
+			// Charged 600 (its own spend, under the 2133 unbilled), balance 500.
+			expect(await check(row)).toHaveBeenCalledWith(row.id)
+		})
+
+		it('does not count overage the ledger already debited or wrote off', async () => {
+			await meshFirm(600)
+			// Earlier debits accounted for 4000 cents of overage, taken or written off.
+			await db.insert(workspaceCreditLedger).values({
+				workspaceId,
+				type: 'debit',
+				amountCents: -600,
+				balanceAfterCents: 600,
+				accountedOverageCents: 4000,
+			})
+			// This session's own 3000 cents are saved on its row: 5576 used, 4533 over the cap,
+			// 533 of it not yet accounted for.
+			const row = await runningSession({ inputTokens: 0, totalCostUsd: '30' })
+
+			// Charged 533, balance 600. Without the subtraction it would be charged 3000 and stop.
+			expect(await check(row)).not.toHaveBeenCalled()
+		})
 	})
 })

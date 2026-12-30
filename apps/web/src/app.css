@@ -261,15 +261,14 @@
 		}
 	}
 
-	/* The working row's avatar drifts 1.5px up and down while its agent works (chat activity card). */
-	--animate-working-drift: working-drift 2.6s ease-in-out infinite;
-	@keyframes working-drift {
-		0%,
-		100% {
-			transform: translateY(0);
+	/* The Working mark's three bars (0.8s, staggered 0.15s). Standing still under reduced motion. */
+	--animate-working-bars: working-bars 0.8s ease-in-out infinite alternate;
+	@keyframes working-bars {
+		from {
+			transform: scaleY(0.35);
 		}
-		50% {
-			transform: translateY(-1.5px);
+		to {
+			transform: scaleY(1);
 		}
 	}
 

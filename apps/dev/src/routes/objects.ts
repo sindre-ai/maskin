@@ -42,6 +42,7 @@ import {
 	objectFacetsResponseSchema,
 	objectFieldFiltersFromQuery,
 	objectListQuerySchema,
+	readBetGoal,
 	reversePatch,
 	searchObjectsSchema,
 	updateObjectSchema,
@@ -65,6 +66,7 @@ import {
 	sql,
 } from 'drizzle-orm'
 import { trackAgentOnboardingDone } from '../lib/analytics/agent-onboarding-events'
+import { trackLockSet } from '../lib/analytics/edit-lock-events'
 import {
 	CLIENT_SOURCE_HEADER,
 	resolveAccessedVia,
@@ -82,6 +84,7 @@ import { resolveTypeRuleCreatedVia, trackTypeRuleRefused } from '../lib/analytic
 import { COMMENT_AMENDMENT_ACTIONS, foldCommentAmendments } from '../lib/comment-amendments'
 import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
 import { getDoneWhen } from '../lib/done-when'
+import { guardEdit, guardEditMany, objectGuardPayload } from '../lib/edit-lock'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
 import { recordEvent, recordEvents } from '../lib/events/record-event'
 import { fileViewerUrl, frontendBaseUrl } from '../lib/file-urls'
@@ -96,6 +99,7 @@ import { withDeliveryState } from '../lib/object-delivery'
 import { scheduleObjectEmbedding } from '../lib/object-embeddings'
 import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { buildObjectPreview } from '../lib/object-preview'
+import { loadObjectSessionActivity } from '../lib/object-session-activity'
 import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
 import { postSignupWelcomeComment } from '../lib/onboarding/signup-welcome'
 import {
@@ -107,6 +111,7 @@ import {
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
 import { OutcomeCheckError, holdAgentClose, requiresOutcomeCheck } from '../lib/outcome-check'
+import { type ApplyResult, proposeChange } from '../lib/pending-item-changes'
 import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
 import { runLimited } from '../lib/run-limited'
 import {
@@ -1793,8 +1798,10 @@ app.openapi(getObjectGraphRoute, async (c) => {
 				actorId,
 				objectIds: [id, ...connectedObjects.map((co) => co.id)],
 			}),
-			// The runs the platform started on its own for a task, so agents see why it stopped too.
-			object.type === 'task' ? readContinuationSummary(db, object) : Promise.resolve(null),
+			// The runs the platform started on its own for a task or a bet, so agents see why it stopped too.
+			object.type === 'task' || object.type === 'bet'
+				? readContinuationSummary(db, object)
+				: Promise.resolve(null),
 		])
 
 	// Build a title lookup keyed by endpoint id so each relationship can carry
@@ -1929,6 +1936,65 @@ app.openapi(getObjectGraphRoute, async (c) => {
 		} as z.infer<typeof objectGraphResponseSchema>,
 		200,
 	)
+})
+
+// GET /{id}/session-activity - Sessions started for an object, for the structured timeline rows
+const sessionActivityResponseSchema = z.object({
+	sessions: z.array(
+		z.object({
+			session_id: z.string().uuid(),
+			agent_id: z.string().uuid(),
+			status: z.string(),
+			started_at: z.string().nullable(),
+			finished_at: z.string().nullable(),
+			outcome: z.enum(['completed', 'failed', 'timeout', 'stopped']).nullable(),
+			failure_reason: z.string().nullable(),
+			result: z.object({ event_id: z.number(), text: z.string() }).nullable(),
+			logs_kept: z.boolean(),
+		}),
+	),
+})
+
+const getObjectSessionActivityRoute = createRoute({
+	method: 'get',
+	path: '/{id}/session-activity',
+	tags: ['Objects'],
+	summary: 'Sessions started for an object, with how each ended',
+	request: {
+		headers: workspaceIdHeader,
+		params: idParamSchema,
+	},
+	responses: {
+		200: {
+			content: { 'application/json': { schema: sessionActivityResponseSchema } },
+			description: 'Sessions started for the object, newest first',
+		},
+		404: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Object not found',
+		},
+	},
+})
+
+app.openapi(getObjectSessionActivityRoute, async (c) => {
+	const db = c.get('db')
+	const { id } = c.req.valid('param')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+
+	const [object] = await db
+		.select({ id: objects.id, workspaceId: objects.workspaceId })
+		.from(objects)
+		.where(and(eq(objects.id, id), eq(objects.workspaceId, workspaceId)))
+		.limit(1)
+	if (!object) {
+		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
+	}
+
+	const rows = await loadObjectSessionActivity(db, object, {
+		actorId: c.get('actorId'),
+		workspaceRole: c.get('workspaceRole'),
+	})
+	return c.json({ sessions: rows }, 200)
 })
 
 // GET /{id}/graph/traverse - Bounded multi-hop BFS across the relationships
@@ -2313,7 +2379,9 @@ app.openapi(getObjectRoute, async (c) => {
 		isObjectStarredByActor(db, { actorId, objectId: id }),
 		loadObjectLastSession(db, object, { actorId, workspaceRole: c.get('workspaceRole') }),
 		getLiveNextStep(db, id),
-		object.type === 'task' ? readContinuationSummary(db, object) : Promise.resolve(null),
+		object.type === 'task' || object.type === 'bet'
+			? readContinuationSummary(db, object)
+			: Promise.resolve(null),
 		getLiveGoAhead(db, id),
 		getDoneWhen(db, id),
 		// The attempts summary is extra: a failed read must never take the object itself down.
@@ -2331,6 +2399,7 @@ app.openapi(getObjectRoute, async (c) => {
 			continuation,
 			go_ahead: goAhead,
 			done_when: doneWhen,
+			...(object.type === 'bet' ? { goal: readBetGoal(object.metadata, doneWhen) } : {}),
 			activeSessionCurrentActivity: activeSession?.currentActivity ?? null,
 			active_session_state: activeSession?.status ?? null,
 			last_session: lastSession,
@@ -2421,17 +2490,44 @@ const updateObjectRoute = createRoute({
 	},
 })
 
-app.openapi(updateObjectRoute, async (c) => {
-	const db = c.get('db')
-	const actorId = c.get('actorId')
-	const { id } = c.req.valid('param')
-	const { chat, expected_status: expectedStatus, ...body } = c.req.valid('json')
+/** What an object update needs from its caller. The route and an approval both pass one. */
+export interface ObjectPatchContext {
+	id: string
+	actorId: string
+	/** From the auth middleware. Only 'human' is a person. */
+	actorType: string | undefined
+	sessionId?: string | undefined
+	body: z.infer<typeof updateObjectSchema>
+	/** Apply only if the object is still in this status. */
+	expectedStatus?: string | undefined
+	/** The client-source header of the request, for the type-rule refusal report. */
+	clientSource?: string | undefined
+}
+
+export interface ObjectPatchResult extends ApplyResult {
+	/** Set on success: the row as written, and the row as it was before. The body is then unused. */
+	updated?: typeof objects.$inferSelect
+	existing?: typeof objects.$inferSelect
+}
+
+/**
+ * The whole of PATCH /api/objects/{id} up to the answer, as a function: the route calls it for the
+ * caller, and Approve calls it for the person approving, with the stored change as the body. An
+ * agent's edit of a locked object is stored as a pending change and answered with 423 (see
+ * lib/pending-item-changes.ts); everything else runs as before.
+ */
+export async function applyObjectPatch(
+	db: Database,
+	ctx: ObjectPatchContext,
+): Promise<ObjectPatchResult> {
+	const { id, actorId, body, expectedStatus } = ctx
+	const reply = (payload: unknown, status = 200): ObjectPatchResult => ({ status, body: payload })
 
 	// Get existing object for workspace context
 	const [existing] = await db.select().from(objects).where(eq(objects.id, id)).limit(1)
 
 	if (!existing || !(await isWorkspaceWriter(db, actorId, existing.workspaceId))) {
-		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Object not found'), 404)
 	}
 
 	await assertInWorkspace(db, existing.workspaceId, { actors: [body.driver] })
@@ -2439,11 +2535,11 @@ app.openapi(updateObjectRoute, async (c) => {
 	// Rehearsal is a person's switch. An agent may not put its own flow into rehearsal (or take it
 	// out) through a metadata write: only the rehearsal route, which refuses an agent, sets it.
 	if (
-		c.get('actorType') === 'agent' &&
+		ctx.actorType === 'agent' &&
 		body.metadata !== undefined &&
 		rehearsalFlipped(existing.metadata, mergedMetadata(existing.metadata, body.metadata))
 	) {
-		return c.json(
+		return reply(
 			createApiError(
 				'FORBIDDEN',
 				'Rehearsal is a setting only a person changes. Nothing was written.',
@@ -2451,6 +2547,25 @@ app.openapi(updateObjectRoute, async (c) => {
 			403,
 		)
 	}
+
+	// The lock. An agent that would change the lock is refused here, on a locked or an unlocked
+	// item. Any other agent edit of a locked item is not refused yet: it is checked like any edit
+	// (a bad status is a 400, a stale version a 409) and then stored as a pending change below,
+	// so an invalid request never becomes a card a person cannot approve.
+	const lockGuard = await guardEdit(db, {
+		kind: 'object',
+		id,
+		caller: { actorId, actorType: ctx.actorType, workspaceId: existing.workspaceId },
+		operation: 'update',
+		payload: objectGuardPayload(body),
+		entity: {
+			workspaceId: existing.workspaceId,
+			metadata: existing.metadata,
+			objectType: existing.type,
+		},
+		deferProposal: true,
+	})
+	if (lockGuard.refusal) return reply(lockGuard.refusal.body, lockGuard.refusal.status)
 
 	// The workspace row is read once, for the status check and for the type rules.
 	const [updateWorkspace] =
@@ -2466,7 +2581,7 @@ app.openapi(updateObjectRoute, async (c) => {
 			const settings = workspace.settings as WorkspaceSettings
 			const validStatuses = settings?.statuses?.[existing.type]
 			if (validStatuses && !validStatuses.includes(body.status)) {
-				return c.json(
+				return reply(
 					createApiError(
 						'BAD_REQUEST',
 						`Invalid status '${body.status}' for type '${existing.type}'`,
@@ -2509,26 +2624,26 @@ app.openapi(updateObjectRoute, async (c) => {
 			reportTypeRuleRefusal(ruleViolations, {
 				workspaceId: existing.workspaceId,
 				actorId,
-				actorType: c.get('actorType'),
+				actorType: ctx.actorType ?? 'human',
 				type: existing.type,
-				clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+				clientSource: ctx.clientSource,
 			})
-			return c.json(typeRuleRefusal(ruleViolations), 400)
+			return reply(typeRuleRefusal(ruleViolations), 400)
 		}
 	}
 
 	// An agent closing a job that has an approved done-when list is held for the outcome check.
 	// The check runs here, before the write, and the write refuses a close that skipped it.
 	let outcomeCheckId: string | undefined
-	if (c.get('actorType') === 'agent' && existing.type !== TARGET_TYPE) {
+	if (ctx.actorType === 'agent' && existing.type !== TARGET_TYPE && !lockGuard.propose) {
 		const hold = await holdAgentClose(db, {
 			existing,
 			toStatus: body.status,
 			actorId,
-			sessionId: c.get('maskinSessionId'),
+			sessionId: ctx.sessionId,
 		})
 		if (hold.held) {
-			return c.json(
+			return reply(
 				createApiError(
 					'CONFLICT',
 					hold.message,
@@ -2545,14 +2660,17 @@ app.openapi(updateObjectRoute, async (c) => {
 	let updated: typeof objects.$inferSelect | undefined
 	let staleStatus: string | null | undefined
 	let staleUpdatedAt: Date | null | undefined
+	let lockRefusal: { status: 403 | 423; body: unknown } | undefined
+	let propose = false
+	let lockChangedTo: boolean | null = null
 	try {
 		const result = await db.transaction((tx) =>
 			applyObjectUpdate(tx, {
 				id,
 				actorId,
 				body,
-				sessionId: c.get('maskinSessionId'),
-				actorType: c.get('actorType'),
+				sessionId: ctx.sessionId,
+				actorType: ctx.actorType,
 				onlyIfStatus: expectedStatus,
 				outcomeCheckId,
 			}),
@@ -2560,18 +2678,36 @@ app.openapi(updateObjectRoute, async (c) => {
 		updated = result.row
 		staleStatus = result.staleStatus
 		staleUpdatedAt = result.staleUpdatedAt
+		lockRefusal = result.lockRefusal
+		propose = result.propose === true
+		lockChangedTo = result.lockChangedTo ?? null
 	} catch (err) {
 		if (err instanceof OutcomeCheckError) {
-			return c.json(createApiError('CONFLICT', err.message), 409)
+			return reply(createApiError('CONFLICT', err.message), 409)
 		}
 		if (err instanceof BodyEditError || err instanceof SuccessEventRefusedError) {
-			return c.json(createApiError('BAD_REQUEST', err.message), 400)
+			return reply(createApiError('BAD_REQUEST', err.message), 400)
 		}
 		throw err
 	}
 
+	// The object was locked by the time the write held its row: the lock is checked on that row.
+	if (lockRefusal) return reply(lockRefusal.body, lockRefusal.status)
+	if (propose) {
+		const refusal = await proposeChange(db, {
+			kind: 'object',
+			id,
+			workspaceId: existing.workspaceId,
+			proposedBy: actorId,
+			operation: 'update',
+			payload: body as Record<string, unknown>,
+			objectType: existing.type,
+		})
+		return reply(refusal.body, refusal.status)
+	}
+
 	if (staleStatus !== undefined) {
-		return c.json(
+		return reply(
 			createApiError(
 				'CONFLICT',
 				`This item is no longer ${expectedStatus}. It is ${staleStatus ?? 'gone'} now, so nothing was changed.`,
@@ -2582,7 +2718,7 @@ app.openapi(updateObjectRoute, async (c) => {
 		)
 	}
 	if (staleUpdatedAt !== undefined) {
-		return c.json(
+		return reply(
 			createApiError(
 				'CONFLICT',
 				`This object changed after you read it. Read it again and redo your edit. Nothing was written. It was last changed at ${staleUpdatedAt?.toISOString() ?? 'an unknown time'} (updatedAt).`,
@@ -2593,7 +2729,7 @@ app.openapi(updateObjectRoute, async (c) => {
 		)
 	}
 	if (!updated) {
-		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
+		return reply(createApiError('NOT_FOUND', 'Object not found'), 404)
 	}
 
 	// Re-make the meaning copy when the text may have changed (only re-made if its hash did).
@@ -2605,6 +2741,39 @@ app.openapi(updateObjectRoute, async (c) => {
 	) {
 		scheduleObjectEmbedding(db, updated.id)
 	}
+
+	if (lockChangedTo !== null) {
+		void trackLockSet({
+			workspaceId: existing.workspaceId,
+			actorId,
+			kind: 'object',
+			entityId: id,
+			locked: lockChangedTo,
+			objectType: existing.type,
+		})
+	}
+	return { status: 200, body: null, updated, existing }
+}
+
+app.openapi(updateObjectRoute, async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { id } = c.req.valid('param')
+	const { chat, expected_status: expectedStatus, ...body } = c.req.valid('json')
+
+	const result = await applyObjectPatch(db, {
+		id,
+		actorId,
+		actorType: c.get('actorType'),
+		sessionId: c.get('maskinSessionId'),
+		body,
+		expectedStatus,
+		clientSource: c.req.header(CLIENT_SOURCE_HEADER),
+	})
+	if (!result.updated || !result.existing) {
+		return c.json(result.body as never, result.status as never)
+	}
+	const { updated, existing } = result
 
 	// Moved from a card in a chat: tell the agent behind the card, without posting a message
 	// in the person's name. Not awaited, since waking the agent may start its session.
@@ -2833,6 +3002,20 @@ app.openapi(undoWriteRoute, async (c) => {
 	if (!existing || !(await isWorkspaceWriter(db, actorId, existing.workspaceId))) {
 		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
 	}
+
+	// A locked object is not rolled back by an agent: undo rewrites its fields, so a person does it.
+	const lock = await guardEdit(db, {
+		kind: 'object',
+		id,
+		caller: { actorId, actorType: c.get('actorType'), workspaceId: existing.workspaceId },
+		operation: 'undo_write',
+		entity: {
+			workspaceId: existing.workspaceId,
+			metadata: existing.metadata,
+			objectType: existing.type,
+		},
+	})
+	if (lock.refusal) return c.json(lock.refusal.body as never, lock.refusal.status as never)
 
 	if (existing.type !== 'knowledge') {
 		return c.json(createApiError('CONFLICT', 'Undo is only available on knowledge objects.'), 409)
@@ -3315,6 +3498,18 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 		.where(and(inArray(objects.id, uniqueIds), eq(objects.workspaceId, workspaceId)))
 	const existingById = new Map(existingRows.map((row) => [row.id, row]))
 
+	// One locked item refuses the whole call, with nothing written and nothing stored for approval.
+	// A call that only adds links (edges, a flow) changes no item field, so it stays open.
+	if (hasPatch) {
+		const lock = await guardEditMany(db, {
+			ids: existingRows.map((row) => row.id),
+			caller: { actorId, actorType: c.get('actorType'), workspaceId },
+			operation: 'bulk_update',
+			payload: objectGuardPayload(patch),
+		})
+		if (lock.refusal) return c.json(lock.refusal.body as never, lock.refusal.status as never)
+	}
+
 	let workspaceSettings: WorkspaceSettings | undefined
 	if ((patch.status !== undefined || patch.metadata !== undefined) && existingRows.length > 0) {
 		const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1)
@@ -3594,6 +3789,20 @@ app.openapi(deleteObjectRoute, async (c) => {
 	if (!existing || !(await isWorkspaceWriter(db, actorId, existing.workspaceId))) {
 		return c.json(createApiError('NOT_FOUND', 'Object not found'), 404)
 	}
+
+	// A locked item, or a locked flow, is deleted by a person. Nothing is stored for approval.
+	const lock = await guardEdit(db, {
+		kind: 'object',
+		id,
+		caller: { actorId, actorType: c.get('actorType'), workspaceId: existing.workspaceId },
+		operation: 'delete',
+		entity: {
+			workspaceId: existing.workspaceId,
+			metadata: existing.metadata,
+			objectType: existing.type,
+		},
+	})
+	if (lock.refusal) return c.json(lock.refusal.body as never, lock.refusal.status as never)
 
 	// The flow object of an installed marketplace flow is referenced by its install row
 	// (installed_loops.object_id, no cascade). Refuse plainly instead of letting the delete
