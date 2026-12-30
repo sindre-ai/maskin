@@ -101,3 +101,16 @@ describe('tool_fingerprints', () => {
 		).toBe(false)
 	})
 })
+
+describe('changed_tools', () => {
+	it('is accepted in a stored server, so the gateway can keep the mark', () => {
+		const parsed = customMcpServerSchema.parse({ ...HTTP, changed_tools: ['get_a'] })
+		expect(parsed.changed_tools).toEqual(['get_a'])
+	})
+
+	it('is refused in a write, so no caller can set or clear it', () => {
+		expect(
+			customMcpServerWriteSchema.safeParse({ ...HTTP, changed_tools: ['get_a'] }).success,
+		).toBe(false)
+	})
+})

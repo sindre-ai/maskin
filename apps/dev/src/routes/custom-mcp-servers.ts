@@ -28,6 +28,7 @@ import {
 	referencedVars,
 } from '../lib/integrations/custom-mcp-keychain'
 import { captureToolBaseline } from '../lib/integrations/tool-baseline'
+import { markChangedTools } from '../lib/integrations/tool-changes'
 import { OldTablesReadOnly, isWorkspaceMoved } from '../lib/mandates/moved-marker'
 import { errorSchema, idParamSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import {
@@ -440,7 +441,12 @@ app.openapi(updateServerRoute, (async (c) => {
 					server,
 					timeoutMs: SAVE_PROBE_TIMEOUT_MS,
 				})
-	const toStore: CustomMcpServer = baseline ? { ...server, tool_fingerprints: baseline } : server
+	// The changed mark stays with a baseline that was kept: only a new baseline (the server was
+	// pointed elsewhere) or a person's approval clears it.
+	const keptMark = baseline === kept ? stored.changed_tools : undefined
+	const toStore: CustomMcpServer = baseline
+		? { ...server, tool_fingerprints: baseline, ...(keptMark ? { changed_tools: keptMark } : {}) }
+		: server
 
 	// Pointing a gated server somewhere it cannot be gated rewrites the agents' old levels. After the
 	// move those live in grants, so refuse the save rather than write rows nothing reads.
@@ -549,6 +555,8 @@ async function gateway(c: import('hono').Context<{ Variables: Env['Variables'] }
 		allowedTools: server.allowed_tools,
 		toolLevels: server.tool_levels,
 		toolFingerprints: server.tool_fingerprints,
+		onChangedTools: (names) =>
+			markChangedTools(db, { workspaceId, integrationId: id, actorId, names }),
 		upstreamHeaders: async () => {
 			// The name may point somewhere private by now; check what it resolves to.
 			if (!(await resolvesPublicly(new URL(url).hostname))) {

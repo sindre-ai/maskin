@@ -14,6 +14,7 @@ import { levelNotAllowed } from '../integrations/access-level'
 import { providerLabel } from '../integrations/access-preamble'
 import type { ActorIntegrationAccess } from '../integrations/agent-access'
 import { listAgentAccess } from '../integrations/agent-access'
+import { loadChangedToolsByIntegration } from '../integrations/tool-changes'
 import { groupsOf } from '../integrations/tool-groups'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
 import { loadAgentsOfWorkspace } from './agents-of-workspace'
@@ -69,6 +70,11 @@ export interface PageThing {
 	tools: PageTool[]
 	/** The action groups the tools sit in, as a person names them. */
 	groups: Array<{ key: string; label: string }>
+	/**
+	 * Tools of a custom server whose definition changed since a person approved it. Empty when none
+	 * did, or when no baseline was taken (nothing is flagged without one).
+	 */
+	changedTools: string[]
 }
 
 /** One rule that narrows a grant, as the gate reads it. A scope is a word, a cap is a number. */
@@ -160,6 +166,8 @@ export function composeGrantsPage(input: {
 	stops?: readonly PageStop[]
 	/** Where the answers a person saw come from. Defaults to none, so no step-up is offered. */
 	stepUpEvidence?: LoadStepUpEvidence
+	/** Marked tool names by integration id. A thing not in it has none. */
+	changedByThing?: ReadonlyMap<string, readonly string[]>
 }): GrantsPage {
 	const things = new Map<string, PageThing>()
 	for (const agent of input.agents) {
@@ -174,6 +182,7 @@ export function composeGrantsPage(input: {
 				hasGroupLevels: Object.keys(row.groups ?? {}).length > 0,
 				tools: toolsOfProvider(row.provider),
 				groups: groupsOf(row.provider).map((g) => ({ key: g.key, label: g.label })),
+				changedTools: [...(input.changedByThing?.get(row.integrationId) ?? [])],
 			})
 		}
 	}
@@ -235,16 +244,25 @@ export async function buildGrantsPage(
 	/** Only this agent: the snapshot an outside host shows for one agent's view. */
 	onlyAgentId?: string,
 ): Promise<GrantsPage> {
-	const [allAgents, rows, grants, canEdit, stops] = await Promise.all([
+	const [allAgents, rows, grants, canEdit, stops, changedByThing] = await Promise.all([
 		loadAgentsOfWorkspace(db, workspaceId),
 		loadMandateRows(db, workspaceId),
 		loadCapabilityGrants(db, workspaceId),
 		isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId),
 		loadLiveStops(db, workspaceId),
+		loadChangedToolsByIntegration(db, workspaceId),
 	])
 	const agents = onlyAgentId ? allAgents.filter((a) => a.id === onlyAgentId) : allAgents
 	const accessByAgent = await loadAccessByAgent(db, workspaceId, agents)
-	const page = composeGrantsPage({ canEdit, agents, accessByAgent, grants, rows, stops })
+	const page = composeGrantsPage({
+		canEdit,
+		agents,
+		accessByAgent,
+		grants,
+		rows,
+		stops,
+		changedByThing,
+	})
 	// The evidence loader is async and the card's lookup is sync, so read first and then offer.
 	// The thresholds stay in stepUpOffer: the page only decides which grants to read for.
 	const evidence = await prefetchStepUpEvidence(
