@@ -61,5 +61,15 @@ export const config: ProviderConfig = {
 			alsoMatches: [{ key: 'content_type', value: 'facebook_post' }],
 			fields: [...POST_FIELDS],
 		},
+		// A declaration a person reads and signs off (product compliance): nothing sends it, so
+		// there is no send tool. The Approve button and the approval bound to the exact text come
+		// from the kind alone. Approving or declining it is counted in analytics (see
+		// lib/analytics/compliance-flow.ts).
+		{
+			kind: 'compliance_declaration',
+			label: 'Compliance declaration',
+			bodyMaxLength: 100_000,
+			fields: [],
+		},
 	],
 }

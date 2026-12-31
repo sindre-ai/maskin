@@ -26,6 +26,7 @@ import { TargetsAndOwners } from '@/components/loops/targets-and-owners'
 import { UninstallDialog } from '@/components/loops/uninstall-dialog'
 import { ListView } from '@/components/objects/list/list-view'
 import { ObjectDetailBody } from '@/components/objects/object-detail-body'
+import { ObjectLockControls } from '@/components/objects/object-lock-controls'
 import { TimelineTab } from '@/components/objects/timeline-tab'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { EditableTitle } from '@/components/shared/editable-title'
@@ -74,6 +75,7 @@ import type { LoopSummary } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { CREATE_VIEW_LABEL } from '@/lib/create-view-message'
+import { errorSentence } from '@/lib/error-sentence'
 import {
 	type FlowPeriod,
 	type PeriodSearch,
@@ -449,7 +451,7 @@ function LoopDetailRoute() {
 					onClick: () =>
 						updateObject.mutate(
 							{ id: loopId, data: { metadata: { views: toLoopViewsMetadata(previous) as never } } },
-							{ onError: () => toast.error('Could not restore the view') },
+							{ onError: (err) => toast.error(errorSentence(err, 'Could not restore the view')) },
 						),
 				},
 			})
@@ -642,14 +644,15 @@ function LoopDetailRoute() {
 											},
 											{
 												onSuccess: () => toast.success('Change undone'),
-												onError: () => toast.error('Could not undo that change'),
+												onError: (err) =>
+													toast.error(errorSentence(err, 'Could not undo that change')),
 											},
 										),
 								}
 							: undefined,
 					})
 				},
-				onError: () => toast.error('Could not apply that change'),
+				onError: (err) => toast.error(errorSentence(err, 'Could not apply that change')),
 			},
 		)
 	}, [proposedEdit, updateObject, loopId, canWrite, object?.metadata])
@@ -857,6 +860,7 @@ function LoopDetailRoute() {
 					placeholder="Untitled flow"
 					className="text-[clamp(24px,3vw,33px)]"
 				/>
+				{object && <ObjectLockControls object={object} workspaceId={workspaceId} />}
 
 				{/* The loop's promise, written the same way an object's document body
 				    is — the description IS the summary now. */}

@@ -7,6 +7,7 @@ import { Sidebar, SidebarContent, SidebarHeader, useSidebar } from '@/components
 import { useActors } from '@/hooks/use-actors'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
+import type { ObjectWorkState } from '@/hooks/use-object-work-state'
 import { useObjectGraph } from '@/hooks/use-objects'
 import { useSubscribe, useSubscribers, useUnsubscribe } from '@/hooks/use-subscriptions'
 import type {
@@ -42,9 +43,12 @@ export function ObjectPropertiesSidebar({
 	members,
 	onUpdateStatus,
 	onUpdateDriver,
+	workState,
 }: {
 	object: ObjectResponse
 	workspaceId: string
+	/** Shared object page only (work-state-roll-up flag): adds the stalled value, Session, and Tasks or Bet rows. */
+	workState?: ObjectWorkState
 	relationships?: {
 		asSource: RelationshipResponse[]
 		asTarget: RelationshipResponse[]
@@ -123,6 +127,16 @@ export function ObjectPropertiesSidebar({
 						<CorePropertyRow label="attention">
 							<span className="text-[12.5px] font-semibold text-warning">Needs you</span>
 						</CorePropertyRow>
+					)}
+					{!needsYou && workState?.result?.state === 'stalled' && (
+						<CorePropertyRow label="attention">
+							<span className="text-[12.5px] font-semibold text-status-in_review-text">
+								Stalled
+							</span>
+						</CorePropertyRow>
+					)}
+					{workState && (
+						<WorkStateRows object={object} workspaceId={workspaceId} workState={workState} />
 					)}
 					{flow && (
 						<CorePropertyRow label="flow">
@@ -294,6 +308,74 @@ function subscriberReason(
 // The drawer's mono section markers (mockup 1437, 1479, 1490).
 function SectionLabel({ children }: { children: React.ReactNode }) {
 	return <h3 className="eyebrow">{children}</h3>
+}
+
+/** The session, and the bet's tasks or the task's bet. Same words as the spec: 2 running, None running, Live session, Last session. */
+function WorkStateRows({
+	object,
+	workspaceId,
+	workState,
+}: {
+	object: ObjectResponse
+	workspaceId: string
+	workState: ObjectWorkState
+}) {
+	const isBet = object.type === 'bet'
+	const ready = workState.status === 'ready' && workState.result
+	const running = workState.result?.byState?.working.length ?? 0
+	const linkClass =
+		'block truncate text-[12.5px] font-semibold text-secondary-foreground hover:underline'
+
+	let session: React.ReactNode = 'None running'
+	if (isBet) {
+		session = ready ? (running > 0 ? `${running} running` : 'None running') : '…'
+	} else if (object.activeSessionId) {
+		session = (
+			<Link
+				to="/$workspaceId/sessions/$sessionId"
+				params={{ workspaceId, sessionId: object.activeSessionId }}
+				className={linkClass}
+			>
+				Live session
+			</Link>
+		)
+	} else if (object.last_session) {
+		session = (
+			<Link
+				to="/$workspaceId/sessions/$sessionId"
+				params={{ workspaceId, sessionId: object.last_session.id }}
+				className={linkClass}
+			>
+				Last session
+			</Link>
+		)
+	}
+
+	return (
+		<>
+			<CorePropertyRow label="session">
+				<span className="text-[12.5px] font-semibold text-secondary-foreground">{session}</span>
+			</CorePropertyRow>
+			{isBet && (
+				<CorePropertyRow label="tasks">
+					<span className="text-[12.5px] font-semibold text-secondary-foreground">
+						{ready ? `${workState.result?.done ?? 0} of ${workState.result?.total ?? 0} done` : '…'}
+					</span>
+				</CorePropertyRow>
+			)}
+			{object.type === 'task' && workState.parentBet && (
+				<CorePropertyRow label="bet">
+					<Link
+						to="/$workspaceId/objects/$objectId"
+						params={{ workspaceId, objectId: workState.parentBet.id }}
+						className={linkClass}
+					>
+						{workState.parentBet.title ?? 'Untitled'}
+					</Link>
+				</CorePropertyRow>
+			)}
+		</>
+	)
 }
 
 // 84px label column, mockup 1383.

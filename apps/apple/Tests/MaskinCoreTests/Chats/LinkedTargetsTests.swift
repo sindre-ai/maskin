@@ -49,6 +49,42 @@ struct LinkedTargetsTests {
 		#expect(LinkScanCaches.segments.peek(text) != nil)
 	}
 
+	@Test("web card lines, chip text and chip addresses are scanned once per text")
+	func webLinkScansAreCached() {
+		let text = "Look at\nhttps://example.com/report\nand https://example.org/a too"
+		let lines = LinkScanCache<String?>()
+		for _ in 0..<20 {
+			#expect(LinkCards.cachedAddressLine("https://example.com/report", cache: lines) == "https://example.com/report")
+		}
+		#expect(lines.computeCount == 1)
+
+		// A line with no address is remembered as such, and still answers nil.
+		for _ in 0..<3 { #expect(LinkCards.cachedAddressLine("no address here", cache: lines) == nil) }
+		#expect(lines.computeCount == 2)
+		#expect(LinkCards.parts(of: text) == [.text("Look at"), .card("https://example.com/report"), .text("and https://example.org/a too")])
+
+		let chips = LinkScanCache<String>()
+		let written = LinkCards.chipMarkdown(text, cache: chips)
+		for _ in 0..<20 { #expect(LinkCards.chipMarkdown(text, cache: chips) == written) }
+		#expect(written.contains("[https://example.org/a](https://example.org/a)"))
+		#expect(chips.computeCount == 1)
+
+		let addresses = LinkScanCache<Set<String>>()
+		let found = LinkCards.chipAddresses(in: text, cache: addresses)
+		for _ in 0..<20 { #expect(LinkCards.chipAddresses(in: text, cache: addresses) == found) }
+		#expect(found == ["https://example.com/report", "https://example.org/a"])
+		#expect(addresses.computeCount == 1)
+	}
+
+	@Test("a GitHub line stays text until its reply arrives, then turns into a card, even for the same text")
+	func gitHubLineFollowsTheReply() {
+		let text = "Look:\nhttps://github.com/sindre-ai/maskin/pull/1\nthanks"
+		for _ in 0..<2 { #expect(LinkCards.parts(of: text) == nil) }
+		let card = LinkCards.parts(of: text, githubCard: { _ in true })
+		#expect(card == [.text("Look:"), .card("https://github.com/sindre-ai/maskin/pull/1"), .text("thanks")])
+		#expect(LinkCards.parts(of: text) == nil)
+	}
+
 	@Test("finds objects and files in links of every shape, once each, in order")
 	func extraction() {
 		let text = """
@@ -398,5 +434,18 @@ struct LinkedTargetsTests {
 		#expect(split == [.markdown("- a"), .card(LinkedTarget(kind: .object, uuid: one)), .markdown("- c")])
 		let plain = LinkedMessageLayout.parts(segments: LinkedMessageSplitter.split(around), isCard: { _ in false })
 		#expect(plain == [.markdown(around)])
+	}
+
+	@Test("mayLink finds each kind of address anywhere in the text and nothing else")
+	func mayLinkSeesEveryKind() {
+		for kind in ["objects", "files", "agents", "chats", "loops", "triggers"] {
+			#expect(LinkedConversationItems.mayLink("see https://maskin.io/ws/\(kind)/abc now"))
+			#expect(LinkedConversationItems.mayLink("/\(kind)/"))
+		}
+		#expect(LinkedConversationItems.mayLink(String(repeating: "word ", count: 5000) + "/files/x"))
+		#expect(LinkedConversationItems.mayLink("æøå 🙂 /objects/ end"))
+		#expect(!LinkedConversationItems.mayLink(""))
+		#expect(!LinkedConversationItems.mayLink("/objects and objects/ and /unknown/ and //"))
+		#expect(!LinkedConversationItems.mayLink("ends with a slash /"))
 	}
 }

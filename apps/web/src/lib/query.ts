@@ -1,6 +1,7 @@
 import { MutationCache, QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ApiError } from './api'
+import { errorSentence } from './error-sentence'
 import { VIEWER_READ_ONLY_MESSAGE, isViewerRefusal } from './workspace-role'
 
 export const queryClient = new QueryClient({
@@ -28,9 +29,11 @@ export const queryClient = new QueryClient({
 				(error.code === 'PLAN_CAP_EXCEEDED' || error.code === 'TRIAL_NOT_STARTED')
 			)
 				return
-			const message =
-				error instanceof ApiError && error.message.trim() ? error.message : 'Something went wrong'
-			toast.error(message)
+			toast.error(
+				error instanceof ApiError
+					? errorSentence(error, 'Something went wrong')
+					: 'Something went wrong',
+			)
 		},
 	}),
 	defaultOptions: {

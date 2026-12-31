@@ -37,7 +37,11 @@ public enum ChatPreviewText {
 		(regex(#"\s+"#), " "),  // one line
 	]
 
-	public static func plain(_ markdown: String) -> String { render(markdown, addressToken: nil) }
+	public static func plain(_ markdown: String) -> String { plain(markdown, cache: LinkScanCaches.previewPlain) }
+
+	static func plain(_ markdown: String, cache: LinkScanCache<String>) -> String {
+		cache.value(for: markdown) { render(markdown, addressToken: nil) }
+	}
 
 	/// The message as it reads, for selecting words: `plain` line by line, so paragraphs and list items
 	/// stay on their own lines and a copied word carries no markup. Blank runs shrink to one blank line.
@@ -66,6 +70,16 @@ public enum ChatPreviewText {
 	/// The chat list line: `plain`, except a bare address becomes the word "link" so the row can draw
 	/// it muted. Words of a link cut short by the preview length show as words, not as bracket text.
 	public static func linePieces(_ markdown: String) -> [Piece] {
+		linePieces(markdown, cache: LinkScanCaches.previewPieces)
+	}
+
+	/// A chat list row asks on every redraw, and each ask is about twenty regex passes over the text on
+	/// the main thread (Sentry MASKIN-IOS-19), so the answer is remembered by text.
+	static func linePieces(_ markdown: String, cache: LinkScanCache<[Piece]>) -> [Piece] {
+		cache.value(for: markdown) { scanPieces(markdown) }
+	}
+
+	private static func scanPieces(_ markdown: String) -> [Piece] {
 		let text = render(markdown, addressToken: addressToken)
 		let runs = text.components(separatedBy: addressToken)
 		var pieces: [Piece] = []

@@ -114,6 +114,159 @@ describe('decision trail', () => {
 		})
 	})
 
+	describe('Protokol decision pages', () => {
+		const page = (metadata: Record<string, unknown>, title = 'Cancel the old supplier') =>
+			insertObject(db, workspaceId, humanId, {
+				type: 'knowledge',
+				title,
+				status: 'draft',
+				metadata: { doc_type: 'decision_record', ...metadata },
+			})
+
+		it('lists one row of each source: card answer, action, agent reported and a Protokol page', async () => {
+			await decision({ source: 'card_answer' }, 'Card call')
+			await decision({ source: 'action' }, 'Action call')
+			await decision({ source: 'agent_reported', decider: agentId }, 'Agent call')
+			const protokol = await page({
+				source: 'protokol',
+				decider: humanId,
+				decider_type: 'human',
+				colour: 'red',
+				rated: true,
+				decision_status: 'checked',
+				outcome: 'mixed',
+				review_date: '2027-02-01',
+				factor_risk: 'high',
+				factor_money: 'medium',
+				factor_people_affected: 'low',
+				factor_impact: 'high',
+				factor_hard_to_undo: 'high',
+			})
+			const task = await insertObject(db, workspaceId, humanId, {
+				type: 'task',
+				title: 'Tell the old supplier',
+			})
+			await insertRelationship(db, humanId, {
+				sourceType: 'object',
+				sourceId: protokol.id,
+				targetType: 'object',
+				targetId: task.id,
+				type: 'informs',
+			})
+
+			const body = await (
+				await asPerson().request(jsonGet('/api/decision-trail', headers()))
+			).json()
+			expect(body.total).toBe(4)
+			const bySource = Object.fromEntries(
+				body.items.map((r: { source: string }) => [r.source, r]),
+			) as Record<string, Record<string, unknown>>
+			expect(Object.keys(bySource).sort()).toEqual([
+				'action',
+				'agent_reported',
+				'card_answer',
+				'protokol',
+			])
+			expect(bySource.card_answer.selfReported).toBe(false)
+			expect(bySource.action.selfReported).toBe(false)
+			expect(bySource.agent_reported.selfReported).toBe(true)
+			expect(bySource.protokol).toMatchObject({
+				id: protokol.id,
+				selfReported: true,
+				status: 'checked',
+				colour: 'red',
+				outcome: 'mixed',
+				reviewDate: '2027-02-01',
+				factors: 'high,medium,low,high,high',
+				deciderName: expect.any(String),
+				deciderType: 'human',
+				links: [{ type: 'task', id: task.id }],
+			})
+		})
+
+		it('counts every page as self-reported Protokol, whatever its own source says', async () => {
+			await page({ source: 'card_answer' })
+			const body = await (
+				await asPerson().request(jsonGet('/api/decision-trail', headers()))
+			).json()
+			expect(body.items[0]).toMatchObject({ source: 'protokol', selfReported: true })
+		})
+
+		it('lists only pages of the decision_record doc type, in this workspace', async () => {
+			await insertObject(db, workspaceId, humanId, {
+				type: 'knowledge',
+				title: 'A plain note',
+				metadata: { doc_type: 'note' },
+			})
+			const other = (await insertWorkspace(db, humanId)).id
+			await insertObject(db, other, humanId, {
+				type: 'knowledge',
+				title: 'Elsewhere',
+				metadata: { doc_type: 'decision_record' },
+			})
+			const mine = await page({})
+			const body = await (
+				await asPerson().request(jsonGet('/api/decision-trail', headers()))
+			).json()
+			expect(body.items.map((r: { id: string }) => r.id)).toEqual([mine.id])
+			expect(body.total).toBe(1)
+		})
+
+		it('leaves a page with a review date in the past as decided, never as a review ask', async () => {
+			await page({ review_date: '2020-01-01', decision_status: 'decided' })
+			const body = await (
+				await asPerson().request(jsonGet('/api/decision-trail', headers()))
+			).json()
+			expect(body.items[0]).toMatchObject({
+				status: 'decided',
+				askedInProtokol: false,
+				reviewDate: '2020-01-01',
+			})
+		})
+
+		it('exports pages under the same rules: no titles, no body, no free-text decider, preview first', async () => {
+			const record = await page(
+				{ colour: 'amber', decider: 'Jane Doe from Acme', allowed_by: 'Sebastian said yes' },
+				'Cancel Acme Corp supplier',
+			)
+			const task = await insertObject(db, workspaceId, humanId, {
+				type: 'task',
+				title: 'Mail Jane Doe',
+			})
+			await insertRelationship(db, humanId, {
+				sourceType: 'object',
+				sourceId: record.id,
+				targetType: 'object',
+				targetId: task.id,
+				type: 'informs',
+			})
+			const plain = await (
+				await asPerson().request(
+					jsonRequest('POST', '/api/decision-trail/export', exportBody(), headers()),
+				)
+			).json()
+			expect(plain.preview).toContain('protokol (self-reported)')
+			expect(plain.preview).toContain('amber')
+			expect(plain.preview).toContain(`task:${task.id}`)
+			for (const secret of ['Acme', 'Jane Doe', 'Sebastian said yes']) {
+				expect(plain.preview).not.toContain(secret)
+			}
+			const withText = await (
+				await asPerson().request(
+					jsonRequest(
+						'POST',
+						'/api/decision-trail/export',
+						exportBody({ include_free_text: true }),
+						headers(),
+					),
+				)
+			).json()
+			expect(withText.preview).toContain('Cancel Acme Corp supplier')
+			expect(withText.preview).not.toContain('Jane Doe')
+			expect(withText.preview).not.toContain('Mail Jane')
+		})
+	})
+
 	it('pages the list with a cursor and keeps other workspaces out', async () => {
 		for (let i = 0; i < 3; i++) await decision({ source: 'card_answer' }, `Call ${i}`)
 		const other = (await insertWorkspace(db, humanId)).id

@@ -37,8 +37,9 @@ export function useAnswerQuestionCard(id: string, workspaceId: string) {
 				})
 			}
 		},
-		onError: () => {
-			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.messagesPrefix(id) })
-		},
+		// Returned, so the mutation stays pending until the chat has been read again: a card that was
+		// closed first then turns into its closed row without a flash of the open card.
+		onError: () =>
+			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.messagesPrefix(id) }),
 	})
 }

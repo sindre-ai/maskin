@@ -18,6 +18,7 @@ import {
 	parseCommentDecision,
 	updateCommentSchema,
 	validateDecisionProse,
+	withAskExpiry,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, notInArray, or, sql } from 'drizzle-orm'
@@ -386,14 +387,6 @@ app.openapi(createCommentRoute, (async (c) => {
 	let decision = body.decision
 	if (body.decision) {
 		const violations = validateDecisionProse(body.decision)
-		const defaultIndex = body.decision.options.findIndex((option) => option.default_on_silence)
-		if (defaultIndex >= 0 && !isFlagEnabledForWorkspace(workspaceId, FLAGS.DECISION_DEFAULT)) {
-			violations.push({
-				path: `options.${defaultIndex}.default_on_silence`,
-				message:
-					'A default on silence is not switched on in this workspace. Drop default_on_silence and wait for the answer, or schedule your own check for the deadline.',
-			})
-		}
 		// A card that asks to change a status needs a button that does it, or it outlives the
 		// change. Checked here because it needs the object's status names.
 		const statusCheck =
@@ -471,6 +464,17 @@ app.openapi(createCommentRoute, (async (c) => {
 		// Every card carries its kind. A card posted without one is a decision.
 		const posted = decision ?? body.decision
 		decision = { ...posted, kind: kindOf(posted) }
+		// An ask to a person always runs out: an agent's card with no deadline gets one, and a card
+		// that could not send, spend, delete or move a status names its recommended option as the
+		// default on silence.
+		if (
+			c.get('actorType') === 'agent' &&
+			isFlagEnabledForWorkspace(workspaceId, FLAGS.ASK_EXPIRY)
+		) {
+			decision = withAskExpiry(decision, {
+				allowDefault: true,
+			}).decision
+		}
 	}
 
 	// Validate any attached file IDs belong to this workspace before we

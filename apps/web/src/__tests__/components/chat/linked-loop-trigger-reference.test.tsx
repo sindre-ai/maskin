@@ -92,7 +92,7 @@ describe('LoopReferenceCard', () => {
 		return view
 	}
 
-	it('shows tile, eyebrow, state, name, description, facts and the footer', () => {
+	it('shows tile, eyebrow, state, name, description, activity and the owner row', () => {
 		useLoop.mockReturnValue(found(loopRow()))
 		renderCard()
 		const eyebrow = screen.getByText('Flow')
@@ -101,11 +101,12 @@ describe('LoopReferenceCard', () => {
 		expect(screen.getByText('Supervised')).toBeInTheDocument()
 		expect(screen.getByText('Nightly triage')).toBeInTheDocument()
 		expect(screen.getByText('Sorts new insights into bets.')).toBeInTheDocument()
-		expect(screen.getByText('Agents')).toBeInTheDocument()
-		expect(screen.getByText('Developer, Strategist')).toBeInTheDocument()
+		// The agents are the owner row, not a fact.
+		expect(screen.queryByText('Agents')).not.toBeInTheDocument()
+		expect(screen.queryByText('Developer, Strategist')).not.toBeInTheDocument()
 		expect(screen.getByText('Activity')).toBeInTheDocument()
 		expect(screen.getByText('3 items open')).toBeInTheDocument()
-		expect(screen.getByText(/Updated/)).toBeInTheDocument()
+		expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
 		expect(document.querySelector('[data-linked-card]')).not.toBeNull()
 	})
 
@@ -179,7 +180,7 @@ describe('TriggerReferenceCard', () => {
 		return view
 	}
 
-	it('shows tile, eyebrow, state, name, when it fires, the agent it wakes and the footer', () => {
+	it('shows tile, eyebrow, state, name, when it fires and the agent it wakes once', () => {
 		useTrigger.mockReturnValue(found(triggerRow()))
 		renderCard()
 		const eyebrow = screen.getByText('Trigger')
@@ -188,9 +189,9 @@ describe('TriggerReferenceCard', () => {
 		expect(screen.getByText('On')).toHaveClass('text-success')
 		expect(screen.getByText('Morning sweep')).toBeInTheDocument()
 		expect(screen.getByText(/^Runs /)).toBeInTheDocument()
-		expect(screen.getByText('Wakes')).toBeInTheDocument()
-		// The agent is a fact row and the footer.
-		expect(screen.getAllByText('Developer')).toHaveLength(2)
+		expect(screen.queryByText('Wakes')).not.toBeInTheDocument()
+		// The agent is named once, in the owner row.
+		expect(screen.getAllByText('Developer')).toHaveLength(1)
 		expect(screen.queryByText(/Updated/)).not.toBeInTheDocument()
 	})
 
@@ -219,7 +220,7 @@ describe('TriggerReferenceCard', () => {
 	it('says Unknown when the agent is no longer in the actor list', () => {
 		useTrigger.mockReturnValue(found(triggerRow({ targetActorId: 'gone' })))
 		renderCard()
-		expect(screen.getAllByText('Unknown')).toHaveLength(2)
+		expect(screen.getAllByText('Unknown')).toHaveLength(1)
 	})
 
 	it('shows the skeleton while triggers load, and Deleted trigger when it is missing', () => {
@@ -248,7 +249,7 @@ describe('LoopReferenceChip', () => {
 		renderChip()
 		const link = screen.getByRole('link', { name: 'Flow, live: Nightly triage' })
 		expect(link).toHaveTextContent(/^\u2060?Nightly triage$/)
-		expect(link.className).toContain('bg-muted')
+		expect(link.className).toContain('bg-(--chip-plate,var(--color-muted))')
 		expect(link.querySelector('svg')).not.toBeNull()
 		expect(screen.queryByText('live')).not.toBeInTheDocument()
 		expect(screen.queryByText('the original link')).not.toBeInTheDocument()

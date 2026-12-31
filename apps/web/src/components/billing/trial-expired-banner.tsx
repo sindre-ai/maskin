@@ -1,4 +1,6 @@
+import { AskBillingOwnerButton } from '@/components/billing/ask-billing-owner-button'
 import { PLAN_NAME, PlanPicker, type SellablePlan } from '@/components/billing/plan-picker'
+import { BuyCreditsDialog } from '@/components/settings/buy-credits-dialog'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -10,6 +12,7 @@ import {
 } from '@/components/ui/dialog'
 import { useBillingCancel, useBillingUsage, useStripeCheckout } from '@/hooks/use-billing'
 import { useHeightVar } from '@/hooks/use-height-var'
+import { useTopUpOffer } from '@/hooks/use-topup-offer'
 import { trackCreditLowShown, trackUpgradeClicked } from '@/lib/analytics'
 import type { BillingPlan } from '@/lib/api'
 import { PAID_PLANS, type PaidPlan } from '@maskin/shared'
@@ -79,14 +82,18 @@ export function TrialExpiredBanner({ workspaceId }: { workspaceId: string }) {
 					<AlertTriangle size={14} className="shrink-0" />
 					<span>{bannerText(expiredPlan)}</span>
 				</div>
-				<Button
-					size="sm"
-					variant="outline"
-					onClick={() => setDialogOpen(true)}
-					className="shrink-0"
-				>
-					Check billing
-				</Button>
+				{usage?.ask_owner ? (
+					<AskBillingOwnerButton workspaceId={workspaceId} ownerName={usage.ask_owner.owner_name} />
+				) : (
+					<Button
+						size="sm"
+						variant="outline"
+						onClick={() => setDialogOpen(true)}
+						className="shrink-0"
+					>
+						Check billing
+					</Button>
+				)}
 			</ExpiredBar>
 			<PlanExpiredDialog
 				workspaceId={workspaceId}
@@ -130,6 +137,12 @@ export function PlanExpiredDialog({
 }) {
 	const checkout = useStripeCheckout(workspaceId)
 	const cancel = useBillingCancel(workspaceId)
+	const { data: usage } = useBillingUsage(workspaceId)
+	const [buyOpen, setBuyOpen] = useState(false)
+	// A top-up lifts both stops that a trial can hit: the 100% pause and the ended trial. A paid
+	// plan whose period ended is past due or cancelled, where a balance is not spent, so it is not
+	// offered there.
+	const topUp = useTopUpOffer(usage) && (reason === 'limit' || plan === 'trial')
 
 	const handleUpgrade = (target: SellablePlan) => {
 		trackUpgradeClicked({ source: 'expired_dialog', target_plan: target, current_plan: plan })
@@ -155,52 +168,74 @@ export function PlanExpiredDialog({
 	const isPending = checkout.isPending || cancel.isPending
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>{dialogTitle(plan, reason)}</DialogTitle>
-					<DialogDescription>
-						{reason === 'limit'
-							? 'Your plan is used up. Pick a plan to start work again.'
-							: plan === 'trial'
-								? "Choose a plan to keep using Maskin's hosted LLM."
-								: "Choose a plan to keep using Maskin's hosted LLM, or downgrade to Free and connect your own."}
-					</DialogDescription>
-				</DialogHeader>
+		<>
+			<Dialog open={open} onOpenChange={onOpenChange}>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>{dialogTitle(plan, reason)}</DialogTitle>
+						<DialogDescription>
+							{reason === 'limit'
+								? `Your plan is used up. ${
+										topUp ? 'Buy usage credits or pick a plan' : 'Pick a plan'
+									} to start work again.`
+								: plan === 'trial'
+									? `${
+											topUp ? 'Buy usage credits or choose a plan' : 'Choose a plan'
+										} to keep using Maskin's hosted LLM.`
+									: "Choose a plan to keep using Maskin's hosted LLM, or downgrade to Free and connect your own."}
+						</DialogDescription>
+					</DialogHeader>
 
-				<PlanPicker current={plan} pending={isPending} onContinue={handleUpgrade} />
+					{topUp && (
+						<Button
+							className="w-full justify-center"
+							onClick={() => {
+								onOpenChange(false)
+								setBuyOpen(true)
+							}}
+							disabled={isPending}
+						>
+							Buy usage credits
+						</Button>
+					)}
 
-				{/* Trial IS the free tier — there is no subscription to cancel and
+					<PlanPicker current={plan} pending={isPending} onContinue={handleUpgrade} />
+
+					{/* Trial IS the free tier — there is no subscription to cancel and
 				    nothing to downgrade to, so the action is hidden rather than
 				    offered as a no-op. */}
-				{plan !== 'trial' && reason === 'expired' && (
-					<Button
-						className="w-full justify-start"
-						variant="ghost"
-						onClick={handleDowngrade}
-						disabled={isPending}
-					>
-						{cancel.isPending ? 'Downgrading…' : 'Downgrade to Free'}
-					</Button>
-				)}
+					{plan !== 'trial' && reason === 'expired' && (
+						<Button
+							className="w-full justify-start"
+							variant="ghost"
+							onClick={handleDowngrade}
+							disabled={isPending}
+						>
+							{cancel.isPending ? 'Downgrading…' : 'Downgrade to Free'}
+						</Button>
+					)}
 
-				{(checkout.isError || cancel.isError) && (
-					<p className="text-xs text-error">
-						{checkout.error?.message ?? cancel.error?.message ?? 'Something went wrong.'}
-					</p>
-				)}
+					{(checkout.isError || cancel.isError) && (
+						<p className="text-xs text-error">
+							{checkout.error?.message ?? cancel.error?.message ?? 'Something went wrong.'}
+						</p>
+					)}
 
-				<DialogFooter className="sm:justify-start">
-					<Link
-						to="/$workspaceId/settings/keys"
-						params={{ workspaceId }}
-						onClick={() => onOpenChange(false)}
-						className="text-xs text-muted-foreground hover:text-foreground"
-					>
-						Go to billing settings →
-					</Link>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+					<DialogFooter className="sm:justify-start">
+						<Link
+							to="/$workspaceId/settings/keys"
+							params={{ workspaceId }}
+							onClick={() => onOpenChange(false)}
+							className="text-xs text-muted-foreground hover:text-foreground"
+						>
+							Go to billing settings →
+						</Link>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+			{topUp && (
+				<BuyCreditsDialog workspaceId={workspaceId} open={buyOpen} onOpenChange={setBuyOpen} />
+			)}
+		</>
 	)
 }

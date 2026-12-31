@@ -206,10 +206,11 @@ test.describe('Objects list — v2 control row', () => {
 			// View rows first, then the sections.
 			await expect(page.getByRole('button', { name: /View: List/ })).toBeVisible()
 			await expect(page.getByRole('button', { name: /View: Board/ })).toBeVisible()
-			await expect(page.getByText('Filters', { exact: true })).toBeVisible()
+			// The filters moved to the Filter button, so the menu has no Filters section.
+			await expect(page.getByText('Filters', { exact: true })).toHaveCount(0)
 			await expect(page.getByText('Properties', { exact: true })).toBeVisible()
 			await expect(page.getByText('Show archived', { exact: true })).toBeVisible()
-			await expect(page.getByText('Reset all', { exact: true })).toBeVisible()
+			await expect(page.getByText('Reset display', { exact: true })).toBeVisible()
 		})
 
 		test(`the list rests grouped by status, groups open, at ${vp.label}`, async ({
@@ -298,9 +299,9 @@ test.describe('Objects list — v2 control row', () => {
 		})
 
 		// The status chip row is gone: the toolbar now carries only the filters the
-		// user pinned out of the Display panel's FILTERS axes. This drives that
-		// whole loop — expand an axis, pin a value, and confirm the chip lands in
-		// the control row, filters when clicked, and survives a reload.
+		// user pinned out of the Filter menu. This drives that whole loop — open a
+		// field, pin a value, and confirm the chip lands in the control row,
+		// filters when clicked, and survives a reload.
 		test(`pinning a FILTERS value promotes it to the toolbar chip row at ${vp.label}`, async ({
 			page,
 			account,
@@ -325,10 +326,11 @@ test.describe('Objects list — v2 control row', () => {
 			// names a status until something is pinned.
 			await expect(page.getByRole('button', { name: 'Status: active' })).toHaveCount(0)
 
-			await page.getByRole('button', { name: /^Display/ }).click()
-			await page.getByRole('button', { name: /^Status filter,/ }).click()
+			await page.getByRole('button', { name: 'Filter', exact: true }).click()
+			await page.getByRole('combobox').fill('status')
+			await page.keyboard.press('Enter')
 
-			// Pin the `active` status, then close the panel. The pin is written
+			// Pin the `active` status, then close the menu. The pin is written
 			// through on a 500ms debounce — wait for that PUT rather than racing it,
 			// so the reload assertion below is deterministic.
 			const pinSaved = page.waitForResponse(
@@ -337,7 +339,12 @@ test.describe('Objects list — v2 control row', () => {
 			await page.getByRole('button', { name: 'Pin active' }).click()
 			await expect(page.getByRole('button', { name: 'Unpin active' })).toBeVisible()
 			await pinSaved
-			await page.keyboard.press('Escape')
+			if (vp.width < 768) {
+				await page.getByRole('button', { name: 'Done' }).click()
+			} else {
+				await page.keyboard.press('Escape')
+				await page.keyboard.press('Escape')
+			}
 
 			// The pin promotes it to a chip, off by default and reachable without
 			// reopening the panel.

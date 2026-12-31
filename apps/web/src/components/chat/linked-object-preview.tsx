@@ -6,6 +6,7 @@ import {
 	AgentReferenceChip,
 	ChatReferenceCard,
 	ChatReferenceChip,
+	GithubCardOrLink,
 	GithubReferenceChip,
 	LoopReferenceCard,
 	LoopReferenceChip,
@@ -26,8 +27,8 @@ import { DraftReadOnlyBox, DraftTextEditor } from '@/components/shared/draft-tex
 import { FilePreview, isPreviewableFile } from '@/components/shared/file-preview'
 import { type LinkedCardsOptions, MarkdownContent } from '@/components/shared/markdown-content'
 import { ObjectPreviewMeta } from '@/components/shared/object-preview-meta'
-import { RelativeTime } from '@/components/shared/relative-time'
 import { StatusRingWord } from '@/components/shared/status-badge'
+import { WorkingMark } from '@/components/shared/working-mark'
 import { Button } from '@/components/ui/button'
 import { CopyButton } from '@/components/ui/copy-button'
 import { useActors } from '@/hooks/use-actors'
@@ -46,6 +47,7 @@ import { cn } from '@/lib/cn'
 import { statusLabel } from '@/lib/constants'
 import { clearDraftEdit } from '@/lib/draft-edits'
 import {
+	type GithubCardLink,
 	type GithubTarget,
 	type LinkedTarget,
 	type SettingsTarget,
@@ -488,11 +490,7 @@ export function LinkedObjectCard({
 					<>
 						<CardPropertiesLine
 							className="px-3 pt-3"
-							items={[
-								driverText(driver),
-								object.updatedAt ? <RelativeTime key="age" date={object.updatedAt} /> : null,
-								working ? <WorkingNow key="working" /> : null,
-							]}
+							items={[driverText(driver), working ? <WorkingMark key="working" /> : null]}
 						/>
 						<p className="px-3 pt-1 text-sm! font-semibold leading-snug! text-foreground break-words">
 							{object.title || 'Untitled'}
@@ -750,19 +748,6 @@ function DraftStatusLine({
 
 type Driver = ReturnType<typeof useDriver>
 
-/** The words "Working now" with the small pulsing dot, and nothing else: no ring on the avatar. */
-function WorkingNow({ className }: { className?: string }) {
-	return (
-		<span className={cn('inline-flex items-center gap-1 font-semibold text-brand', className)}>
-			<span
-				aria-hidden="true"
-				className="size-1.5 rounded-full bg-brand motion-safe:animate-pulse"
-			/>
-			Working now
-		</span>
-	)
-}
-
 function DriverAvatar({ driver }: { driver: Driver }) {
 	if (driver.state === 'known') {
 		return (
@@ -787,11 +772,11 @@ function DriverAvatar({ driver }: { driver: Driver }) {
 	return <span aria-hidden="true" className="size-4 shrink-0 animate-pulse rounded bg-muted" />
 }
 
-/** On a folded card: the driver's avatar, and "Working now" once the card is wide enough. */
+/** On a folded card: the driver's avatar, and the Working mark once the card is wide enough. */
 function FoldedDriver({ driver, working }: { driver: Driver; working: boolean }) {
 	return (
 		<span className="inline-flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-			{working ? <WorkingNow className="sr-only @xl:not-sr-only" /> : null}
+			{working ? <WorkingMark className="sr-only @xl:not-sr-only" /> : null}
 			{/* Narrow: only a real driver keeps its avatar, so a short title keeps its room. */}
 			<span className={cn(driver.state !== 'known' && 'hidden @sm:inline-flex')}>
 				<DriverAvatar driver={driver} />
@@ -800,11 +785,11 @@ function FoldedDriver({ driver, working }: { driver: Driver; working: boolean })
 	)
 }
 
-/** The driver as the open card's quiet line says it. */
+/** The owner as the open card's quiet line says it: the name alone, no label. */
 function driverText(driver: Driver): string | null {
-	if (driver.state === 'known') return `Driver ${driver.actor.name}`
+	if (driver.state === 'known') return driver.actor.name
 	if (driver.state === 'none') return 'Unassigned'
-	if (driver.state === 'gone') return 'Driver unknown'
+	if (driver.state === 'gone') return 'Unknown'
 	return null
 }
 
@@ -977,9 +962,32 @@ export function outsideChatLinkedCards(
 	}
 }
 
-/** `MarkdownContent`'s `linkedCards.renderGithubChip`: a link to a GitHub pull request or issue, as a chip that opens GitHub. */
-export function renderLinkedGithubChip(target: GithubTarget, href: string): ReactNode {
-	return <GithubReferenceChip target={target} href={href} />
+/**
+ * `MarkdownContent`'s `linkedCards.renderGithubChip`: a link to a GitHub pull request or issue, as a
+ * chip that opens GitHub. With `lookup` (chat, when the flag is on) the chip also shows the state once read.
+ */
+export function renderLinkedGithubChip(
+	target: GithubTarget,
+	href: string,
+	context?: { workspaceId: string; lookup: boolean },
+): ReactNode {
+	return (
+		<GithubReferenceChip
+			target={target}
+			href={href}
+			workspaceId={context?.workspaceId}
+			lookup={context?.lookup}
+		/>
+	)
+}
+
+/** `MarkdownContent`'s `linkedCards.renderGithubCard`: a GitHub link alone on its line, as its card once the state is read. */
+export function renderLinkedGithubCard(
+	link: GithubCardLink,
+	fallback: ReactNode,
+	context: { workspaceId: string },
+): ReactNode {
+	return <GithubCardOrLink workspaceId={context.workspaceId} link={link} fallback={fallback} />
 }
 
 /** `MarkdownContent`'s `linkedCards.renderSettingsChip`: a link to a settings page, as a chip wherever it stands. */

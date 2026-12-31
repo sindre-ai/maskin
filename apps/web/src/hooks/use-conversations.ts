@@ -13,6 +13,7 @@ import type {
 	UpdateConversationParticipantStateInput,
 } from '../lib/api'
 import { api } from '../lib/api'
+import { errorSentence } from '../lib/error-sentence'
 import { queryKeys } from '../lib/query-keys'
 
 const CONVERSATIONS_PAGE_SIZE = 30
@@ -125,8 +126,8 @@ export function useUpdateConversation(workspaceId: string) {
 		onSuccess: (data) => {
 			queryClient.setQueryData(queryKeys.conversations.detail(data.id), data)
 		},
-		onError: () => {
-			toast.error('Failed to rename conversation')
+		onError: (err) => {
+			toast.error(errorSentence(err, 'Failed to rename conversation'))
 		},
 		onSettled: (_data, _err, { id }) => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.all(workspaceId) })

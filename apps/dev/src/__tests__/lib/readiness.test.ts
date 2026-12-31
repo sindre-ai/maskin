@@ -153,6 +153,15 @@ describe('commit and instance id', () => {
 		expect(commitSha({ MASKIN_COMMIT_SHA: ' deadbeef ' } as NodeJS.ProcessEnv)).toBe('deadbeef')
 		expect(commitSha({} as NodeJS.ProcessEnv)).toBe('unknown')
 		expect(commitSha({ MASKIN_COMMIT_SHA: '  ' } as NodeJS.ProcessEnv)).toBe('unknown')
+		// Coolify leaves the commit out of the build, so the baked value is empty; the run-time one wins.
+		expect(
+			commitSha({ MASKIN_COMMIT_SHA: '', SOURCE_COMMIT: ' cafe123 ' } as NodeJS.ProcessEnv),
+		).toBe('cafe123')
+		expect(commitSha({ SOURCE_COMMIT: 'cafe123' } as NodeJS.ProcessEnv)).toBe('cafe123')
+		expect(
+			commitSha({ MASKIN_COMMIT_SHA: 'deadbeef', SOURCE_COMMIT: 'cafe123' } as NodeJS.ProcessEnv),
+		).toBe('deadbeef')
+		expect(commitSha({ SOURCE_COMMIT: '  ' } as NodeJS.ProcessEnv)).toBe('unknown')
 	})
 
 	it('builds the instance id from host name and commit', () => {

@@ -8,6 +8,8 @@ import { createWorkspaceWrapper } from '../../setup'
 const navigateMock = vi.fn()
 const updateActorMutate = vi.fn()
 const removeMutate = vi.fn()
+const transferMutate = vi.fn()
+const transferState = vi.hoisted(() => ({ error: null as Error | null }))
 const actorQuery = vi.hoisted(() => ({
 	value: { data: undefined, isError: false, refetch: vi.fn() } as Record<string, unknown>,
 }))
@@ -24,6 +26,12 @@ vi.mock('@/hooks/use-workspaces', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@/hooks/use-workspaces')>()),
 	useWorkspaceMembers: () => ({ data: membersMock.data }),
 	useUpdateWorkspaceMemberRole: () => ({ mutateAsync: vi.fn(), isPending: false }),
+	useTransferBillingOwnership: () => ({
+		mutate: transferMutate,
+		reset: vi.fn(),
+		isPending: false,
+		error: transferState.error,
+	}),
 	useRemoveWorkspaceMember: () => ({
 		mutate: removeMutate,
 		reset: vi.fn(),
@@ -63,6 +71,7 @@ function renderPage(actorId: string, workspace = {}) {
 beforeEach(() => {
 	vi.clearAllMocks()
 	storedActor.id = 'me'
+	transferState.error = null
 	actorQuery.value = { data: ANNA, isError: false, refetch: vi.fn() }
 	membersMock.data = [
 		{ actorId: 'me', name: 'Me Myself', type: 'human', role: 'admin', joinedAt: null },
@@ -147,6 +156,51 @@ describe('PersonDetailView', () => {
 		expect(screen.queryByRole('combobox', { name: /Role for/ })).toBeNull()
 		expect(screen.getByRole('button', { name: 'Remove from workspace' })).toBeDisabled()
 		expect(screen.getByText(/is the billing owner for this workspace/)).toBeInTheDocument()
+	})
+
+	it('shows Make billing owner only to the billing owner, on another human member', () => {
+		renderPage('anna', { billingOwnerId: 'me' })
+		expect(screen.getByRole('button', { name: 'Make billing owner' })).toBeEnabled()
+	})
+
+	it.each([
+		['viewer is not the billing owner', { billingOwnerId: 'someone-else' }],
+		['workspace has no billing owner', { billingOwnerId: null }],
+	])('hides Make billing owner when the %s', (_label, workspace) => {
+		renderPage('anna', workspace)
+		expect(screen.queryByRole('button', { name: 'Make billing owner' })).toBeNull()
+	})
+
+	it('hides Make billing owner on your own page and points to it', () => {
+		storedActor.id = 'anna'
+		renderPage('anna', { billingOwnerId: 'anna' })
+		expect(screen.queryByRole('button', { name: 'Make billing owner' })).toBeNull()
+		expect(
+			screen.getByText(/open another member's page and choose Make billing owner/),
+		).toBeInTheDocument()
+	})
+
+	it('hides Make billing owner for a non-human member', () => {
+		membersMock.data = [
+			{ actorId: 'anna', name: 'Anna Berg', type: 'agent', role: 'member', joinedAt: null },
+		]
+		renderPage('anna', { billingOwnerId: 'me' })
+		expect(screen.queryByRole('button', { name: 'Make billing owner' })).toBeNull()
+	})
+
+	it('confirms before it hands billing over', async () => {
+		renderPage('anna', { billingOwnerId: 'me' })
+		await userEvent.click(screen.getByRole('button', { name: 'Make billing owner' }))
+		expect(transferMutate).not.toHaveBeenCalled()
+		await userEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+		expect(transferMutate).toHaveBeenCalledWith('anna', expect.anything())
+	})
+
+	it('shows the server reason when the transfer is refused', async () => {
+		transferState.error = new Error('Workspace ownership limit reached for this plan')
+		renderPage('anna', { billingOwnerId: 'me' })
+		await userEvent.click(screen.getByRole('button', { name: 'Make billing owner' }))
+		expect(screen.getByRole('alert')).toHaveTextContent('Workspace ownership limit reached')
 	})
 
 	it('confirms a removal in place before it calls the server', async () => {

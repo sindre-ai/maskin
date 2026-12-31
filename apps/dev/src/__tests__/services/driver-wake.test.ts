@@ -193,3 +193,30 @@ describe('buildQueueWakePrompt', () => {
 		expect(prompt).toContain('Due now (1 of 40, the rest come with the next sweep):')
 	})
 })
+
+describe('buildWakePrompt for a goal behind pace', () => {
+	it('names the gap under the reason', () => {
+		const prompt = buildWakePrompt({
+			object: { id: 'bet-1', type: 'bet', title: 'January sales restart', status: 'active' },
+			reasons: [{ reason: 'behind_pace', changed: [] }],
+			gaps: [
+				'Paying customers: 2 of 10, should be about 5 by today, so 3 behind. Deadline 2027-01-31.',
+			],
+			nextStep: null,
+		})
+		expect(prompt).toContain('This object is behind the pace its target needs.')
+		expect(prompt).toContain('Behind the pace line:')
+		expect(prompt).toContain(
+			'- Paying customers: 2 of 10, should be about 5 by today, so 3 behind.',
+		)
+	})
+
+	it('has no gap block when none is given', () => {
+		const prompt = buildWakePrompt({
+			object: { id: 'bet-1', type: 'bet', title: 'x', status: 'active' },
+			reasons: [{ reason: 'step_overdue', changed: [] }],
+			nextStep: null,
+		})
+		expect(prompt).not.toContain('Behind the pace line')
+	})
+})

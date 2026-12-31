@@ -68,6 +68,7 @@ import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
 import { fetchServerHealth } from './services/agent-server-client'
 import { AgentStorageManager } from './services/agent-storage'
 import { ApnsSender } from './services/apns'
+import { AskEscalation } from './services/ask-escalation'
 import { BlockedToolCallsCleaner } from './services/blocked-tool-calls-cleaner'
 import { BriefCacheCleaner } from './services/brief-cache-cleaner'
 import { BriefingEmailScheduler } from './services/briefing-email-scheduler'
@@ -107,6 +108,7 @@ import { SessionRetryScheduler } from './services/session-retry-scheduler'
 import { SessionSelfHealJob } from './services/session-self-heal-job'
 import { ShadowJudgeScheduler } from './services/shadow-judge-scheduler'
 import { StageTaskCreator } from './services/stage-tasks'
+import { StalledWorkSweep } from './services/stalled-work'
 import { SupportChatEmailScheduler } from './services/support-chat-email-scheduler'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
 import { heldVoiceCallIds } from './services/voice-realtime-call'
@@ -329,7 +331,7 @@ const commentDispatcher = new CommentDispatcher(db, notifyBridge, sessionManager
 commentDispatcher.start()
 
 // Wakes the driver when its child tasks close, a blocker clears, its object is moved by someone
-// else or a decision card expires. Does nothing unless the workspace has the driver-wake flag.
+// else or a decision card expires.
 // It also hands every run that ended to the continuation, which starts the next run on a task that
 // still has an open, due next step (FEATURE_SESSION_CONTINUE=0 turns that off).
 const sessionContinuation = new SessionContinuation(db)
@@ -341,16 +343,19 @@ driverWaker.start()
 const stageTaskCreator = new StageTaskCreator(db, notifyBridge)
 stageTaskCreator.start()
 
-// Finds objects with an overdue or missing next step and wakes their driver. Only looks at
-// workspaces with the next-step-sweep flag, and is record-only there until the workspace has been
-// swept for 3 days and has the next-step-sweep-wake flag.
+// Finds objects with an overdue or missing next step and wakes their driver. Looks at every
+// workspace, and is record-only in a workspace until it has been swept there for 3 days.
 const nextStepSweep = new NextStepSweep(db, { continuation: sessionContinuation })
 nextStepSweep.start()
 
 // Carries out the default on silence of a decision card whose deadline passed with no answer.
-// Does nothing unless the workspace has the decision-default flag.
 const decisionDefaultWake = new DecisionDefaultWake(db)
 decisionDefaultWake.start()
+
+// Escalates once an ask to a person that ran out with no answer and no default, and wakes the
+// agent that asked. Does nothing unless the workspace has the ask-expiry flag.
+const askEscalation = new AskEscalation(db)
+askEscalation.start()
 
 // Marks edits, ignored drafts and reverted moves on the decision record. Plain code over events,
 // no model call. Only looks at workspaces with the decisions module.
@@ -436,6 +441,12 @@ logger.info('OAuth sweeper started')
 const sessionRetryScheduler = new SessionRetryScheduler(db)
 sessionRetryScheduler.start()
 logger.info('Session retry scheduler started')
+
+// Backup pull behind the event triggers: every 30 minutes, in code, it restarts stalled work (tasks
+// and active bets) with no session on it, lane by lane (services/stalled-work.ts). A workspace with
+// a stalled_work trigger runs it there instead. Killswitch FEATURE_BACKUP_PULL=0.
+const stalledWorkSweep = new StalledWorkSweep(db)
+stalledWorkSweep.start()
 
 // Scheduled pushes. Both only create `notifications` rows; the push fan-out (policy: quiet
 // hours, category toggles, rate limits) delivers them. Briefing: killswitch
@@ -715,6 +726,8 @@ if (process.env.NODE_ENV === 'production') {
 				sessionId: session.id,
 				image: spec.image,
 				env: spec.env,
+				// Omitted when empty (switch off): the payload stays byte-identical to today.
+				...(spec.secrets.length > 0 && { secrets: spec.secrets }),
 				memoryMib: spec.memoryMib,
 				cpus: spec.cpus,
 				sourceSessionId: session.sourceSessionId ?? undefined,
@@ -806,6 +819,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	void triggerRunner.stop()
 	commentDispatcher.stop()
 	sessionRetryScheduler.stop()
+	stalledWorkSweep.stop()
 	loopVersionPusher.stop()
 	viesSchedulerJob.stop()
 	shadowJudgeScheduler.stop()
@@ -817,6 +831,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	stageTaskCreator.stop()
 	nextStepSweep.stop()
 	decisionDefaultWake.stop()
+	askEscalation.stop()
 	decisionEvidenceSweep.stop()
 	stopMcpRateLimit()
 	purgeIdempotencyJob.stop()

@@ -5,14 +5,12 @@ import { buildActorListItem, buildSessionResponse } from '../factories'
 const {
 	useActorsMock,
 	useActiveWorkspaceSessionsMock,
-	useFeatureFlagMock,
 	useWorkspaceSessionsMock,
 	useWorkspaceSessionStatsMock,
 	trackRosterRenderedMock,
 } = vi.hoisted(() => ({
 	useActorsMock: vi.fn(),
 	useActiveWorkspaceSessionsMock: vi.fn(),
-	useFeatureFlagMock: vi.fn(),
 	useWorkspaceSessionsMock: vi.fn(),
 	useWorkspaceSessionStatsMock: vi.fn(),
 	trackRosterRenderedMock: vi.fn(),
@@ -34,9 +32,6 @@ vi.mock('@/lib/workspace-context', async (importOriginal) => ({
 
 vi.mock('@/hooks/use-loops', () => ({ useLoops: () => ({ data: [] }) }))
 vi.mock('@/hooks/use-actors', () => ({ useActors: (wsId?: string) => useActorsMock(wsId) }))
-vi.mock('@/hooks/use-feature-flag', () => ({
-	useFeatureFlag: (id: string) => useFeatureFlagMock(id),
-}))
 vi.mock('@/lib/analytics', () => ({
 	trackAgentsRosterRendered: (p: unknown) => trackRosterRenderedMock(p),
 }))
@@ -102,8 +97,6 @@ beforeEach(() => {
 	useWorkspaceSessionsMock.mockReturnValue({ data: [] })
 	useWorkspaceSessionStatsMock.mockReset()
 	useWorkspaceSessionStatsMock.mockReturnValue({ data: undefined })
-	useFeatureFlagMock.mockReset()
-	useFeatureFlagMock.mockReturnValue(false)
 	useActiveWorkspaceSessionsMock.mockReset()
 	useActiveWorkspaceSessionsMock.mockReturnValue({ data: undefined, isPending: true })
 	trackRosterRenderedMock.mockReset()

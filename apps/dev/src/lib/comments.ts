@@ -122,6 +122,17 @@ async function withdrawSupersededCards(
 }
 
 /**
+ * The caller's own comment metadata without a `via` key. The tool mark is set by the server on the
+ * event itself (see request-via.ts); a `via` sent inside metadata would sit next to the real one
+ * and an agent reading the comment could take it for the real mark.
+ */
+export function stripViaFromCommentMetadata(metadata: unknown): unknown {
+	if (metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)) return metadata
+	const { via: _via, ...rest } = metadata as Record<string, unknown>
+	return rest
+}
+
+/**
  * Core comment-creation logic: insert the `commented` event and auto-subscribe
  * the commenter + mentions. Shared by `POST /api/events` and any backend code
  * that needs to post a comment programmatically.
@@ -150,7 +161,7 @@ export async function postComment(
 				mentions: input.mentions,
 				parentEventId: input.parentEventId,
 				attachmentFileIds: input.attachmentFileIds,
-				metadata: input.metadata,
+				metadata: stripViaFromCommentMetadata(input.metadata),
 				decision: input.decision,
 				attention: input.attention,
 				...(input.authorSessionId ? { authorSessionId: input.authorSessionId } : {}),

@@ -61,6 +61,7 @@ import { getApiKey } from './auth'
 import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
 import { reportApiFailure } from './faro'
+import type { GithubLinkPreview } from './github-link'
 import { limitConcurrency } from './limit-concurrency'
 import { reportServerFailure, reportServerOk } from './server-reachability'
 import type { LinkPreview } from './web-links'
@@ -575,6 +576,22 @@ export interface ReceiptIntakeStatus {
 }
 
 export const api = {
+	// One pull request or issue of a GitHub account the workspace is connected to. The server reads
+	// it; the browser never calls GitHub. Any failure is an `{ ok: false }` reply, never an error.
+	githubLinkPreview: (
+		workspaceId: string,
+		target: { owner: string; repo: string; type: 'pull' | 'issue'; number: number },
+	) =>
+		request<GithubLinkPreview>(
+			`/github-link-lookup?${new URLSearchParams({
+				owner: target.owner,
+				repo: target.repo,
+				kind: target.type,
+				number: String(target.number),
+				client: 'web',
+			})}`,
+			{ workspaceId },
+		),
 	// The unified search endpoint: all five sources, true counts, AND matching.
 	search: {
 		query: (
@@ -611,6 +628,8 @@ export const api = {
 		get: (id: string) => request<ObjectResponse>(`/objects/${id}`),
 		graph: (id: string, workspaceId: string) =>
 			request<ObjectGraphResponse>(`/objects/${id}/graph`, { workspaceId }),
+		sessionActivity: (id: string, workspaceId: string) =>
+			request<ObjectSessionActivityResponse>(`/objects/${id}/session-activity`, { workspaceId }),
 		references: (id: string, workspaceId: string) =>
 			request<KnowledgeReferencesResponse>(`/objects/${id}/references`, { workspaceId }),
 		create: (workspaceId: string, data: CreateObjectInput) =>
@@ -916,6 +935,42 @@ export const api = {
 			}),
 	},
 
+	/**
+	 * Changes an agent asked for on a locked agent, trigger, item or flow, kept until a person approves or
+	 * rejects them (bet "Lock items against agent changes").
+	 */
+	pendingItemChanges: {
+		list: (
+			workspaceId: string,
+			filter: { entityType: PendingItemKind; entityId: string; status?: PendingItemStatus },
+		) => {
+			const query = new URLSearchParams({
+				entity_type: filter.entityType,
+				entity_id: filter.entityId,
+			})
+			if (filter.status) query.set('status', filter.status)
+			return request<{ items: PendingItemChange[] }>(`/pending-item-changes?${query}`, {
+				workspaceId,
+			})
+		},
+		/** How many are waiting for one kind of item, and which items they are on. */
+		count: (workspaceId: string, entityType: PendingItemKind) =>
+			request<{ count: number; entity_ids: string[] }>(
+				`/pending-item-changes/count?entity_type=${entityType}`,
+				{ workspaceId },
+			),
+		approve: (id: string, workspaceId: string) =>
+			request<{ id: string; status: 'approved' }>(`/pending-item-changes/${id}/approve`, {
+				method: 'POST',
+				workspaceId,
+			}),
+		reject: (id: string, workspaceId: string) =>
+			request<{ id: string; status: 'rejected' }>(`/pending-item-changes/${id}/reject`, {
+				method: 'POST',
+				workspaceId,
+			}),
+	},
+
 	/** Custom MCP servers: a workspace's own tool servers, shared with agents through grants. */
 	customMcpServers: {
 		get: (id: string, workspaceId: string) =>
@@ -1015,6 +1070,10 @@ export const api = {
 				username?: string
 				password?: string
 				email?: string
+				/** A key only: the sites its real value may go to. Replaces the list; empty clears it. */
+				allowedSites?: string[]
+				/** A key only: also swap the key into the URL query or the request body. */
+				siteSubstitution?: { query: boolean; body: boolean }
 			},
 		) =>
 			request<{ id: string; renamed: boolean; secretReplaced: boolean }>(
@@ -1364,6 +1423,8 @@ export const api = {
 			}),
 		stop: (id: string, workspaceId: string) =>
 			request<SessionResponse>(`/sessions/${id}/stop`, { method: 'POST', workspaceId }),
+		restart: (id: string, workspaceId: string) =>
+			request<SessionResponse>(`/sessions/${id}/restart`, { method: 'POST', workspaceId }),
 		pause: (id: string, workspaceId: string) =>
 			request<SessionResponse>(`/sessions/${id}/pause`, { method: 'POST', workspaceId }),
 		resume: (id: string, workspaceId: string) =>
@@ -1553,6 +1614,9 @@ export const api = {
 			}),
 		usage: (workspaceId: string) =>
 			request<BillingUsageResponse>('/billing/usage', { workspaceId }),
+		/** The same period's spend split by agent (and model, flow); each split adds up to usd_cents_used. */
+		usageBreakdown: (workspaceId: string) =>
+			request<BillingUsageBreakdownResponse>('/billing/usage/breakdown', { workspaceId }),
 		/**
 		 * The Stripe customer portal for this workspace's customer. The address is
 		 * minted per request, so there is no fixed portal link anywhere in the browser.
@@ -1588,6 +1652,13 @@ export const api = {
 		},
 		cancel: (workspaceId: string) =>
 			request<{ ok: true }>('/billing/cancel', { method: 'POST', workspaceId }),
+		/** A member who cannot change the plan asks the billing owner and the admins to do it. */
+		askOwner: (workspaceId: string) =>
+			request<{ status: 'asked' | 'already_asked'; notified: number }>('/billing/ask-owner', {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
 		dailyBudget: (workspaceId: string) =>
 			request<DailyBudgetResponse>('/billing/daily-budget', { workspaceId }),
 		setDailyBudget: (workspaceId: string, daily_budget: DailyBudget | null) =>
@@ -2516,8 +2587,13 @@ export interface BillingBuyCreditsInput {
 
 export interface LinkedInIdentityAddonLine {
 	count: number
-	unit_price_usd_cents: number
-	monthly_total_usd_cents: number
+	// Per-identity monthly price as Stripe charges it, in the currency's minor
+	// unit. Null together when the Stripe price could not be read.
+	unit_price_cents: number | null
+	currency: string | null
+	monthly_total_cents: number | null
+	// The free trial on the add-on's own Stripe subscription; null when it is not trialing.
+	trial?: StripeTrial | null
 }
 
 export interface TrialSetupResponse {
@@ -2552,7 +2628,7 @@ export interface BillingUsageResponse {
 	// Always false now that the top-up is closed; the "Buy usage credits" entry
 	// points are hidden on false.
 	credit_topup_available: boolean
-	// $49/connected LinkedIn identity/month, shown as its own SKU on the plan
+	// Per connected LinkedIn identity/month, priced from Stripe, shown as its own SKU on the plan
 	// surface — see apps/dev/src/lib/linkedin-addon.ts. Null when the workspace has no
 	// connected linkedin-unipile credentials or is enterprise. Deliberately separate from
 	// `credit_balance_cents` and `usd_cents_used`: connectivity and inference
@@ -2560,6 +2636,38 @@ export interface BillingUsageResponse {
 	linkedin_identity_addon: LinkedInIdentityAddonLine | null
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	trial_state?: 'awaiting_card' | 'started' | null
+	// Only for a plain member who cannot change the plan, in a workspace with the
+	// ask-billing-owner flag: who to ask. Absent for everyone else.
+	ask_owner?: { owner_name: string | null }
+	// A paid plan that starts with a Stripe trial: when it ends and the first charge as Stripe
+	// reports it. Null when the subscription is not trialing. `status` still reads active.
+	trial?: StripeTrial | null
+}
+
+export interface StripeTrial {
+	// Unix seconds.
+	ends_at: number
+	// Null when no charge is coming or Stripe could not say.
+	first_charge: {
+		amount_minor: number
+		// The same invoice before VAT; equals amount_minor when Stripe added no VAT.
+		amount_excl_tax_minor: number
+		// Lowercase ISO 4217 code.
+		currency: string
+	} | null
+}
+
+export interface BillingUsageSplit {
+	rows: { id: string | null; name: string; usd_cents: number }[]
+	/** Everything past the top rows, so rows plus this add up to usd_cents_used. */
+	other_usd_cents: number
+}
+
+export interface BillingUsageBreakdownResponse {
+	usd_cents_used: number
+	by_model: BillingUsageSplit
+	by_agent: BillingUsageSplit
+	by_flow: BillingUsageSplit
 }
 
 // Types derived from backend response schemas
@@ -2648,6 +2756,17 @@ export interface ObjectResponse {
 	// surfaces (e.g. board) that don't hydrate it — clients read both as "no
 	// ring".
 	active_session_state?: string | null
+	// Newest session started for this object. Detail endpoint only (the graph's connected objects
+	// omit it); null when there is none or the caller may not read it.
+	last_session?: {
+		id: string
+		status: string
+		agent_id: string
+		started_at: string | null
+		failure_reason: string | null
+		chat_id: string | null
+		created_by_actor_id: string
+	} | null
 	createdBy: string
 	createdAt: string | null
 	updatedAt: string | null
@@ -2960,6 +3079,8 @@ export interface UpdateActorInput {
 	default_workspace_id?: string | null
 	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
 	mailbox?: string | null
+	/** The Lock switch: while true an agent cannot change this agent. Only a person can set it. */
+	edit_locked?: boolean
 	/** Agents only. Replaces the whole list: up to 10 tags of 40 characters. */
 	tags?: string[]
 }
@@ -3086,6 +3207,25 @@ export interface RelationshipResponse {
 	createdAt: string | null
 }
 
+/** One session started for an object (GET /objects/:id/session-activity), newest first. */
+export interface ObjectSessionActivityRow {
+	session_id: string
+	agent_id: string
+	status: string
+	started_at: string | null
+	finished_at: string | null
+	outcome: 'completed' | 'failed' | 'timeout' | 'stopped' | null
+	failure_reason: string | null
+	/** The latest comment the session posted on the object. Null when it posted none. */
+	result: { event_id: number; text: string } | null
+	/** False once the session's logs are past the 30 day cleanup. */
+	logs_kept: boolean
+}
+
+export interface ObjectSessionActivityResponse {
+	sessions: ObjectSessionActivityRow[]
+}
+
 export interface ObjectGraphResponse {
 	object: ObjectResponse
 	relationships: RelationshipResponse[]
@@ -3124,6 +3264,32 @@ export interface CreateRelationshipInput {
 	type: string
 }
 
+/** An 'object' is an item of any type, a flow included. */
+export type PendingItemKind = 'agent' | 'trigger' | 'object' | 'skill'
+export type PendingItemStatus = 'pending' | 'approved' | 'rejected' | 'void'
+
+/** One field of a change waiting for a person: the stored value now and the one asked for. */
+export interface PendingItemFieldChange {
+	field: string
+	old: unknown
+	/** Null for a reset, which puts the agent back to its factory values. */
+	new: unknown
+}
+
+export interface PendingItemChange {
+	id: string
+	entity_type: PendingItemKind
+	entity_id: string
+	operation: string
+	status: PendingItemStatus
+	proposed_by: string | null
+	proposed_by_name: string | null
+	proposed_at: string
+	resolved_by: string | null
+	resolved_at: string | null
+	changes: PendingItemFieldChange[]
+}
+
 export interface CreateTriggerInput {
 	name: string
 	type: 'cron' | 'event' | 'reminder'
@@ -3139,6 +3305,8 @@ export interface UpdateTriggerInput {
 	action_prompt?: string
 	target_actor_id?: string
 	enabled?: boolean
+	/** The Lock switch: while true an agent cannot change this trigger. Only a person can set it. */
+	edit_locked?: boolean
 }
 
 /** One DNS record the customer must add to verify the sending / receiving
@@ -3467,6 +3635,8 @@ export interface WorkspaceSkillListItem {
 	// values fall through to the single-file render path.
 	isFolder?: boolean
 	fileCount?: number | null
+	/** True while a person has Lock on: an agent's change waits for a person to approve it. */
+	edit_locked?: boolean
 	createdBy: string | null
 	createdAt: string
 	updatedAt: string
@@ -3496,7 +3666,9 @@ export interface CreateWorkspaceSkillInput {
 
 export interface UpdateWorkspaceSkillInput {
 	name?: string
-	content: string
+	/** Left out when only the Lock switch is sent. */
+	content?: string
+	edit_locked?: boolean
 }
 
 export interface FileListItem {
@@ -3730,6 +3902,8 @@ export interface MessageFinalOutput {
 export interface MessageQuestionOption {
 	label: string
 	description?: string
+	/** The agent's suggested choice. A label ending in "(Recommended)" counts too. */
+	recommended?: boolean
 }
 
 export interface MessageQuestionItem {
@@ -3919,6 +4093,8 @@ export interface MessageQuestionAnswered {
 }
 
 export interface MessageMetadata {
+	/** Backend-owned: the outside tool (a key such as claude_code) that wrote this through MCP, shown as "via Claude". */
+	via?: string
 	attachments?: MessageAttachment[]
 	mentions?: string[]
 	context_objects?: MessageContextObject[]

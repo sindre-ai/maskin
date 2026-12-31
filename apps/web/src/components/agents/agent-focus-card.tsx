@@ -1,17 +1,15 @@
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useDuration } from '@/hooks/use-duration'
-import { useCreateSession, useStopSession } from '@/hooks/use-sessions'
+import { useCreateSession } from '@/hooks/use-sessions'
 import type { ActorResponse, SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { formatDurationCoarse } from '@/lib/format-duration'
 import { toastSessionCreateError } from '@/lib/session-errors'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useNavigate } from '@tanstack/react-router'
 
 /**
- * The failed-run banner and the Working-now card share one plate: a status dot, a bold
+ * The failed-run banner's plate: a status dot, a bold
  * line, a muted line, and the actions at the right (below the text on a phone).
  */
 function FocusPlate({
@@ -121,68 +119,6 @@ export function AgentFailedBanner({
 					>
 						See log
 					</Button>
-				</>
-			}
-		/>
-	)
-}
-
-/** The run in progress: Watch opens it, Message goes to the agent's chat, Stop ends it. */
-export function AgentWorkingNowCard({
-	session,
-	title,
-	onWatch,
-	onMessage,
-}: {
-	session: SessionResponse
-	/** What the run is called: its trigger's name or the first line of its prompt. */
-	title: string
-	onWatch: () => void
-	onMessage: () => void
-}) {
-	const { workspaceId } = useWorkspace()
-	const stop = useStopSession(workspaceId)
-	const canWrite = useCanWrite()
-	const duration = useDuration(session.startedAt, formatDurationCoarse)
-
-	return (
-		<FocusPlate
-			role="status"
-			testId="agent-working-now"
-			tone="live"
-			dotClassName="bg-success"
-			label="Working now"
-			title={title}
-			detail={duration ? `Running for ${duration}` : null}
-			actions={
-				<>
-					<Button
-						size="sm"
-						variant="ghost"
-						className="h-[30px] px-3 text-sm font-semibold text-brand hover:bg-transparent hover:text-brand-hover"
-						onClick={onWatch}
-					>
-						Watch
-					</Button>
-					<Button
-						size="sm"
-						variant="ghost"
-						className="h-[30px] px-3 text-sm font-semibold hover:bg-transparent"
-						onClick={onMessage}
-					>
-						Message
-					</Button>
-					<ViewerTooltip>
-						<Button
-							size="sm"
-							variant="ghost"
-							className="h-[30px] px-3 text-sm font-semibold text-muted-foreground hover:bg-transparent hover:text-foreground"
-							onClick={() => stop.mutate(session.id)}
-							disabled={stop.isPending || !canWrite}
-						>
-							{stop.isPending ? 'Stopping…' : 'Stop'}
-						</Button>
-					</ViewerTooltip>
 				</>
 			}
 		/>

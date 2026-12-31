@@ -6,6 +6,7 @@ import {
 } from '@/components/agents/agent-portrait-card'
 import { AgentTags } from '@/components/agents/agent-tags'
 import { ActorAvatar, getActorInitials } from '@/components/shared/actor-avatar'
+import { EditLockToggle } from '@/components/shared/edit-lock-toggle'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
@@ -15,6 +16,7 @@ import { useLoops } from '@/hooks/use-loops'
 import { useWorkspaceMembers } from '@/hooks/use-workspaces'
 import type { ActorResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { ACTOR_DESCRIPTION_MAX_LENGTH, ACTOR_INITIALS_MAX_LENGTH } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
@@ -52,7 +54,10 @@ export function AgentDetailHeader({
 	const save = (data: { name?: string; description?: string; initials?: string }, label: string) =>
 		updateActor.mutate(
 			{ id: agent.id, data },
-			{ onError: () => toast.error(`Couldn't save ${label} for ${agent.name}`) },
+			{
+				onError: (err) =>
+					toast.error(errorSentence(err, `Couldn't save ${label} for ${agent.name}`)),
+			},
 		)
 
 	return (
@@ -93,6 +98,17 @@ export function AgentDetailHeader({
 					<span className="text-[13px]">
 						<AgentStatusPill status={portrait} pulse />
 					</span>
+					<EditLockToggle
+						itemLabel="agent"
+						locked={agent.edit_locked === true}
+						pending={updateActor.isPending}
+						onChange={(next) =>
+							updateActor.mutate(
+								{ id: agent.id, data: { edit_locked: next } },
+								{ onError: () => toast.error(`Couldn't change the lock for ${agent.name}`) },
+							)
+						}
+					/>
 				</div>
 				{showOwns && (
 					<p className="flex items-baseline gap-1.5 text-[15px] text-muted-foreground">

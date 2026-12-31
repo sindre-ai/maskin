@@ -109,7 +109,9 @@ export function withSharedProperties<
 			paying: false,
 			...(area ? { feature_area: area } : {}),
 			...properties,
-			surface: 'web',
+			// Always the browser, except an answer that came from a link in the daily mail, which
+			// says so (see cameFromEmail in analytics.ts). No other value gets through.
+			surface: properties.surface === 'email' ? 'email' : 'web',
 			site_area: siteAreaForPath(eventPathname(properties)),
 		},
 	} as T

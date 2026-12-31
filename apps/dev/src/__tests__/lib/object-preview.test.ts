@@ -486,6 +486,7 @@ describe('deliverables declarations, matching', () => {
 				.map((k) => k.deliverable.kind)
 				.sort(),
 		).toEqual([
+			'compliance_declaration',
 			'email',
 			'facebook_post',
 			'instagram_post',

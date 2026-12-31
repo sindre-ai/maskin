@@ -134,14 +134,14 @@ struct NewChatSheet: View {
 				model: composer,
 				config: MaskinComposerConfig(
 					variant: .floating, placeholder: NewConversationCopy.placeholder(for: recipients),
-					// Live is the + menu's "Live conversation" row, as in every other chat.
+					// Live is the black disc beside dictation, as in every chat with an agent.
 					goLive: liveLead == nil ? nil : { Task { await send(live: true) } },
 					suggestions: { query in
 						MentionTrigger.candidates(
 							query: query, participants: recipients, workspace: store.actors,
 							selfID: currentActorID ?? "", excluding: Set(composer.mentions.map(\.id)))
 					},
-					inConversation: Set(draft.recipientIDs)),
+					inConversation: Set(draft.recipientIDs), liveAsDisc: true),
 				onSend: { Task { await send() } })
 		}
 		.padding(.horizontal, MaskinSpace.s7)

@@ -715,6 +715,52 @@ export const mandates = pgTable(
 export type Mandate = typeof mandates.$inferSelect
 
 /**
+ * A change an agent asked for on a locked item, kept until a person approves or rejects it (bet
+ * "Lock items against agent changes", task "Approve one exact change"). One live proposal per item:
+ * a newer one voids the older one. The payload is the stored request, with tool secrets masked.
+ * Not tied to the item by a foreign key: the item may be an agent, trigger, object or skill, and a
+ * delete of the item must not be blocked by, or lose, its history here.
+ */
+export const pendingItemChanges = pgTable(
+	'pending_item_changes',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		entityType: text('entity_type').$type<'agent' | 'trigger' | 'object' | 'skill'>().notNull(),
+		entityId: text('entity_id').notNull(),
+		operation: text('operation').notNull(),
+		payload: jsonb('payload').notNull(),
+		proposedBy: uuid('proposed_by').references(() => actors.id, { onDelete: 'set null' }),
+		proposedAt: timestamp('proposed_at', { withTimezone: true }).notNull().defaultNow(),
+		contentHash: text('content_hash').notNull(),
+		status: text('status')
+			.$type<'pending' | 'approved' | 'rejected' | 'void'>()
+			.notNull()
+			.default('pending'),
+		resolvedBy: uuid('resolved_by').references(() => actors.id, { onDelete: 'set null' }),
+		resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+	},
+	(t) => [
+		// A newer proposal replaces the older one, which goes void in the same write.
+		uniqueIndex('pending_item_changes_one_pending_uniq')
+			.on(t.entityType, t.entityId)
+			.where(sql`${t.status} = 'pending'`),
+		index('pending_item_changes_workspace_status_idx').on(t.workspaceId, t.status, t.entityType),
+		check(
+			'pending_item_changes_entity_type_enum',
+			sql`${t.entityType} IN ('agent', 'trigger', 'object', 'skill')`,
+		),
+		check(
+			'pending_item_changes_status_enum',
+			sql`${t.status} IN ('pending', 'approved', 'rejected', 'void')`,
+		),
+	],
+)
+export type PendingItemChange = typeof pendingItemChanges.$inferSelect
+
+/**
  * One allowed send that waits for its release time (the undo window). The sweep releases due
  * rows with the database clock; a cancel moves the same status column, so only one of them wins.
  * The row remembers the mandate row the action came from and the drop a cancel made to it (once
@@ -1566,7 +1612,7 @@ export const nextStepSweepClaims = pgTable(
 		index('next_step_sweep_claims_workspace_created_idx').on(t.workspaceId, t.createdAt),
 		check(
 			'next_step_sweep_claims_reason_check',
-			sql`${t.reason} in ('step_overdue', 'no_next_step', 'task_ready')`,
+			sql`${t.reason} in ('step_overdue', 'no_next_step', 'task_ready', 'behind_pace')`,
 		),
 		check('next_step_sweep_claims_mode_check', sql`${t.mode} in ('recorded', 'woken', 'refused')`),
 	],
@@ -2508,6 +2554,11 @@ export const workItems = pgTable(
 		blockedReason: text('blocked_reason'),
 		blockedQuestion: text('blocked_question'),
 		lastOutcome: jsonb('last_outcome').$type<WorkItemOutcome>(),
+		// What the running agent said it did and what is left (report_work). Survives the close, so
+		// a retry can read it. Added in migration 0212.
+		progress: jsonb('progress').$type<WorkItemProgress>(),
+		// Fingerprint of the facts of the last attempt that got a continue verdict. Added in 0209.
+		continueSig: text('continue_sig'),
 		startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
 		closedAt: timestamp('closed_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -2533,7 +2584,7 @@ export const workItems = pgTable(
 		check('work_items_mode_check', sql`${t.mode} IN ('shadow', 'enforce')`),
 		check(
 			'work_items_cause_check',
-			sql`${t.cause} IN ('trigger_event', 'trigger_cron', 'trigger_reminder', 'mention', 'human_comment', 'human_gate', 'handoff', 'manual', 'notification_response', 'sla_stale', 'no_dispatch_path', 'backfill')`,
+			sql`${t.cause} IN ('trigger_event', 'trigger_cron', 'trigger_reminder', 'mention', 'human_comment', 'human_gate', 'handoff', 'manual', 'notification_response', 'sla_stale', 'no_dispatch_path', 'backfill', 'continue')`,
 		),
 	],
 )
@@ -2563,6 +2614,25 @@ export interface WorkItemOutcome {
 	summary: string | null
 	produced_object_ids?: string[]
 	reported_by: 'platform' | 'agent'
+	// The independent verdict on the attempt (bet Judge and budget per attempt). One per item: a
+	// second write updates these fields, it never adds a second verdict.
+	judge_label?: 'done' | 'continue' | 'blocked' | 'failed'
+	// What the agent said about itself through report_work, null when it never called it.
+	self_report?: 'done' | 'continue' | 'blocked' | null
+	// A short code saying why the judge chose the label (facts agree, model decided, and so on).
+	judge_reason?: string
+	// 'facts' when the cheap check settled it, 'model' when the classifier decided.
+	judge_source?: 'facts' | 'model'
+}
+
+/** The progress note an agent writes with report_work: capped text, ids and names only. */
+export interface WorkItemProgress {
+	done: string | null
+	left: string | null
+	branch: string | null
+	files: string[]
+	self_report: 'done' | 'continue' | 'blocked' | null
+	updated_at: string
 }
 
 // ── Files ─────────────────────────────────────────────────────────────────
