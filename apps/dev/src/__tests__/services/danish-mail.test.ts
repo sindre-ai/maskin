@@ -91,7 +91,7 @@ describe('flow activity email in Danish', () => {
 			language: 'da',
 		})
 		expect(mail.subject).toBe('Ugentlig research: 2 kørsler er færdige')
-		expect(mail.text).toContain("Researcher er færdig med 'Konkurrentoverblik'")
+		expect(mail.text).toContain('Researcher er færdig med »Konkurrentoverblik«')
 		expect(mail.text).toContain('Writer er færdig med en opgave')
 		expect(mail.text).toContain('Åbn flowet:')
 		expect(mail.text).toContain('Stop disse e-mails:')
