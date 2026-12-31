@@ -294,3 +294,23 @@ export const INTEGRATION_SKILLS: readonly SeedSkill[] = [
 	MICROSOFT_365_SKILL,
 	WORDPRESS_SITE_SKILL,
 ]
+
+/**
+ * A skill a person wrote by hand in a workspace that belongs to one custom tool server, saved key or
+ * login. It is not created by the sync (the text is the workspace's own), only tied by name: an
+ * agent with access to the named server gets the skill staged when the workspace has it, and
+ * nothing happens in a workspace that does not. Custom tool servers match only here, never on a
+ * seeded skill, because a server of the same name may carry other tools than that skill describes.
+ */
+export interface LinkedSkill {
+	/** The workspace skill's name. */
+	name: string
+	/** The key the entry is filed under. */
+	integration: string
+	/** Names of the custom tool server, saved key or login it belongs to. The key itself counts too. */
+	credentialNames?: string[]
+}
+
+export const LINKED_INTEGRATION_SKILLS: readonly LinkedSkill[] = [
+	{ name: 'lemlist-connection', integration: 'lemlist' },
+]

@@ -1,4 +1,9 @@
-import { INTEGRATION_SKILLS, parseSkillMd, skillNameSchema } from '@maskin/shared'
+import {
+	INTEGRATION_SKILLS,
+	LINKED_INTEGRATION_SKILLS,
+	parseSkillMd,
+	skillNameSchema,
+} from '@maskin/shared'
 import { describe, expect, it } from 'vitest'
 import { buildAccessPreamble } from '../../../lib/integrations/access-preamble'
 import type { ActorIntegrationAccess } from '../../../lib/integrations/agent-access'
@@ -93,8 +98,48 @@ describe('integration skills', () => {
 		).toBe(0)
 	})
 
-	it('does not match a custom tool server by its name', () => {
+	it('does not match a custom tool server to a seeded skill by its name', () => {
 		expect(integrationSkillsFor([row('custom-mcp', 'read', 'registered', 'Hubspot')]).size).toBe(0)
+	})
+
+	it('names the linked skill for a custom tool server, ignoring case and a trailing part', () => {
+		const expected = new Map([['lemlist', 'lemlist-connection']])
+		expect(
+			integrationSkillsFor([row('custom-mcp', 'read_write', 'registered', 'Lemlist')]),
+		).toEqual(expected)
+		expect(
+			integrationSkillsFor([row('custom-mcp', 'read', 'registered', 'lemlist (sales)')]),
+		).toEqual(expected)
+	})
+
+	it('names nothing for a custom tool server with another name, no name or no access', () => {
+		expect(integrationSkillsFor([row('custom-mcp', 'read', 'registered', 'Higgsfield')]).size).toBe(
+			0,
+		)
+		expect(integrationSkillsFor([row('custom-mcp', 'read', 'registered', null)]).size).toBe(0)
+		expect(integrationSkillsFor([row('custom-mcp', 'none', 'registered', 'Lemlist')]).size).toBe(0)
+	})
+
+	it('puts the load-the-skill line on a custom tool server that has a skill, and adds no line for one that has none', () => {
+		const rows = [
+			row('custom-mcp', 'read_write', 'registered', 'Lemlist'),
+			row('custom-mcp', 'read_write', 'registered', 'Higgsfield'),
+		]
+		const block = buildAccessPreamble(rows, { integrationSkills: integrationSkillsFor(rows) })
+		expect(block).toContain(
+			'- Lemlist: a custom tool server. Load the skill named lemlist-connection before using its tools.',
+		)
+		expect(block).not.toContain('Higgsfield')
+		// Without staged skills nothing about a custom server is said, as before.
+		expect(buildAccessPreamble(rows)).toBe('')
+	})
+
+	it('keeps every linked skill name valid and apart from the seeded ones', () => {
+		for (const linked of LINKED_INTEGRATION_SKILLS) {
+			expect(skillNameSchema.safeParse(linked.name).success).toBe(true)
+			expect(INTEGRATION_SKILLS.map((s) => s.name)).not.toContain(linked.name)
+			expect(INTEGRATION_SKILLS.map((s) => s.integration)).not.toContain(linked.integration)
+		}
 	})
 
 	it('puts the load-the-skill line on the line of a saved login', () => {
