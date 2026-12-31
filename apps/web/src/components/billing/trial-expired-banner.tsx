@@ -1,3 +1,4 @@
+import { AskBillingOwnerButton } from '@/components/billing/ask-billing-owner-button'
 import { PLAN_NAME, PlanPicker, type SellablePlan } from '@/components/billing/plan-picker'
 import { BuyCreditsDialog } from '@/components/settings/buy-credits-dialog'
 import { Button } from '@/components/ui/button'
@@ -81,14 +82,18 @@ export function TrialExpiredBanner({ workspaceId }: { workspaceId: string }) {
 					<AlertTriangle size={14} className="shrink-0" />
 					<span>{bannerText(expiredPlan)}</span>
 				</div>
-				<Button
-					size="sm"
-					variant="outline"
-					onClick={() => setDialogOpen(true)}
-					className="shrink-0"
-				>
-					Check billing
-				</Button>
+				{usage?.ask_owner ? (
+					<AskBillingOwnerButton workspaceId={workspaceId} ownerName={usage.ask_owner.owner_name} />
+				) : (
+					<Button
+						size="sm"
+						variant="outline"
+						onClick={() => setDialogOpen(true)}
+						className="shrink-0"
+					>
+						Check billing
+					</Button>
+				)}
 			</ExpiredBar>
 			<PlanExpiredDialog
 				workspaceId={workspaceId}

@@ -45,8 +45,8 @@ struct ConversationListView: View {
 	@State private var undoOffer: UndoOffer?
 	@State private var expandedPeople: Set<String> = []
 	@State private var expandedSections: Set<String> = []
-	/// "Show all pinned" was tapped: the Pinned section lists every pinned chat, not the first four.
-	@State private var pinnedExpanded = false
+	/// Sections folded behind their header's chevron (Pinned and Today), by group id.
+	@State private var foldedGroups: Set<String> = []
 	@State private var menuTarget: TeamRowMenuTarget?
 	@State private var deleteTarget: DeleteTarget?
 
@@ -313,7 +313,7 @@ struct ConversationListView: View {
 			($0.activityDate ?? .distantPast) > ($1.activityDate ?? .distantPast)
 		}
 		ForEach(rows) { c in
-			ChatListRowV2(conversation: c, currentActorID: currentActorID, now: now)
+			ChatListRowV2(conversation: c, currentActorID: currentActorID, now: now, showsTime: true)
 				.rowChrome()
 				.tag(c.id)
 		}
@@ -338,19 +338,24 @@ struct ConversationListView: View {
 		if store.phase != .loaded, store.conversations.isEmpty {
 			ChatListSkeleton().plainRow()
 		}
-		let pinnedCut = ChatListLayout.collapsingPinned(groups, expanded: pinnedExpanded)
-		ForEach(pinnedCut.groups) { group in
+		ForEach(groups) { group in
+			let folded = foldedGroups.contains(group.id)
 			Section {
-				ForEach(group.items) { c in
-					v2Row(c, isLast: c.id == groups.last?.items.last?.id, now: now)
-				}
-				if group.section == .pinned, pinnedCut.hidden > 0 {
-					pinnedToggle(label: "Show all pinned", detail: "\(pinnedCut.hidden) more", symbol: "chevron.down")
-				} else if group.section == .pinned, pinnedExpanded, group.items.count > ChatListLayout.pinnedLimit {
-					pinnedToggle(label: "Show fewer pinned", detail: nil, symbol: "chevron.up")
+				if !folded {
+					ForEach(group.items) { c in
+						v2Row(c, isLast: c.id == groups.last?.items.last?.id, now: now)
+					}
 				}
 			} header: {
-				if !group.label.isEmpty { ChatListGroupHeader(label: group.label) }
+				if !group.label.isEmpty {
+					ChatListGroupHeader(
+						label: group.label, folds: ChatListLayout.isCollapsible(group), folded: folded
+					) {
+						withAnimation(MaskinMotion.standard) {
+							if folded { foldedGroups.remove(group.id) } else { foldedGroups.insert(group.id) }
+						}
+					}
+				}
 			}
 		}
 		if groups.isEmpty, store.phase == .loaded {
@@ -358,38 +363,12 @@ struct ConversationListView: View {
 		}
 	}
 
-	/// The row at the end of a long Pinned section: opens it to every pinned chat, or folds it back.
-	private func pinnedToggle(label: String, detail: String?, symbol: String) -> some View {
-		Button {
-			withAnimation(MaskinMotion.standard) { pinnedExpanded.toggle() }
-		} label: {
-			HStack(spacing: MaskinSpace.s4) {
-				Text(label)
-					.font(MaskinTypeface.sans(MaskinFontSize.t15, weight: .semibold, relativeTo: .subheadline))
-					.foregroundStyle(MaskinColor.ink)
-				if let detail {
-					Text(detail)
-						.font(MaskinTypeface.sans(MaskinFontSize.t13, relativeTo: .footnote))
-						.foregroundStyle(MaskinColor.ink4)
-				}
-				Spacer(minLength: 0)
-				Image(systemName: symbol)
-					.maskinSymbol(MaskinFontSize.t13, weight: .semibold)
-					.foregroundStyle(MaskinColor.ink5)
-					.accessibilityHidden(true)
-			}
-			.frame(minHeight: MaskinSpace.touchMin)
-			.contentShape(Rectangle())
-		}
-		.buttonStyle(.maskinPressed)
-		.plainRow(insets: EdgeInsets(top: 0, leading: MaskinSpace.s9, bottom: 0, trailing: MaskinSpace.s9))
-	}
-
 	private func v2Row(_ c: ConversationSummary, isLast: Bool, now: Date) -> some View {
 		ChatListRowV2(
 			conversation: c, currentActorID: currentActorID, now: now,
-			threadUnread: store.threadUnreadByChat[c.id] ?? 0)
+			threadUnread: store.threadUnreadByChat[c.id] ?? 0, showsTime: store.listGroupBy != .date)
 			.rowChrome()
+			.listRowBackground(selectedPill(c.id))
 			.tag(c.id)
 			// Swipe right: Retry on a chat that stopped.
 			.swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -437,6 +416,18 @@ struct ConversationListView: View {
 				}
 			}
 			.onAppear { if isLast { Task { await store.loadMore() } } }
+	}
+
+	/// The open chat on the iPad is a rounded filled pill. An outline is for keyboard focus only.
+	@ViewBuilder
+	private func selectedPill(_ id: String) -> some View {
+		if ShellIdiom.isPad, selection == id, !picking.isActive {
+			RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous)
+				.fill(MaskinSurface.fill)
+				.padding(.horizontal, MaskinSpace.s4)
+		} else {
+			Color.clear
+		}
 	}
 
 	/// Archive: the existing archive (still tracked as done, so past counts line up). The toast offers Undo for six seconds.

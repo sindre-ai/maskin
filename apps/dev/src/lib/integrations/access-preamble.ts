@@ -150,8 +150,20 @@ export function buildAccessPreamble(
 			continue
 		}
 		if (row.providerMode !== 'registered') continue
-		// A custom tool server is simply there or not; it has no levels to explain.
-		if (row.provider === CUSTOM_MCP_PROVIDER) continue
+		// A custom tool server is simply there or not; it has no levels to explain. It is named only
+		// when a skill comes with it, so the agent loads that skill before using its tools.
+		if (row.provider === CUSTOM_MCP_PROVIDER) {
+			const key = integrationKeyFor(row)
+			const skill = key ? integrationSkills?.get(key) : undefined
+			const label = row.displayName?.trim()
+			if (skill && label) {
+				saved.push({
+					label,
+					line: `${label}: a custom tool server. Load the skill named ${skill} before using its tools.`,
+				})
+			}
+			continue
+		}
 		const levels = byProvider.get(row.provider) ?? new Set<AgentAccess>()
 		levels.add(row.access)
 		byProvider.set(row.provider, levels)

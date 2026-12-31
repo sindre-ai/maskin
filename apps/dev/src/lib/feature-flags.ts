@@ -28,6 +28,16 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates asking the billing owner when a member cannot change the plan (task [Add Ask billing owner for blocked members](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/6e230ccd-e57f-4e2c-b46a-3d2fd6aacca9)).
+	 * Workspace-scoped: read with isFlagEnabledForWorkspace in routes/billing.ts and
+	 * services/plan-limit-email.ts. Off means the usage read carries no ask_owner field, so the
+	 * banners keep the plan button; POST /api/billing/ask-owner answers 404; and the plan-used-up mail
+	 * goes to exactly the people it goes to today (the billing owner, or up to five owners). On means
+	 * a plain member sees Ask <owner>, and that mail also reaches every other human owner and admin
+	 * (at most ten people, one mail per address). Retire once it is on for everyone.
+	 */
+	ASK_BILLING_OWNER: 'ask-billing-owner',
+	/**
 	 * Gates the Lock switch on the agent, trigger, item and flow pages (bet [Lock items against agent
 	 * changes](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0805df38-055d-4057-88ed-9553e6ef9b83)).
 	 * Actor-scoped, frontend only: read once, in the toggle component. Off means no switch is drawn

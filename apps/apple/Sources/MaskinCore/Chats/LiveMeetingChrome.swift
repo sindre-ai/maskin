@@ -6,7 +6,7 @@ public enum LiveCallOrigin: Equatable, Sendable {
 	case thread, ownThread
 }
 
-/// One edge of a live call as the thread draws it: `LIVE MEETING · STARTED 14:02`.
+/// One edge of a live call as the thread draws it: `Live call started 14:02`.
 public struct LiveCallDivider: Equatable, Sendable, Identifiable {
 	public enum Edge: String, Sendable { case started, ended }
 
@@ -44,9 +44,9 @@ public enum LiveMeetingChrome {
 		}
 	}
 
-	/// "LIVE MEETING · STARTED 14:02", 24-hour local time.
+	/// "Live call started 14:02", 24-hour local time. Sentence case, like every other divider (spec W1).
 	public static func dividerLabel(_ edge: LiveCallDivider.Edge, at date: Date, calendar: Calendar = .current) -> String {
-		"LIVE MEETING · \(edge.rawValue.uppercased()) \(format("HH:mm", date, calendar))"
+		"Live call \(edge.rawValue) \(format("HH:mm", date, calendar))"
 	}
 
 	private static func format(_ pattern: String, _ date: Date, _ calendar: Calendar) -> String {
