@@ -252,9 +252,7 @@ describe('every ask to a person expires', () => {
 			const ended = await db
 				.select({ data: events.data })
 				.from(events)
-				.where(
-					and(eq(events.entityId, obj.id), eq(events.action, COMMENT_ANSWER_RECORDED_ACTION)),
-				)
+				.where(and(eq(events.entityId, obj.id), eq(events.action, COMMENT_ANSWER_RECORDED_ACTION)))
 			expect(ended).toHaveLength(1)
 			expect(ended[0]?.data).toMatchObject({
 				commentEventId: Number(card.id),
