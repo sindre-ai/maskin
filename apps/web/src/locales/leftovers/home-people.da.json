@@ -140,6 +140,6 @@
 	"home.pulse.status.resolved": "Løst",
 	"home.pulse.type.alert": "Advarsel",
 	"home.pulse.type.good_news": "Gode nyheder",
-	"home.pulse.type.needs_input": "Agent har brug for dig",
+	"home.pulse.type.needs_input": "Agent venter på dig",
 	"home.pulse.type.recommendation": "Mønster fundet"
 }

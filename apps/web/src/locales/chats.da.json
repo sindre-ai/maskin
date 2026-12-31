@@ -688,7 +688,7 @@
 	"linkedPane.itemsAndFilesThatMessages": "Emner og filer, som beskeder linker til, eller som agenter laver i denne chat, vises her.",
 	"linkedPane.jumpToMessage": "Gå til besked",
 	"linkedPane.linkedItems": "Linkede emner",
-	"linkedPane.nothingHereYet": "Her er endnu ingenting",
+	"linkedPane.nothingHereYet": "Her er ingenting endnu",
 	"mcpServerRequestCard.access": "Adgang",
 	"mcpServerRequestCard.add": "Tilføj",
 	"mcpServerRequestCard.addName": "Tilføj {{name}}",
