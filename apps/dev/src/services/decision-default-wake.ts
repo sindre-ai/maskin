@@ -20,8 +20,8 @@
  * tick tries again; one the daily budget or cap refused stays claimed and is logged.
  *
  * The wake goes through startSession(), so the cap, the back-off and the daily budget in
- * self-start-limits.ts apply (start_reason `driver_wake`). DriverWaker leaves these cards alone
- * (see scanExpiredDecisions), so the agent is woken once, not twice.
+ * self-start-limits.ts apply (start_reason `driver_wake`). AskEscalation leaves these cards alone,
+ * so the agent is woken once, not twice.
  */
 import type { Database } from '@maskin/db'
 import { events, actors, forYouWithdrawals, objects } from '@maskin/db/schema'

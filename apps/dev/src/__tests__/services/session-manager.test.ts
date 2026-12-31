@@ -148,6 +148,8 @@ vi.mock('../../lib/integrations/providers/github/auth', () => ({
 vi.mock('../../services/chat-drives', () => ({
 	buildChatDrivesBlock: vi.fn().mockResolvedValue(''),
 	saveChatDrives: vi.fn().mockResolvedValue(undefined),
+	buildRunDrivesBlock: vi.fn().mockResolvedValue(''),
+	saveRunDrives: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../../services/workspace-briefing', () => ({

@@ -20,7 +20,7 @@ struct QuestionRecommendationTests {
 			]))
 	}
 
-	@Test("a (Recommended) suffix marks the option and is stripped from the label sent back")
+	@Test("a (Recommended) suffix marks the option and leaves the display label; the server label keeps it")
 	func suffix() {
 		let m = message([
 			.object(["label": .string("Staging (Recommended)")]), .object(["label": .string("Prod")]),
@@ -28,6 +28,7 @@ struct QuestionRecommendationTests {
 		let options = m.questions.first?.options
 		#expect(options?.map(\.label) == ["Staging", "Prod"])
 		#expect(options?.map(\.recommended) == [true, false])
+		#expect(options?.map(\.serverLabel) == ["Staging (Recommended)", "Prod"])
 	}
 
 	@Test("an explicit recommended flag marks the option; a label that is only the marker is kept")

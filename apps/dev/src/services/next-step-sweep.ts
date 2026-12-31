@@ -224,7 +224,7 @@ export async function findBusyObjectIds(
 /**
  * Of `candidates`, those where the driver's own decision card is live: it has no expiry or has not
  * expired, was not withdrawn, and nobody but the driver has commented since. A person is then being
- * waited on. The same reading as the expired-card scan in driver-wake.ts.
+ * waited on. The same reading as the escalation scan in ask-escalation.ts.
  */
 export async function findObjectsWithLiveDecisionCard(
 	db: Database,

@@ -90,6 +90,38 @@ import Testing
 			#expect(MaskinObjectType.dotColor(for: type) == MaskinColor.ink5)
 		}
 	}
+
+	@Test(
+		"the six types the web tints have a pair; the rest keep the neutral tile",
+		arguments: ["insight", "bet", "task", "file", "conversation", "session"])
+	func typesWithAPair(type: String) {
+		#expect(MaskinObjectType.typePair(for: type) != nil)
+		#expect(MaskinObjectType.chipGlyphColor(for: type) == MaskinTypePalette.all[type]?.fg)
+	}
+
+	@Test(
+		"a type with no pair has no tile colour and a muted glyph",
+		arguments: ["knowledge", "doc", "person", "company", "agent", "loop", "custom_thing"])
+	func typesWithoutAPair(type: String) {
+		#expect(MaskinObjectType.typePair(for: type) == nil)
+		#expect(MaskinObjectType.chipGlyphColor(for: type) == MaskinColor.ink5)
+	}
+
+	@Test func betUsesTheTargetSymbolAndChatTheBubble() {
+		#expect(MaskinObjectType.glyph(for: "bet") == "target")
+		#expect(MaskinObjectType.glyph(for: "conversation") == "bubble.left")
+		// The rest are as they were.
+		#expect(MaskinObjectType.glyph(for: "insight") == "lightbulb")
+		#expect(MaskinObjectType.glyph(for: "task") == "checkmark.square")
+		#expect(MaskinObjectType.glyph(for: "session") == "shippingbox")
+	}
+
+	@Test func eachTypeWithItsOwnSymbolHasItsOwnChipGlyphAndAnUnknownTypeKeepsTheDot() {
+		let types = ["insight", "bet", "task", "file", "conversation", "session"]
+		#expect(Set(types.map(MaskinObjectType.chipGlyph(for:))).count == types.count)
+		#expect(MaskinObjectType.chipGlyph(for: "custom_thing") == "\u{25CF}")
+		#expect(MaskinObjectType.chipGlyph(for: "doc") == MaskinObjectType.chipGlyph(for: "file"))
+	}
 }
 
 @Suite("MarkdownInline object chips") struct MarkdownInlineChipTests {
@@ -105,9 +137,9 @@ import Testing
 		symbol: "checkmark.square", kindLabel: "Task", title: "Fix login \u{2014} iOS only", objectType: "task",
 		status: "in_progress")
 
-	@Test func aLoadedObjectIsATypeDotTheShortNameAndAStatusRing() {
+	@Test func aLoadedObjectIsATypeGlyphTheShortNameAndAStatusRing() {
 		let attr = render("see [the fix](\(url)) now", info: task)
-		#expect(text(attr) == "see \u{25CF} Fix login \u{25D1} now")
+		#expect(text(attr) == "see \(MaskinObjectType.chipGlyph(for: "task")) Fix login \u{25D1} now")
 	}
 
 	@Test func theWholeChipIsOneTappableLink() {
@@ -118,11 +150,12 @@ import Testing
 		#expect(attr.runs.allSatisfy { $0.link != nil && $0.underlineStyle == nil && $0.backgroundColor != nil })
 	}
 
-	@Test func theTypeDotKeepsItsHueAndTheRingIsInkNotAStatusTone() {
+	@Test func theTypeGlyphWearsTheTypeColourAndTheRingIsInkNotAStatusTone() {
 		let attr = render("[x](\(url))", info: task)
-		let dots = attr.runs.filter { String(attr[$0.range].characters) == "\u{25CF}" }
-		#expect(dots.count == 1)
-		#expect(dots.first?.foregroundColor == MaskinObjectType.dotColor(for: "task"))
+		let glyph = MaskinObjectType.chipGlyph(for: "task")
+		let glyphs = attr.runs.filter { String(attr[$0.range].characters) == glyph }
+		#expect(glyphs.count == 1)
+		#expect(glyphs.first?.foregroundColor == MaskinTypePalette.all["task"]?.fg)
 		let ring = attr.runs.first { String(attr[$0.range].characters) == "\u{25D1}" }
 		#expect(ring?.foregroundColor == StatusStage.progress.color)
 		#expect(ring?.foregroundColor != MaskinStatus.patina.fg)
@@ -135,20 +168,20 @@ import Testing
 		let pause = blocked.runs.first { String(blocked[$0.range].characters) == "\u{2016}" }
 		#expect(pause?.foregroundColor == MaskinColor.warning)
 		info.status = "done"
-		#expect(text(render("[x](\(url))", info: info)) == "\u{25CF} Fix login \u{25CF}")
+		#expect(text(render("[x](\(url))", info: info)) == "\(MaskinObjectType.chipGlyph(for: "task")) Fix login \u{25CF}")
 	}
 
 	@Test func anObjectWithNoStatusHasNoStatusRing() {
 		var info = task
 		info.status = nil
-		#expect(text(render("[x](\(url))", info: info)) == "\u{25CF} Fix login")
+		#expect(text(render("[x](\(url))", info: info)) == "\(MaskinObjectType.chipGlyph(for: "task")) Fix login")
 	}
 
-	@Test func inYourOwnBubbleTheDotAndTheRingAreOnInkAtSeventyPercent() {
+	@Test func inYourOwnBubbleTheGlyphAndTheRingAreOnInkAtSeventyPercent() {
 		let attr = render("[x](\(url))", info: task, onInverse: true)
 		let marks = attr.runs.filter {
 			let mark = String(attr[$0.range].characters)
-			return mark == "\u{25CF}" || mark == "\u{25D1}"
+			return mark == MaskinObjectType.chipGlyph(for: "task") || mark == "\u{25D1}"
 		}
 		let expected = MaskinSurface.onInverse.opacity(0.7)
 		#expect(marks.count == 2)

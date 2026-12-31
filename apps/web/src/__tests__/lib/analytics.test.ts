@@ -1,9 +1,11 @@
 import {
+	cameFromEmail,
 	chatListPositionBucket,
 	chatListResultCountBucket,
 	commentShape,
 	deriveEntryAgentRole,
 	deriveSidebarViewport,
+	emailAnswerHint,
 	secondsSince,
 	trackAgentCreated,
 	trackAgentOpened,
@@ -1345,11 +1347,67 @@ describe('email_return', () => {
 		expect(capture).toHaveBeenLastCalledWith('email_return', { via: 'app_active' })
 	})
 
+	it('accepts the block names the daily mail uses', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		for (const block of ['security', 'new', 'waiting', 'more', 'footer', 'summary']) {
+			sessionStorage.clear()
+			expect(trackEmailReturn('app_active', `?surface=email&block=${block}`)).toBe(true)
+			expect(capture).toHaveBeenLastCalledWith('email_return', { via: 'app_active', block })
+		}
+	})
+
 	it('does not fire without the email tag', () => {
 		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
 		expect(trackEmailReturn('app_active', '?surface=web')).toBe(false)
 		expect(trackEmailReturn('app_active', '')).toBe(false)
 		expect(capture).not.toHaveBeenCalled()
+	})
+})
+
+describe('answers that come from the daily mail', () => {
+	const CARD = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+	const OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+
+	beforeEach(() => {
+		sessionStorage.clear()
+		__setInitializedForTesting(true)
+	})
+
+	it('a card answer says surface email after arriving with the mail marker', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		trackEmailReturn('app_active', '?surface=email&block=waiting')
+		trackForyouCardAction({ card_kind: 'decision', card_id: CARD, action_id: 'send_all_9' })
+		expect(capture).toHaveBeenCalledWith(
+			'foryou_card_action',
+			expect.objectContaining({ card_id: CARD, surface: 'email' }),
+		)
+	})
+
+	it('a card answer without the marker has no surface of its own, so the client keeps web', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		trackForyouCardAction({ card_kind: 'decision', card_id: CARD, action_id: 'send_all_9' })
+		const props = capture.mock.calls.find(([name]) => name === 'foryou_card_action')?.[1]
+		expect(props).not.toHaveProperty('surface')
+	})
+
+	it('when the link opened one card, only that card counts as answered from the mail', () => {
+		sessionStorage.setItem('maskin-email-arrival', 'sent')
+		sessionStorage.setItem('maskin-email-arrival-object', CARD)
+		expect(cameFromEmail(CARD)).toBe(true)
+		expect(cameFromEmail(CARD.toUpperCase())).toBe(true)
+		expect(cameFromEmail(OTHER)).toBe(false)
+	})
+
+	it('when the link opened the workspace home, any card answered after it counts', () => {
+		sessionStorage.setItem('maskin-email-arrival', 'sent')
+		expect(cameFromEmail(OTHER)).toBe(true)
+	})
+
+	it('reads the answer a mail button chose, only with the mail marker and a plain id', () => {
+		expect(emailAnswerHint('?surface=email&block=waiting&answer=send_all_9')).toBe('send_all_9')
+		expect(emailAnswerHint('?answer=send_all_9')).toBeNull()
+		expect(emailAnswerHint('?surface=email&answer=Send%20all')).toBeNull()
+		expect(emailAnswerHint('?surface=email')).toBeNull()
 	})
 })
 

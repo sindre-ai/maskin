@@ -28,6 +28,25 @@
 // first step of introducing a new flag.
 export const FLAGS = {
 	/**
+	 * Gates asking the billing owner when a member cannot change the plan (task [Add Ask billing owner for blocked members](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/6e230ccd-e57f-4e2c-b46a-3d2fd6aacca9)).
+	 * Workspace-scoped: read with isFlagEnabledForWorkspace in routes/billing.ts and
+	 * services/plan-limit-email.ts. Off means the usage read carries no ask_owner field, so the
+	 * banners keep the plan button; POST /api/billing/ask-owner answers 404; and the plan-used-up mail
+	 * goes to exactly the people it goes to today (the billing owner, or up to five owners). On means
+	 * a plain member sees Ask <owner>, and that mail also reaches every other human owner and admin
+	 * (at most ten people, one mail per address). Retire once it is on for everyone.
+	 */
+	ASK_BILLING_OWNER: 'ask-billing-owner',
+	/**
+	 * Gates the Lock switch on the agent, trigger, item and flow pages (bet [Lock items against agent
+	 * changes](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0805df38-055d-4057-88ed-9553e6ef9b83)).
+	 * Actor-scoped, frontend only: read once, in the toggle component. Off means no switch is drawn
+	 * and the pages look as they do today. The guard behind it is backend and needs no flag: nothing
+	 * is locked until a person switches Lock on, so it is inert for everyone else. Retire once the
+	 * switch is on for everyone.
+	 */
+	ITEM_LOCK: 'item-lock',
+	/**
 	 * Gates the "via Claude" mark next to a person's name on what an outside tool wrote through MCP
 	 * (task [Show which outside tool wrote via MCP](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/26a7b927-ccef-4af9-bff8-3d1f832bc16d)).
 	 * Actor-scoped, frontend only: one chip component reads it with useFeatureFlag. Off means
@@ -57,6 +76,16 @@ export const FLAGS = {
 	 * top-up itself already exists on the Billing page. Retire once it is on for everyone.
 	 */
 	STOP_SCREEN_TOPUP: 'stop-screen-topup',
+	/**
+	/**
+	 * Gates the work-state surfaces on bets (bet [People can't tell whether agents are working on a bet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d33b109b-4113-4b8e-9373-8a98d2c4eb98)):
+	 * the done-of-total progress bar and "4/9" on bet rows in the Objects list, and the Progress card
+	 * on the bet page. Actor-scoped, frontend only: the Objects route and the item page shell each
+	 * read it once. Off means rows and the bet page look as they do today. It reads data the pages
+	 * already load, so there is no endpoint or schema change. Every task of the bet reuses this one flag
+	 * (roll-up state, popover, timeline, progress). Retire once the bet is on for everyone.
+	 */
+	WORK_STATE_ROLL_UP: 'work-state-roll-up',
 	/**
 	 * Gates the state of a GitHub pull request or issue in chat on the web (bet [GitHub links in chat show state and owner](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/37a0f65a-a666-4af9-aa64-03015f39a025)):
 	 * a state dot on the chip and, alone on its line, a card with author, branches and updated time.

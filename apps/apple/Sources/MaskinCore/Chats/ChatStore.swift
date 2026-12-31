@@ -1045,28 +1045,64 @@ public final class ChatStore {
 		return send(content, metadata: ChatSendMetadata(questionAnswer: answer))
 	}
 
+	/// What this device knows about a question card beyond the chat rows: sending, failed, or
+	/// refused because the card was closed.
+	public private(set) var questionCardStatus: [Int: ChatQuestionCardStatus] = [:]
+
+	/// The status of the question card with this message id; `.none` when nothing is going on.
+	public func cardStatus(for questionID: Int?) -> ChatQuestionCardStatus {
+		questionID.flatMap { questionCardStatus[$0] } ?? .none
+	}
+
 	/// Answers a question card without posting a message: the server stamps
 	/// the card and tells the agent, and the card turns into its answered row at once. Returns false
-	/// when nothing was saved; `notice` then says why (someone answered first, or no connection). A
-	/// server that has no such route is answered the older way, as a message.
+	/// when nothing was saved. Why is on the card's status, not in `notice`: a card that was closed
+	/// first becomes its closed row with one line saying the pick was not sent; a real failure keeps
+	/// the card and the pick with a warning line. A server that has no such route is answered the
+	/// older way, as a message.
 	@discardableResult
 	public func answerCard(question message: ChatMessage, picks: [Int: [String]]) async -> Bool {
-		guard let questionID = message.serverID, !answeredQuestionIDs.contains(questionID) else { return false }
+		guard let questionID = message.serverID, !answeredQuestionIDs.contains(questionID),
+			questionCardStatus[questionID]?.sending != true
+		else { return false }
 		let items = message.questions
 		let answers = items.compactMap { item -> ChatQuestionAnswer.Answer? in
 			guard let picked = picks[item.index], !picked.isEmpty else { return nil }
-			return .init(header: item.header, selected: picked)
+			// The server checks the picks against the card's own labels, so send those.
+			let sent = picked.map { label in item.options.first { $0.label == label }?.serverLabel ?? label }
+			return .init(header: item.header, selected: sent)
 		}
 		guard answers.count == items.count, !items.isEmpty else { return false }
+		questionCardStatus[questionID] = ChatQuestionCardStatus(sending: true)
 		do {
 			let stamp = try await api.answerQuestionCard(
 				conversationID: conversationID, messageID: questionID, answers: answers)
 			cardAnswers[questionID] = stamp
+			questionCardStatus[questionID] = nil
 			return true
 		} catch let error as ChatsError where error.status == 404 || error.status == 405 {
+			questionCardStatus[questionID] = nil
 			return answer(question: message, picks: picks) != nil
+		} catch let error as ChatsError where error.status == 409 {
+			// Closed first: answered here, on the web or by a typed reply, or the agent that asked
+			// has stopped. Read the chat again. An answered card then turns into its answered row.
+			// A card the chat still shows as open was closed with no answer.
+			await sync()
+			if answeredQuestionIDs.contains(questionID) {
+				questionCardStatus[questionID] = ChatQuestionCardStatus(
+					refusal: ChatQuestionCardStatus.answeredFirst(by: questionNoteIndex[questionID]))
+			} else {
+				questionCardStatus[questionID] = ChatQuestionCardStatus(
+					closedWithoutAnswer: true, refusal: ChatQuestionCardStatus.noLongerNeededRefusal)
+			}
+			return false
 		} catch {
-			notice = Self.message(error)
+			if error is CancellationError {
+				questionCardStatus[questionID] = nil
+			} else {
+				questionCardStatus[questionID] = ChatQuestionCardStatus(
+					failure: ChatQuestionCardStatus.failureText(for: error))
+			}
 			return false
 		}
 	}

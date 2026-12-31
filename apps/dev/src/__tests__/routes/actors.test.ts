@@ -953,7 +953,9 @@ describe('Actors Routes', () => {
 			const actor = buildActor()
 			const updated = { ...actor, name: 'Updated Name' }
 			const { app, mockResults } = createTestApp(actorsRoutes, '/api/actors', actor.id)
-			mockResults.select = [{ type: actor.type }]
+			// Only the first select reads the actor. The lookup for a waiting change on a locked item
+			// comes after the write and must find none, so the static select stays empty.
+			mockResults.selectQueue = [[{ type: actor.type }]]
 			mockResults.update = [updated]
 
 			const res = await app.request(

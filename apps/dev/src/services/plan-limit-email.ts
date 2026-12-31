@@ -22,7 +22,9 @@
  * and sends nothing. A send that fails deletes its claim so the next refusal can try again. With no
  * period end the once-only row could never be told apart from the next period, so nothing is sent.
  *
- * To: the billing owner; with none, the workspace owners. People only: an agent has no inbox.
+ * To: the billing owner; with none, the workspace owners. With the ask-billing-owner flag on for the
+ * workspace, also every other human owner and admin, because they can all change the plan (see
+ * loadRecipients). People only: an agent has no inbox.
  * Not sent for the internal workspace. Production without a Resend key or APP_URL: log and skip,
  * nothing is claimed. Percent only in the wording, never a token count, no prices. With the
  * stop-screen-topup flag on for the workspace the mail also offers usage credits (a second button
@@ -34,6 +36,7 @@ import { isEmailConfigured, sendEmail } from '@maskin/email'
 import { and, eq, gt, isNotNull, sql } from 'drizzle-orm'
 import { trackCapNoticeSent } from '../lib/analytics/cap-notice-events'
 import { isInternalWorkspace } from '../lib/analytics/team-member'
+import { loadBillingPeople } from '../lib/billing-people'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { button, headline, paragraph, renderEmail } from './email-layout'
@@ -180,7 +183,7 @@ interface Recipient {
 }
 
 /** The billing owner; with none (or no address for them), the human owners of the workspace. */
-async function loadRecipients(db: Database, workspaceId: string): Promise<Recipient[]> {
+async function loadOwnerRecipients(db: Database, workspaceId: string): Promise<Recipient[]> {
 	const [ws] = await db
 		.select({ billingOwnerId: workspaces.billingOwnerId })
 		.from(workspaces)
@@ -210,6 +213,26 @@ async function loadRecipients(db: Database, workspaceId: string): Promise<Recipi
 		)
 		.limit(MAX_OWNER_RECIPIENTS)
 	return owners.flatMap((o) => (o.email ? [{ email: o.email, name: o.name }] : []))
+}
+
+/**
+ * Who gets the mail. Today: the billing owner, or the owners when there is none. With the
+ * ask-billing-owner flag on for the workspace: the billing owner plus every other human owner and
+ * admin (they can all change the plan), one mail per address, at most MAX_BILLING_PEOPLE people.
+ */
+async function loadRecipients(db: Database, workspaceId: string): Promise<Recipient[]> {
+	if (!isFlagEnabledForWorkspace(workspaceId, FLAGS.ASK_BILLING_OWNER)) {
+		return loadOwnerRecipients(db, workspaceId)
+	}
+	const seen = new Set<string>()
+	const out: Recipient[] = []
+	for (const p of await loadBillingPeople(db, workspaceId)) {
+		const key = p.email?.trim().toLowerCase()
+		if (!p.email || !key || seen.has(key)) continue
+		seen.add(key)
+		out.push({ email: p.email, name: p.name })
+	}
+	return out
 }
 
 function sendingAllowed(env: NodeJS.ProcessEnv): boolean {

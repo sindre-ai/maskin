@@ -93,6 +93,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Closing a link is not exposed as an MCP tool yet, so a mat_ token does not get it in v1.
 	'POST /api/relationships/:id/close',
 
+	// Feeds the structured Timeline rows in the web app. Not called by any MCP tool, so not offered to a mat_ token in v1.
+	'GET /api/objects/:id/session-activity',
+
 	// Not called by any MCP tool, so not offered to a mat_ token in v1. Rehearsal is a person's
 	// switch and verdict, and a delegated model credential must not read or judge its own run.
 	'GET /api/rehearsal/summary',
@@ -124,6 +127,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// The "Not useful" link under a Marketplace pick: opened signed out and authenticated by its own signed token.
 	'GET /api/email/pick-dismiss',
 	'POST /api/email/pick-dismiss',
+	// The Yes or No under "Was this useful?" in the daily mail: opened signed out and authenticated by its own signed token.
+	'GET /api/email/digest-feedback',
+	'POST /api/email/digest-feedback',
 	// A held YouTube change is decided only by a person's own tap. A connected Claude client is a model holding a person's key, so it never decides one (and no MCP tool reads the status).
 	'GET /api/youtube/actions/:id',
 	'POST /api/youtube/actions/:id/decision',
@@ -299,6 +305,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/webhooks/slack-interactive',
 	'POST /api/webhooks/stripe',
 	'POST /api/webhooks/receipt-intake/email',
+	'POST /api/webhooks/mail-events',
 
 	// Receipt intake: the command route is authenticated by its own receipt key, and the owner
 	// settings (email address, command keys) are not for a connected Claude client to change.
@@ -309,6 +316,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'DELETE /api/receipt-intake/:loopId/keys/:keyId',
 
 	// Billing is account-level.
+	'POST /api/billing/ask-owner',
 	'POST /api/billing/cancel',
 	'POST /api/billing/checkout',
 	'POST /api/billing/credits/checkout',
@@ -501,6 +509,11 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/held-sends/:id/not-gone',
 	'GET /api/held-sends/digest',
 	'POST /api/held-sends/:id/put-back',
+	// A person's yes to a change an agent asked for on a locked item: never from a connector token.
+	'GET /api/pending-item-changes',
+	'GET /api/pending-item-changes/count',
+	'POST /api/pending-item-changes/:id/approve',
+	'POST /api/pending-item-changes/:id/reject',
 	'POST /api/live-activities/follows',
 	'POST /api/live-activities/tokens',
 	'POST /api/objects/:id/approval',

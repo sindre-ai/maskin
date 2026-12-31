@@ -15,6 +15,7 @@ import { AgentTriggersSection } from '@/components/agents/agent-triggers-section
 import { AgentUsageBlock } from '@/components/agents/agent-usage-block'
 import { PageHeader } from '@/components/layout/page-header'
 import { EditorBanner } from '@/components/shared/editor-banner'
+import { PendingChangeCard } from '@/components/shared/pending-change-card'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import {
@@ -224,6 +225,9 @@ export function AgentDetailView({
 						{agent.name}
 					</button>
 				)}
+				{/* The lock card sits outside the block that hides on a phone, so it shows above the
+				    content on every tab. */}
+				<PendingChangeCard kind="agent" id={agent.id} locked={agent.edit_locked === true} />
 				<div className={cn('flex flex-col gap-6', tab !== 'overview' && 'hidden sm:flex')}>
 					<AgentDetailHeader
 						agent={agent}

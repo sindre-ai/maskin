@@ -112,7 +112,7 @@ describe('AgentReferenceCard', () => {
 		return view
 	}
 
-	it('shows the initials avatar, eyebrow, Working now, name and description, and nothing else', () => {
+	it('shows the initials avatar, eyebrow, Working, name and description, and nothing else', () => {
 		sessions = [session('running')]
 		renderCard()
 		const eyebrow = screen.getByText('Agent')
@@ -120,7 +120,7 @@ describe('AgentReferenceCard', () => {
 		// The agent's initials stand where the kind icon tile would.
 		expect(eyebrow.previousElementSibling).toHaveTextContent('DE')
 		expect(eyebrow.previousElementSibling?.className).not.toContain('bg-secondary')
-		expect(screen.getByText('Working now')).toBeInTheDocument()
+		expect(screen.getByText('Working')).toBeInTheDocument()
 		expect(screen.queryByText('Idle')).not.toBeInTheDocument()
 		expect(screen.getAllByText('Developer').length).toBeGreaterThan(0)
 		expect(screen.getByText('Builds and ships the code.')).toBeInTheDocument()
@@ -133,7 +133,7 @@ describe('AgentReferenceCard', () => {
 		sessions = [session('completed', { createdAt: hoursAgo(5), updatedAt: hoursAgo(4) })]
 		const { container } = renderCard()
 		expect(screen.getByText('Idle')).toBeInTheDocument()
-		expect(screen.queryByText('Working now')).not.toBeInTheDocument()
+		expect(screen.queryByText('Working')).not.toBeInTheDocument()
 		expect(container.textContent).not.toMatch(/last active|ago/i)
 	})
 
@@ -184,14 +184,14 @@ describe('AgentReferenceCard', () => {
 		sessions = [session('running')]
 		renderCard()
 		expect(screen.getByText('Idle')).toBeInTheDocument()
-		expect(screen.queryByText('Working now')).not.toBeInTheDocument()
+		expect(screen.queryByText('Working')).not.toBeInTheDocument()
 	})
 
 	it('names the card for assistive tech: Agent, state: name', () => {
 		sessions = [session('running')]
 		renderCard()
 		expect(
-			screen.getByRole('button', { name: 'Agent, Working now: Developer. Opens details' }),
+			screen.getByRole('button', { name: 'Agent, Working: Developer. Opens details' }),
 		).toBeInTheDocument()
 	})
 
@@ -254,11 +254,11 @@ describe('AgentReferenceCard', () => {
 		sessions = [session('running'), session('queued')]
 		skills = [{ name: 'maskin-way-of-working' }, { name: 'coding-discipline' }]
 		renderCard()
-		await user.click(screen.getByRole('button', { name: /^Agent, Working now: Developer/ }))
+		await user.click(screen.getByRole('button', { name: /^Agent, Working: Developer/ }))
 		const sheet = screen.getByRole('dialog', { name: 'Item preview' })
 		expect(sheet).toHaveTextContent('Developer')
 		expect(sheet).toHaveTextContent('Builds and ships the code.')
-		expect(sheet).toHaveTextContent('Working now')
+		expect(sheet).toHaveTextContent('Working')
 		expect(sheet).toHaveTextContent('1 waiting')
 		expect(sheet).toHaveTextContent(/Doing now\s*Fix the login bug/)
 		expect(sheet).toHaveTextContent(/Last active\s*\d+h ago/)
@@ -272,7 +272,7 @@ describe('AgentReferenceCard', () => {
 		sessions = [session('running')]
 		render(<AgentReferenceCard workspaceId={WS} agentId={AGENT_ID} />)
 		const row = screen.getByRole('button', { name: 'Unfold card: Developer' })
-		expect(row).toHaveTextContent('Working now')
+		expect(row).toHaveTextContent('Working')
 		expect(screen.queryByRole('button', { name: /Opens details/ })).toBeNull()
 		await user.click(row)
 		expect(screen.getByRole('button', { name: /Opens details/ })).toBeInTheDocument()
@@ -292,7 +292,7 @@ describe('AgentReferenceChip', () => {
 	it('reads kind, state and name as one link, with only the icon and name on the plate', () => {
 		sessions = [session('running')]
 		renderChip()
-		const link = screen.getByRole('link', { name: 'Agent, Working now: Developer' })
+		const link = screen.getByRole('link', { name: 'Agent, Working: Developer' })
 		expect(link).toHaveTextContent(/Developer$/)
 		expect(link.className).toContain('bg-(--chip-plate,var(--color-muted))')
 		// The initials avatar at 14 px, not the Bot icon.
@@ -367,9 +367,9 @@ describe('agent chip preview and sheet', () => {
 		const user = userEvent.setup()
 		sessions = [session('running')]
 		render(<AgentReferenceChip workspaceId={WS} agentId={AGENT_ID} fallback={fallback} />)
-		await user.hover(screen.getByRole('link', { name: /^Agent, Working now/ }))
+		await user.hover(screen.getByRole('link', { name: /^Agent, Working/ }))
 		expect(preview()?.textContent).toContain('Builds and ships the code.')
-		expect(preview()?.textContent).toContain('Working now')
+		expect(preview()?.textContent).toContain('Working')
 		// The fuller card: what it is doing now and when it was last active.
 		expect(preview()?.textContent).toContain('Fix the login bug')
 		expect(preview()?.textContent).toMatch(/Last active/)

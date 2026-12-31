@@ -18,7 +18,7 @@ import { findChiefOfStaffId } from './chief-of-staff'
 export const REPOST_WINDOW_MS = 7 * 24 * 60 * 60_000
 /** Cards live at most 14 days (see MAX_CARD_LIFETIME_MS), so none older than this can have lapsed inside the window. */
 const LOOKBACK_MS = REPOST_WINDOW_MS + 14 * 24 * 60 * 60_000
-/** What the lapse claims write as their reason (driver-wake.ts, decision-default-wake.ts). */
+/** What the lapse claims write as their reason (ask-escalation.ts, decision-default-wake.ts). */
 const LAPSE_REASON_PREFIX = 'Deadline passed with no answer'
 
 export interface LapsedRepost {

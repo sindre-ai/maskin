@@ -59,6 +59,12 @@ const TIER1_EXACT = new Set([
 	'file_write_integrity',
 	// Success event of the screen signature bet: a handful a month, read as a count and never sampled or capped.
 	'document_signed',
+	// Daily mail bet: one per open or click on a mail we sent, a few dozen a day, and the read of
+	// whether the mail was used beyond card answers. Never sampled or capped.
+	'email_opened',
+	'email_clicked',
+	// Yes or No under "Was this useful?" in the daily mail: the usefulness measure of the daily mail bet, a few a day at most, never sampled or capped.
+	'digest_feedback',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',

@@ -37,9 +37,14 @@ public protocol ObjectsRemote: Sendable {
 	func board(_ query: ObjectsBoardQuery) async throws -> [ObjectsBoardColumn]
 	/// Workspace settings (`GET /api/workspaces`, the selected workspace's `settings`).
 	func schema(workspaceId: String) async throws -> ObjectsSchema
+	/// `continuation` from `GET /api/objects/{id}`: how often the platform started the agent today and
+	/// why it last stopped. Nil when there is nothing to show or it can't be read.
+	func continuation(objectId: String) async -> ObjectContinuation?
 }
 
 extension ObjectsRemote {
+	public func continuation(objectId: String) async -> ObjectContinuation? { nil }
+
 	public func editComment(eventId: Int, content: String) async throws {
 		throw ObjectsError("Editing a comment isn't available.")
 	}

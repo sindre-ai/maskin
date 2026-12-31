@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+	ASK_EXPIRY_MS,
 	type CommentDecision,
 	type CommentDecisionOption,
 	commentDecisionSchema,
-	defaultCardEndsAt,
 	findDefaultOnSilenceOption,
 	findStatusActionViolations,
 	isDecisionExpired,
 	validateDecisionProse,
+	withAskExpiry,
 } from '../schemas/comment-decision'
 import { createCommentSchema } from '../schemas/events'
 
@@ -441,10 +442,6 @@ describe('expires_at', () => {
 		).toEqual([])
 	})
 
-	it('gives a card with no end date one 48 hours out', () => {
-		expect(defaultCardEndsAt(now)).toBe('2026-11-04T12:00:00.000Z')
-	})
-
 	it('treats a card as expired only once the date has passed', () => {
 		expect(isDecisionExpired(buildDecision({ expires_at: '2026-11-02T11:59:59Z' }), now)).toBe(true)
 		expect(isDecisionExpired(buildDecision({ expires_at: '2026-11-02T12:00:01Z' }), now)).toBe(
@@ -683,5 +680,97 @@ describe('done_when on a decision', () => {
 		expect(
 			commentDecisionSchema.safeParse(withApprove({ done_when: { lines: many } })).success,
 		).toBe(false)
+	})
+})
+
+describe('withAskExpiry', () => {
+	const now = new Date('2026-12-28T12:00:00Z')
+
+	it('gives a card with no deadline one 48 hours out', () => {
+		const out = withAskExpiry(buildDecision(), { now, allowDefault: false })
+		expect(out.decision.expires_at).toBe(new Date(now.getTime() + ASK_EXPIRY_MS).toISOString())
+		expect(out.stampedExpiry).toBe(true)
+		expect(out.stampedDefault).toBe(false)
+		expect(validateDecisionProse(out.decision, now)).toEqual([])
+	})
+
+	it('keeps a deadline that is already set', () => {
+		const out = withAskExpiry(buildDecision({ expires_at: '2999-01-01T00:00:00Z' }), {
+			now,
+			allowDefault: false,
+		})
+		expect(out.decision.expires_at).toBe('2999-01-01T00:00:00Z')
+		expect(out.stampedExpiry).toBe(false)
+	})
+
+	it('names the recommended option as the default when allowed, and the card stays valid', () => {
+		const out = withAskExpiry(buildDecision(), { now, allowDefault: true })
+		expect(findDefaultOnSilenceOption(out.decision)?.label).toBe('7-day window')
+		expect(out.stampedDefault).toBe(true)
+		expect(validateDecisionProse(out.decision, now)).toEqual([])
+	})
+
+	it('keeps a default the author named', () => {
+		const [first, second] = buildDecision().options as [
+			CommentDecisionOption,
+			CommentDecisionOption,
+		]
+		const out = withAskExpiry(
+			buildDecision({ options: [first, { ...second, default_on_silence: true }] }),
+			{ now, allowDefault: true },
+		)
+		expect(findDefaultOnSilenceOption(out.decision)?.label).toBe('Hold')
+		expect(out.stampedDefault).toBe(false)
+	})
+
+	it.each([
+		['a destructive option', (o: CommentDecisionOption) => ({ ...o, destructive: true })],
+		[
+			'a delete_agent option',
+			(o: CommentDecisionOption) => ({
+				...o,
+				delete_agent: { actor_id: '00000000-0000-4000-8000-000000000001' },
+			}),
+		],
+	])('names no default on a card with %s', (_name, change) => {
+		const [first, second] = buildDecision().options as [
+			CommentDecisionOption,
+			CommentDecisionOption,
+		]
+		const out = withAskExpiry(
+			buildDecision({ options: [first, change(second)], no_draft_needed: true }),
+			{ now, allowDefault: true },
+		)
+		expect(out.stampedExpiry).toBe(true)
+		expect(findDefaultOnSilenceOption(out.decision)).toBeNull()
+	})
+
+	it('names no default when the recommended option moves a status', () => {
+		const [first, second] = buildDecision().options as [
+			CommentDecisionOption,
+			CommentDecisionOption,
+		]
+		const out = withAskExpiry(
+			buildDecision({ options: [{ ...first, set_status: { status: 'done' } }, second] }),
+			{ now, allowDefault: true },
+		)
+		expect(out.stampedExpiry).toBe(true)
+		expect(findDefaultOnSilenceOption(out.decision)).toBeNull()
+	})
+
+	it('names no default on a card with a draft', () => {
+		const out = withAskExpiry(buildDecision({ draft: { body: 'Hi Ada' } }), {
+			now,
+			allowDefault: true,
+		})
+		expect(findDefaultOnSilenceOption(out.decision)).toBeNull()
+	})
+
+	it('names no default on a card with a done-when list', () => {
+		const out = withAskExpiry(
+			buildDecision({ done_when: { lines: [{ text: 'It ships', checked_by: 'person' }] } }),
+			{ now, allowDefault: true },
+		)
+		expect(findDefaultOnSilenceOption(out.decision)).toBeNull()
 	})
 })

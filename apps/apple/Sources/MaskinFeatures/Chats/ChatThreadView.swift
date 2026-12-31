@@ -114,13 +114,8 @@ struct ChatThreadView: View {
 	private var isNearBottom: Bool { distanceFromBottom <= JumpToLatest.showAfterDistance }
 	private var flow: ChatFlowContext? { store.flowContext }
 	private var presences: [(agent: ChatParticipant, presence: ChatAgentPresence)] { store.presences() }
-	/// An agent is typing, streaming or working: the composer shows Stop.
+	/// An agent is typing, streaming or working: the composer's one trailing slot shows Stop (spec P).
 	private var busy: Bool { !presences.isEmpty }
-	/// Stop in the box. Stop sits on the one working row, so the box keeps it only for an agent that
-	/// is streaming its reply, which has no row.
-	private var composerBusy: Bool {
-		presences.contains { store.liveReplyDraft(for: $0.agent.id) != nil }
-	}
 
 	/// The other party of a direct chat; nil for a group.
 	private var counterpart: ChatParticipant? {
@@ -354,14 +349,7 @@ struct ChatThreadView: View {
 		}
 		// One group so iOS keeps everything in the bar instead of folding into a "More" overflow.
 		ToolbarItemGroup(placement: .primaryAction) {
-			if let runtime {
-				// All agents in the workspace: the same Agents screen as the profile menu, over this chat.
-				Button { runtime.showAgents = true } label: {
-					Image(systemName: "sparkles")
-						.foregroundStyle(MaskinColor.ink)
-				}
-				.accessibilityLabel("Agents")
-			}
+			// The workspace-wide Agents screen opens from the Chats list, not from inside a chat.
 			Menu {
 				// The bar holds only this menu and Live (v3); what used to sit beside them lives here.
 				Button { showingLinked = true } label: {
@@ -424,25 +412,6 @@ struct ChatThreadView: View {
 						}
 					}
 					.accessibilityValue(linkedEntries.isEmpty ? "" : "\(linkedEntries.count) linked items")
-			}
-			// The iOS prototype keeps Live in the header; the composer keeps the mic for dictation.
-			if let lead = liveLead, !isRoom, call == nil {
-				Button {
-					liveMeeting.present(.thread(chat: store, lead: lead))
-				} label: {
-					// The primary action of the bar: a black disc (white glyph; inverse in dark mode).
-					Image(systemName: "waveform")
-						.maskinSymbol(16, weight: .semibold)
-						.foregroundStyle(MaskinSurface.onInverse)
-						.frame(width: MaskinSpace.s14 + MaskinSpace.s2, height: MaskinSpace.s14 + MaskinSpace.s2)
-						.background(Circle().fill(MaskinSurface.inverse))
-						.frame(minWidth: MaskinSpace.touchMin, minHeight: MaskinSpace.touchMin)
-						.contentShape(Circle())
-						.accessibilityLabel("Live")
-				}
-				.buttonStyle(.plain)
-				// The same dark disc as the iPhone's on every size class: no accent tint on the glass behind it.
-				.tint(MaskinSurface.inverse)
 			}
 		}
 	}
@@ -840,7 +809,9 @@ struct ChatThreadView: View {
 			model: composer,
 			config: MaskinComposerConfig(
 				variant: .floating, placeholder: placeholder, showsMic: !isRoom,
-				goLive: isRoom ? liveLead.map { lead in { liveMeeting.present(.thread(chat: store, lead: lead)) } } : nil,
+				// Live is a black disc beside dictation in a chat with an agent to call (none while a call runs).
+				// A flow room has no dictation and keeps Live as the + menu's "Live conversation" row.
+				goLive: (isRoom || call == nil) ? liveLead.map { lead in { liveMeeting.present(.thread(chat: store, lead: lead)) } } : nil,
 				suggestions: { query in
 					MentionTrigger.candidates(
 						query: query, participants: store.participants, workspace: store.workspaceActors,
@@ -849,8 +820,8 @@ struct ChatThreadView: View {
 				inConversation: Set(store.participants.map(\.id)),
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
-				slash: slashSource, offersExpand: true),
-			busy: composerBusy,
+				slash: slashSource, offersExpand: true, liveAsDisc: !isRoom),
+			busy: busy,
 			onStop: {
 				trackStop()
 				Task { await store.stopLiveSessions() }
@@ -1283,7 +1254,7 @@ struct ThreadTranscript: View {
 	/// the same way the inline card was.
 	private func waitingCard(_ asked: WaitingAsk) -> some View {
 		WaitingForYouCard(
-			agent: asked.agent, question: asked.question,
+			agent: asked.agent, question: asked.question, status: store.cardStatus(for: asked.question.serverID),
 			onAnswer: { picks in answerQuestion(asked.question, picks) },
 			onDismiss: { _ = store.dismiss(question: asked.question) })
 	}
@@ -1424,6 +1395,7 @@ struct ThreadTranscript: View {
 				},
 				questionAnswers: message.serverID.flatMap { answers[$0] },
 				questionNote: message.serverID.flatMap { store.questionNoteIndex[$0] },
+				questionStatus: message.questions.isEmpty ? .none : store.cardStatus(for: message.serverID),
 				questionOnCard: message.serverID.map { questionsOnCard.contains($0) } ?? false,
 				sendStatus: statusIDs.contains(message.id) ? MessageSendStatus.of(message, readBy: store.readBy(message)) : nil,
 				messageOverride: store.override(for: message.id), isPinned: store.isPinned(message),

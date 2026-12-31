@@ -37,17 +37,11 @@ export function isSkipOrHoldLabel(label: string): boolean {
 }
 
 /**
- * Every card ends. A card posted without `expires_at` gets one this long after posting (ASSUMED
- * number, one constant), and a date further out than the maximum is refused, because the lapse
- * scans only look back this far.
+ * The furthest an agent may set a card's end date. The lapse checks only look back about this far,
+ * so a later date would outlive them. A card posted without `expires_at` gets one 48 hours out (see
+ * `withAskExpiry`).
  */
-export const DEFAULT_CARD_LIFETIME_MS = 48 * 60 * 60_000
 export const MAX_CARD_LIFETIME_MS = 14 * 24 * 60 * 60_000
-
-/** The end date a card gets when its writer left `expires_at` out. */
-export function defaultCardEndsAt(now: Date = new Date()): string {
-	return new Date(now.getTime() + DEFAULT_CARD_LIFETIME_MS).toISOString()
-}
 
 export const DRAFTS_MAX = 10
 export const OPTIONS_MIN = 2
@@ -656,6 +650,46 @@ export function findStatusActionViolations(
 		}
 	}
 	return []
+}
+
+/** How long an ask to a person stands when its author set no deadline (bet "Agents drive goals between messages"). */
+export const ASK_EXPIRY_MS = 48 * 60 * 60_000
+
+/**
+ * Gives a card an expiry when its author set none, and, when `allowDefault` is true and the card
+ * could not send, spend, delete or move a status, names the recommended option as the default on
+ * silence. Never changes a card that already has an expiry, and never adds a default to a card
+ * that has one or that carries a done-when list (an approval is a person's yes). The default is
+ * the option the author already recommended and the card already shows, and the card line tells
+ * the person what happens if they do nothing. Pure: returns a new decision.
+ */
+export function withAskExpiry(
+	decision: CommentDecision,
+	opts: { now?: Date; allowDefault: boolean },
+): { decision: CommentDecision; stampedExpiry: boolean; stampedDefault: boolean } {
+	const now = opts.now ?? new Date()
+	const stampedExpiry = !decision.expires_at
+	let next: CommentDecision = stampedExpiry
+		? { ...decision, expires_at: new Date(now.getTime() + ASK_EXPIRY_MS).toISOString() }
+		: decision
+	let stampedDefault = false
+	if (opts.allowDefault && !findDefaultOnSilenceOption(next) && !next.done_when) {
+		const index = next.options.findIndex((option) => option.recommended)
+		const chosen = next.options[index]
+		if (chosen && !chosen.approve_done_when) {
+			const candidate: CommentDecision = {
+				...next,
+				options: next.options.map((option, i) =>
+					i === index ? { ...option, default_on_silence: true } : option,
+				),
+			}
+			if (findDefaultOnSilenceViolations(candidate).length === 0) {
+				next = candidate
+				stampedDefault = true
+			}
+		}
+	}
+	return { decision: next, stampedExpiry, stampedDefault }
 }
 
 /** Whether the card's `expires_at` has passed. A card without one never expires. */

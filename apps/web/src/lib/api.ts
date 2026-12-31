@@ -628,6 +628,8 @@ export const api = {
 		get: (id: string) => request<ObjectResponse>(`/objects/${id}`),
 		graph: (id: string, workspaceId: string) =>
 			request<ObjectGraphResponse>(`/objects/${id}/graph`, { workspaceId }),
+		sessionActivity: (id: string, workspaceId: string) =>
+			request<ObjectSessionActivityResponse>(`/objects/${id}/session-activity`, { workspaceId }),
 		references: (id: string, workspaceId: string) =>
 			request<KnowledgeReferencesResponse>(`/objects/${id}/references`, { workspaceId }),
 		create: (workspaceId: string, data: CreateObjectInput) =>
@@ -929,6 +931,42 @@ export const api = {
 		delete: (id: string, workspaceId: string) =>
 			request<{ deleted: boolean }>(`/triggers/${id}`, {
 				method: 'DELETE',
+				workspaceId,
+			}),
+	},
+
+	/**
+	 * Changes an agent asked for on a locked agent, trigger, item or flow, kept until a person approves or
+	 * rejects them (bet "Lock items against agent changes").
+	 */
+	pendingItemChanges: {
+		list: (
+			workspaceId: string,
+			filter: { entityType: PendingItemKind; entityId: string; status?: PendingItemStatus },
+		) => {
+			const query = new URLSearchParams({
+				entity_type: filter.entityType,
+				entity_id: filter.entityId,
+			})
+			if (filter.status) query.set('status', filter.status)
+			return request<{ items: PendingItemChange[] }>(`/pending-item-changes?${query}`, {
+				workspaceId,
+			})
+		},
+		/** How many are waiting for one kind of item, and which items they are on. */
+		count: (workspaceId: string, entityType: PendingItemKind) =>
+			request<{ count: number; entity_ids: string[] }>(
+				`/pending-item-changes/count?entity_type=${entityType}`,
+				{ workspaceId },
+			),
+		approve: (id: string, workspaceId: string) =>
+			request<{ id: string; status: 'approved' }>(`/pending-item-changes/${id}/approve`, {
+				method: 'POST',
+				workspaceId,
+			}),
+		reject: (id: string, workspaceId: string) =>
+			request<{ id: string; status: 'rejected' }>(`/pending-item-changes/${id}/reject`, {
+				method: 'POST',
 				workspaceId,
 			}),
 	},
@@ -1614,6 +1652,13 @@ export const api = {
 		},
 		cancel: (workspaceId: string) =>
 			request<{ ok: true }>('/billing/cancel', { method: 'POST', workspaceId }),
+		/** A member who cannot change the plan asks the billing owner and the admins to do it. */
+		askOwner: (workspaceId: string) =>
+			request<{ status: 'asked' | 'already_asked'; notified: number }>('/billing/ask-owner', {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
 		dailyBudget: (workspaceId: string) =>
 			request<DailyBudgetResponse>('/billing/daily-budget', { workspaceId }),
 		setDailyBudget: (workspaceId: string, daily_budget: DailyBudget | null) =>
@@ -2563,6 +2608,9 @@ export interface BillingUsageResponse {
 	linkedin_identity_addon: LinkedInIdentityAddonLine | null
 	// Card-at-sign-up trial: null on every workspace that did not go through the card step.
 	trial_state?: 'awaiting_card' | 'started' | null
+	// Only for a plain member who cannot change the plan, in a workspace with the
+	// ask-billing-owner flag: who to ask. Absent for everyone else.
+	ask_owner?: { owner_name: string | null }
 	// A paid plan that starts with a Stripe trial: when it ends and the first charge as Stripe
 	// reports it. Null when the subscription is not trialing. `status` still reads active.
 	trial?: StripeTrial | null
@@ -2680,6 +2728,17 @@ export interface ObjectResponse {
 	// surfaces (e.g. board) that don't hydrate it — clients read both as "no
 	// ring".
 	active_session_state?: string | null
+	// Newest session started for this object. Detail endpoint only (the graph's connected objects
+	// omit it); null when there is none or the caller may not read it.
+	last_session?: {
+		id: string
+		status: string
+		agent_id: string
+		started_at: string | null
+		failure_reason: string | null
+		chat_id: string | null
+		created_by_actor_id: string
+	} | null
 	createdBy: string
 	createdAt: string | null
 	updatedAt: string | null
@@ -2992,6 +3051,8 @@ export interface UpdateActorInput {
 	default_workspace_id?: string | null
 	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
 	mailbox?: string | null
+	/** The Lock switch: while true an agent cannot change this agent. Only a person can set it. */
+	edit_locked?: boolean
 	/** Agents only. Replaces the whole list: up to 10 tags of 40 characters. */
 	tags?: string[]
 }
@@ -3118,6 +3179,25 @@ export interface RelationshipResponse {
 	createdAt: string | null
 }
 
+/** One session started for an object (GET /objects/:id/session-activity), newest first. */
+export interface ObjectSessionActivityRow {
+	session_id: string
+	agent_id: string
+	status: string
+	started_at: string | null
+	finished_at: string | null
+	outcome: 'completed' | 'failed' | 'timeout' | 'stopped' | null
+	failure_reason: string | null
+	/** The latest comment the session posted on the object. Null when it posted none. */
+	result: { event_id: number; text: string } | null
+	/** False once the session's logs are past the 30 day cleanup. */
+	logs_kept: boolean
+}
+
+export interface ObjectSessionActivityResponse {
+	sessions: ObjectSessionActivityRow[]
+}
+
 export interface ObjectGraphResponse {
 	object: ObjectResponse
 	relationships: RelationshipResponse[]
@@ -3156,6 +3236,32 @@ export interface CreateRelationshipInput {
 	type: string
 }
 
+/** An 'object' is an item of any type, a flow included. */
+export type PendingItemKind = 'agent' | 'trigger' | 'object' | 'skill'
+export type PendingItemStatus = 'pending' | 'approved' | 'rejected' | 'void'
+
+/** One field of a change waiting for a person: the stored value now and the one asked for. */
+export interface PendingItemFieldChange {
+	field: string
+	old: unknown
+	/** Null for a reset, which puts the agent back to its factory values. */
+	new: unknown
+}
+
+export interface PendingItemChange {
+	id: string
+	entity_type: PendingItemKind
+	entity_id: string
+	operation: string
+	status: PendingItemStatus
+	proposed_by: string | null
+	proposed_by_name: string | null
+	proposed_at: string
+	resolved_by: string | null
+	resolved_at: string | null
+	changes: PendingItemFieldChange[]
+}
+
 export interface CreateTriggerInput {
 	name: string
 	type: 'cron' | 'event' | 'reminder'
@@ -3171,6 +3277,8 @@ export interface UpdateTriggerInput {
 	action_prompt?: string
 	target_actor_id?: string
 	enabled?: boolean
+	/** The Lock switch: while true an agent cannot change this trigger. Only a person can set it. */
+	edit_locked?: boolean
 }
 
 /** One DNS record the customer must add to verify the sending / receiving
@@ -3499,6 +3607,8 @@ export interface WorkspaceSkillListItem {
 	// values fall through to the single-file render path.
 	isFolder?: boolean
 	fileCount?: number | null
+	/** True while a person has Lock on: an agent's change waits for a person to approve it. */
+	edit_locked?: boolean
 	createdBy: string | null
 	createdAt: string
 	updatedAt: string
@@ -3528,7 +3638,9 @@ export interface CreateWorkspaceSkillInput {
 
 export interface UpdateWorkspaceSkillInput {
 	name?: string
-	content: string
+	/** Left out when only the Lock switch is sent. */
+	content?: string
+	edit_locked?: boolean
 }
 
 export interface FileListItem {
@@ -3762,6 +3874,8 @@ export interface MessageFinalOutput {
 export interface MessageQuestionOption {
 	label: string
 	description?: string
+	/** The agent's suggested choice. A label ending in "(Recommended)" counts too. */
+	recommended?: boolean
 }
 
 export interface MessageQuestionItem {

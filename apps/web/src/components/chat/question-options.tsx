@@ -1,5 +1,6 @@
 import { AnsweredQuestionRow } from '@/components/chat/answered-question-row'
 import { LinkedText } from '@/components/chat/linked-text'
+import { RecommendedTag } from '@/components/chat/recommended-tag'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -12,7 +13,8 @@ import type { MessageQuestion, MessageQuestionAnswer, MessageQuestionItem } from
 import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
 import { QUESTION_DETAIL_LINES, splitQuestionText } from '@/lib/question-text-split'
-import { Check, ChevronDown, X } from 'lucide-react'
+import { splitRecommended } from '@/lib/recommended-option'
+import { Check, ChevronDown, TriangleAlert, X } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 interface QuestionOptionsProps {
@@ -31,6 +33,15 @@ interface QuestionOptionsProps {
 	trailingAction?: React.ReactNode
 	/** For a card with a soft grey fill around it: option rows sit on the card colour with no border. */
 	onSoftCard?: boolean
+}
+
+/**
+ * The HTTP status of a failed request, or null when none came back (no connection). Read from the
+ * error itself rather than with an instanceof check, so it holds wherever the error was made.
+ */
+function httpStatus(error: unknown): number | null {
+	const status = (error as { status?: unknown } | null)?.status
+	return typeof status === 'number' ? status : null
 }
 
 /**
@@ -85,6 +96,15 @@ export function QuestionOptions({
 	const canWrite = useCanWrite()
 	const isPending = sendMessage.isPending || sendInput.isPending || answerCard.isPending
 	const isError = sendMessage.isError || sendInput.isError || answerCard.isError
+	// A tap on Send answer the server refused because the card was already closed (an answer came
+	// first, or the agent that asked has stopped): not an error. Once the chat has been read again
+	// the card turns into its closed row in place, with one line saying the pick was not sent.
+	const [refused, setRefused] = useState(false)
+	// A real failure (no connection, server error) keeps the card and the pick, with a warning
+	// line. A refusal because the card is closed is not one.
+	const failed = isError && !refused
+	// The server answered (it has a status) or it did not: only the second is a connection problem.
+	const offline = failed && httpStatus(answerCard.error) === null
 
 	useEffect(() => {
 		if (typing) {
@@ -97,7 +117,11 @@ export function QuestionOptions({
 
 	if (answered) {
 		if (!answer) return null
-		return <AnsweredQuestionRow question={question} answer={answer} />
+		return <AnsweredQuestionRow question={question} answer={answer} refused={refused} />
+	}
+	// Refused, and the chat shows no answer for the card: it was closed with none.
+	if (refused && !answerCard.isPending) {
+		return <AnsweredQuestionRow question={question} answer={null} refused />
 	}
 
 	const toggle = (q: MessageQuestionItem, index: number, label: string) => {
@@ -180,7 +204,14 @@ export function QuestionOptions({
 		// reply and a dismiss are not question_answered.
 		trackQuestionAnswered({ seconds_since_shown: (Date.now() - shownAt.current) / 1000 })
 		if (!question.reply_to_session) {
-			answerCard.mutate({ messageId: questionMessageId, answers })
+			answerCard.mutate(
+				{ messageId: questionMessageId, answers },
+				{
+					onError: (error) => {
+						if (httpStatus(error) === 409) setRefused(true)
+					},
+				},
+			)
 			return
 		}
 		// A helper is not in this chat, so its answer goes to its own session as text. The content is
@@ -219,6 +250,7 @@ export function QuestionOptions({
 							>
 								{q.options.map((option, optionIndex) => {
 									const isChosen = chosen.includes(option.label)
+									const shown = splitRecommended(option)
 									const optionDescriptionId = `${descriptionId}-${index}-${optionIndex}`
 									return (
 										<li key={option.label}>
@@ -246,8 +278,9 @@ export function QuestionOptions({
 												<span className="flex min-w-0 items-center gap-1.5 font-semibold">
 													{isChosen ? <Check size={12} aria-hidden /> : null}
 													<span className={option.description ? undefined : 'truncate'}>
-														{option.label}
+														{shown.text}
 													</span>
+													{shown.recommended ? <RecommendedTag onFill={isChosen} /> : null}
 												</span>
 												{option.description ? (
 													<span
@@ -272,6 +305,12 @@ export function QuestionOptions({
 					</fieldset>
 				)
 			})}
+			{failed ? (
+				<p role="alert" className="flex items-center gap-1.5 text-[11.5px] text-warning">
+					<TriangleAlert size={12} aria-hidden className="shrink-0" />
+					{offline ? "Couldn't send. Check your connection." : "Couldn't send. Try again."}
+				</p>
+			) : null}
 			<div className="flex flex-wrap items-center gap-2">
 				<ViewerTooltip className="inline-flex items-center gap-2">
 					<Button
@@ -280,7 +319,7 @@ export function QuestionOptions({
 						onClick={submit}
 						disabled={!allAnswered || isPending || !canWrite}
 					>
-						{isPending ? 'Sending…' : 'Send answer'}
+						{isPending ? 'Sending…' : failed ? 'Try again' : 'Send answer'}
 					</Button>
 					{/* Answering is optional — the agent is waiting on a turn, not blocked
 					    on this widget, so typing a reply instead has to stay obviously
@@ -349,9 +388,6 @@ export function QuestionOptions({
 						Send
 					</Button>
 				</div>
-			) : null}
-			{isError ? (
-				<p className="text-[10.5px] text-destructive">Couldn't send that. Try again.</p>
 			) : null}
 		</div>
 	)

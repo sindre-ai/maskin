@@ -2,6 +2,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import { files, triggers } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
+import { guardEdit } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { errorSchema, triggerResponseSchema, workspaceIdHeader } from '../lib/openapi-schemas'
@@ -127,6 +128,18 @@ app.openapi(regenRoute, (async (c) => {
 	// its event row would never get scheduled until the next boot. The
 	// transaction makes the write + event atomic, mirroring the canonical
 	// trigger create route.
+	// Rewriting an existing regen trigger in place is a change to that trigger, so a lock applies.
+	if (existing) {
+		const lock = await guardEdit(db, {
+			kind: 'trigger',
+			id: existing.id,
+			caller: { actorId, actorType: c.get('actorType') },
+			operation: 'update',
+			entity: { workspaceId, metadata: existing.metadata },
+		})
+		if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
+	}
+
 	const trigger = await db.transaction(async (tx) => {
 		if (existing) {
 			const [row] = await tx

@@ -25,6 +25,17 @@ describe('parseForYouMetadata', () => {
 		expect(parseForYouMetadata(base)).not.toBeNull()
 	})
 
+	it('reads the security mark, and treats a missing or wrong one as not security', () => {
+		expect(parseForYouMetadata({ ...base, security: true })?.security).toBe(true)
+		expect(parseForYouMetadata(base)?.security).toBeUndefined()
+		// A wrong value never hides the card, it only means "not security".
+		for (const wrong of ['yes', 1, null, [], {}]) {
+			const parsed = parseForYouMetadata({ ...base, security: wrong })
+			expect(parsed).not.toBeNull()
+			expect(parsed?.security).toBeUndefined()
+		}
+	})
+
 	it('ignores extra keys an agent adds', () => {
 		expect(parseForYouMetadata({ ...base, tags: ['posthog'] })).not.toBeNull()
 	})

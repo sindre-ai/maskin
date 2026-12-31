@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
 	bigNumber,
+	brandButton,
 	button,
 	clipAtWord,
 	escapeHtml,
 	nextStepLine,
+	questionCard,
 	renderEmail,
 	softBox,
 	tickList,
@@ -122,5 +124,49 @@ describe('renderEmail', () => {
 		const account = renderEmail({ preheader: 'x', blocks: ['<p>block</p>'] })
 		expect(account).not.toContain('Stop these emails')
 		expect(account).toContain('>maskin.io</a>')
+	})
+})
+
+describe('buttons keep their size in Outlook', () => {
+	// Outlook desktop ignores padding and height on a link, so they sit on the table cell.
+	const cellAndLink = (html: string) => {
+		const m = html.match(/<td[^>]*>(<a [^>]*>)/)
+		return { cell: m ? m[0] : '', link: m ? m[1] : '' }
+	}
+
+	it('puts the main button padding on the cell, not the link', () => {
+		const { cell, link } = cellAndLink(button('https://maskin.test/', 'Open it'))
+		expect(cell).toContain('padding: 12px 22px')
+		expect(link).not.toContain('padding')
+		expect(link).not.toContain('display: inline-block')
+	})
+
+	it('puts the brand button padding and height on the cell', () => {
+		const { cell, link } = cellAndLink(brandButton('https://maskin.test/', 'Open'))
+		expect(cell).toContain('padding: 0 24px')
+		expect(cell).toContain('height: 44px')
+		expect(link).not.toContain('padding')
+		expect(link).not.toContain('min-height')
+	})
+
+	it('puts the answer button padding and height on the cell', () => {
+		const html = questionCard({
+			workspace: 'W',
+			title: 'T',
+			posted: 'Posted today',
+			buttons: [
+				{ url: 'https://maskin.test/y', label: 'Yes' },
+				{ url: 'https://maskin.test/n', label: 'No' },
+			],
+		})
+		const cells = html.match(/<td class="m-ans"[^>]*>/g) ?? []
+		expect(cells).toHaveLength(2)
+		for (const cell of cells) {
+			expect(cell).toContain('padding: 0 16px')
+			expect(cell).toContain('height: 44px')
+			expect(cell).toContain('border: 1px solid #b9c4ee')
+		}
+		expect(html).not.toMatch(/<a class="m-ans/)
+		expect(html).toMatch(/<a class="m-lk"[^>]*>Yes<\/a>/)
 	})
 })

@@ -488,3 +488,17 @@ struct ComposerLastSlotTests {
 		#expect(m.hasContent)
 	}
 }
+
+@Suite("ComposerLiveDisc")
+struct ComposerLiveDiscTests {
+	@Test func showsOnlyAtRest() {
+		#expect(ComposerLiveDisc.isShown(asDisc: true, offersLive: true, hasContent: false, busy: false))
+		#expect(!ComposerLiveDisc.isShown(asDisc: true, offersLive: true, hasContent: true, busy: false), "Send replaces it")
+		#expect(!ComposerLiveDisc.isShown(asDisc: true, offersLive: true, hasContent: false, busy: true), "Stop replaces it")
+	}
+
+	@Test func needsTheHostToAskAndACallToStart() {
+		#expect(!ComposerLiveDisc.isShown(asDisc: false, offersLive: true, hasContent: false, busy: false), "a room keeps the + menu row")
+		#expect(!ComposerLiveDisc.isShown(asDisc: true, offersLive: false, hasContent: false, busy: false), "no call can start")
+	}
+}

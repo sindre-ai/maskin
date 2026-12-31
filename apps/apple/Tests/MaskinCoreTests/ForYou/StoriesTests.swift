@@ -373,4 +373,27 @@ struct StoryCardFormatLabelTests {
 			content: .page(LoopOutput(id: "f", name: "pipeline.html")))
 		#expect(card.formatLabel == "Briefing")
 	}
+
+	@Test func theFigureSplitsAHeadlineThatOpensWithANumber() {
+		func card(_ headline: String) -> StoryCard {
+			StoryCard(
+				id: "p", unit: "Sales", headline: headline, updatedAt: nil,
+				content: .page(LoopOutput(id: "f", name: "pipeline.html")))
+		}
+		let split = card("  DKK 0 of 992,880 secured ").figure
+		#expect(split.big == "DKK 0")
+		#expect(split.caption == "of 992,880 secured")
+		#expect(card("3 decisions this week").figure == ("3", "decisions this week"))
+		// No leading number, or nothing after it: the unit and the whole headline.
+		#expect(card("Pipeline review").figure == ("Sales", "Pipeline review"))
+		#expect(card("42").figure == ("Sales", "42"))
+	}
+
+	@Test func theFigureOfAHeadlineIsFoundOncePerText() {
+		let cache = LinkScanCache<StoryCard.LeadingFigure?>()
+		let first = StoryCard.leadingFigure(in: "3 decisions this week", cache: cache)
+		for _ in 0..<20 { #expect(StoryCard.leadingFigure(in: "3 decisions this week", cache: cache)?.big == first?.big) }
+		#expect(first?.caption == "decisions this week")
+		#expect(cache.computeCount == 1)
+	}
 }

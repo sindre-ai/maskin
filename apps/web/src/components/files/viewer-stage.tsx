@@ -5,8 +5,10 @@ import { Spinner } from '@/components/ui/spinner'
 import { useOmittedFileBytes } from '@/hooks/use-omitted-file-bytes'
 import {
 	type FileViewerZoomMode,
+	trackBriefingViewed,
 	trackFileViewerPageNavigated,
 	trackFileViewerZoomUsed,
+	trackMiniAppFileViewed,
 } from '@/lib/analytics'
 import { type FileDetail, api } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -461,6 +463,18 @@ function HtmlViewerStage({
 	)
 	const isPaged = variant === 'deck'
 	const isMockup = variant === 'mockup'
+	// Ship metrics: fire the file-view events once per open of an HTML file. The ref guard
+	// keeps it exactly once per file id, so refetches and StrictMode's double effect (same
+	// file id, new object) do not re-fire. A deck is a briefing too.
+	const emittedViewFor = useRef<FileDetail['id'] | null>(null)
+	useEffect(() => {
+		if (emittedViewFor.current === file.id) return
+		emittedViewFor.current = file.id
+		trackMiniAppFileViewed({ entity_id: file.id, entity_type: 'file' })
+		if (variant === 'deck') {
+			trackBriefingViewed({ entity_id: file.id, entity_type: 'file', kind: 'deck' })
+		}
+	}, [file.id, variant])
 	// Living views: a file that names lists in its maskin-sources
 	// block is shown through the data bridge, on the isolation frame (the same document the
 	// loop page builds), with a Refresh button above it. A deck keeps the paged document, so

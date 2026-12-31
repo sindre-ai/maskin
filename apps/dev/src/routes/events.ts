@@ -13,12 +13,12 @@ import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import {
 	ANSWER_REASONS,
 	createCommentSchema,
-	defaultCardEndsAt,
 	eventQuerySchema,
 	isSkipOrHoldLabel,
 	parseCommentDecision,
 	updateCommentSchema,
 	validateDecisionProse,
+	withAskExpiry,
 } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, notInArray, or, sql } from 'drizzle-orm'
@@ -500,12 +500,14 @@ app.openapi(createCommentRoute, (async (c) => {
 		}
 		// Every card carries its kind. A card posted without one is a decision.
 		const posted = decision ?? body.decision
-		// Every card ends. One posted without an end date gets one 48 hours out, so nothing waits
-		// for ever and the lapse scans have a date to act on.
-		decision = {
-			...posted,
-			kind: kindOf(posted),
-			expires_at: posted.expires_at ?? defaultCardEndsAt(),
+		decision = { ...posted, kind: kindOf(posted) }
+		// An ask to a person always runs out: an agent's card with no deadline gets one 48 hours out, and
+		// a card that could not send, spend, delete or move a status names its recommended option as the
+		// default on silence.
+		if (c.get('actorType') === 'agent') {
+			decision = withAskExpiry(decision, {
+				allowDefault: true,
+			}).decision
 		}
 	}
 

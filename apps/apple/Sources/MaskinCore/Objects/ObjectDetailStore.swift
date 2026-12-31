@@ -169,6 +169,9 @@ public final class ObjectDetailStore {
 	/// The server's preview of this object when it is a social post (LinkedIn, Instagram, Facebook), so
 	/// the page can draw the post as the network shows it. Nil for every other object.
 	public private(set) var postPreview: ObjectPreview?
+	/// How often the platform started the agent on this task or bet today and why it last stopped.
+	/// Nil for any other object, or when there is nothing to say.
+	public private(set) var continuation: ObjectContinuation?
 	/// The last failed write (edit, star, delete), cleared by the next successful one.
 	public private(set) var actionError: String?
 	public private(set) var didDelete = false
@@ -356,6 +359,7 @@ public final class ObjectDetailStore {
 				hasFetched = true
 				isOffline = false
 				await refreshPostPreview()
+				await refreshContinuation()
 				freshness.refreshed(at: cache?.now() ?? Date())
 				if let object { cache?.write(Snapshot(object: object, links: links), cacheName) }
 			} catch let error as ObjectsError where error.message == ObjectsRemoteMessages.notFound {
@@ -368,6 +372,17 @@ public final class ObjectDetailStore {
 			}
 		} while refreshQueued
 	}
+
+	/// Reads the runs-today line for a task or a bet, and nothing for any other object.
+	private func refreshContinuation() async {
+		guard let object, Self.showsContinuation(object) else {
+			continuation = nil
+			return
+		}
+		continuation = await remote.continuation(objectId: objectId)
+	}
+
+	static func showsContinuation(_ object: WorkObject) -> Bool { object.type == "task" || object.type == "bet" }
 
 	/// Reads the post preview for an object filed as a social post, and nothing for any other object.
 	private func refreshPostPreview() async {

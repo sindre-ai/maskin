@@ -627,15 +627,40 @@ enum MarkdownInline {
 		}
 	}
 
+	/// The markdown read alone, by source text. A text with a link into the app is never remembered above (its
+	/// look depends on the app's link lookup), so its body ran the parser again on every change; the parse
+	/// itself does not depend on that lookup, so it is remembered here (Sentry MASKIN-IOS-21, 25).
+	enum ParseCache {
+		final class Box: @unchecked Sendable {
+			let value: AttributedString?
+			init(_ value: AttributedString?) { self.value = value }
+		}
+
+		nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = {
+			let cache = NSCache<NSString, Box>()
+			cache.countLimit = 300
+			return cache
+		}()
+
+		/// Whether the read of `markdown` is remembered (tests pin that a text with an app link is).
+		static func remembers(_ markdown: String) -> Bool { cache.object(forKey: markdown as NSString) != nil }
+
+		static func parsed(_ markdown: String) -> AttributedString? {
+			let key = markdown as NSString
+			let cacheable = markdown.utf8.count <= 20_000
+			if cacheable, let hit = cache.object(forKey: key) { return hit.value }
+			let value = try? AttributedString(
+				markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+			if cacheable { cache.setObject(Box(value), forKey: key) }
+			return value
+		}
+	}
+
 	private static func build(
 		_ markdown: String, base: Font, onInverse: Bool, linkInfo: (URL) -> MarkdownLinkInfo?
 	) -> AttributedString {
 		let linkColor = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
-		guard
-			var attr = try? AttributedString(
-				markdown: markdown,
-				options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-		else { return AttributedString(markdown) }
+		guard var attr = ParseCache.parsed(markdown) else { return AttributedString(markdown) }
 		// Internal links shown by name, or as a chip with dots: edits to make once the runs are read.
 		var edits: [(range: Range<AttributedString.Index>, edit: Edit)] = []
 		for run in attr.runs {
@@ -732,7 +757,7 @@ enum MarkdownInline {
 		case chip(AttributedString)
 	}
 
-	/// An object link as a chip with a type dot, its short name and a status ring, or as plain
+	/// An object link as a chip with a type glyph, its short name and a status ring, or as plain
 	/// "Deleted object" text when it is gone. Nil for any other link, which keeps the plain tinted chip.
 	/// Loading keeps the author's words behind a grey dot (a text run cannot pulse).
 	private static func chip(
@@ -778,7 +803,7 @@ enum MarkdownInline {
 		} else {
 			name = visible
 		}
-		let typeColor = onInverse ? onInk : info.objectType.map(MaskinObjectType.dotColor(for:)) ?? MaskinColor.ink5
+		let typeColor = onInverse ? onInk : info.objectType.map(MaskinObjectType.chipGlyphColor(for:)) ?? MaskinColor.ink5
 		let statusStage = MarkdownChip.statusStage(for: info.status)
 		let tint = onInverse ? MaskinSurface.onInverse.opacity(0.16) : MaskinSurface.fill
 		let ink = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
@@ -797,7 +822,8 @@ enum MarkdownInline {
 			return run
 		}
 
-		var chip = piece("\u{25CF}", color: typeColor, font: dotFont, raised: true)
+		// The type glyph first, in the type's colour, as the web chip's icon. A chip still loading has no type: the dot.
+		var chip = piece(info.objectType.map(MaskinObjectType.chipGlyph(for:)) ?? "\u{25CF}", color: typeColor, font: dotFont, raised: true)
 		chip.append(piece(" " + name, color: ink, font: nameFont))
 		if info.objectType != nil, let statusStage {
 			// The status ring, as the one character of its stage: a run of text cannot hold the

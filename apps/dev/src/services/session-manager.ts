@@ -291,7 +291,12 @@ import {
 } from './agent-server-client'
 import { AgentStorageManager, type PullWorkspaceSkillsResult } from './agent-storage'
 import { resumeBlockedChats } from './blocked-login'
-import { buildChatDrivesBlock, saveChatDrives } from './chat-drives'
+import {
+	buildChatDrivesBlock,
+	buildRunDrivesBlock,
+	saveChatDrives,
+	saveRunDrives,
+} from './chat-drives'
 import { buildChatJobTargetBlock, saveChatJobTarget } from './chat-job-target'
 import {
 	ChatRotation,
@@ -3247,6 +3252,40 @@ export class SessionManager extends EventEmitter {
 	}
 
 	/**
+	 * The "What you drive" block for an unattended run: the bets, flows and open items the agent
+	 * drives, a bet with its goal, targets and next step. Built on the first launch and saved on
+	 * `sessions.config.run_drives`, so a resume reuses what the agent was first shown. An agent
+	 * that drives nothing gets '' and nothing is saved. A failure here only costs the block,
+	 * never the launch.
+	 */
+	private async resolveRunDrivesBlock(session: typeof sessions.$inferSelect): Promise<string> {
+		const config = (session.config as Record<string, unknown>) ?? {}
+		if (typeof config.run_drives === 'string') return config.run_drives
+		try {
+			const block = await buildRunDrivesBlock(
+				this.db,
+				{
+					workspaceId: session.workspaceId,
+					actorId: session.actorId,
+					initiatedFromObjectId: session.initiatedFromObjectId,
+				},
+				frontendBaseUrl(),
+			)
+			if (!block) return ''
+			await saveRunDrives(this.db, session.id, block)
+			// Later launch steps spread `session.config` into their own write.
+			;(session as { config: Record<string, unknown> }).config = { ...config, run_drives: block }
+			return block
+		} catch (err) {
+			logger.warn('Failed to build run drives block', {
+				sessionId: session.id,
+				error: String(err),
+			})
+			return ''
+		}
+	}
+
+	/**
 	 * The "What you drive" block for a chat session: the loops and open objects
 	 * the agent drives, with targets. Built on the first launch and saved on
 	 * `sessions.config.chat_drives`, so the saved text is what the agent was shown
@@ -3629,10 +3668,11 @@ ${cont.continues_prompt}
 			envVars.SYSTEM_PROMPT = `${startupBlock}${drivesBlock}${goAheadBlock}${jobTargetBlock}${resolvedSystemPrompt}${continuation}`
 		} else {
 			const goalBlock = await this.resolveRunGoalBlock(session)
+			const runDrivesBlock = await this.resolveRunDrivesBlock(session)
 			const sentBy = (session.config as Record<string, unknown> | null)?.sent_by_actor_id
 			const senderLine = typeof sentBy === 'string' ? await loadSenderLine(this.db, sentBy) : ''
 			const goAheadBlock = await this.resolveGoAheadBlock(session)
-			envVars.ACTION_PROMPT = `${startupBlock}${goalBlock}${goAheadBlock}${senderLine ? `${senderLine}\n\n` : ''}${withRunTiming(session, session.startedAt ? null : new Date())}`
+			envVars.ACTION_PROMPT = `${startupBlock}${goalBlock}${runDrivesBlock}${goAheadBlock}${senderLine ? `${senderLine}\n\n` : ''}${withRunTiming(session, session.startedAt ? null : new Date())}`
 		}
 
 		// Resolve LLM credentials in priority order:

@@ -11,9 +11,10 @@
  *     ended with the driver changing nothing;
  *   - a task it owns was moved to todo, or created at todo, by someone else (task_ready). The
  *     sweep adds the third way in, a task still in backlog that is due within 24 hours, because an
- *     agent's own change wakes nobody;
- *   - a decision card it posted expired with no answer (decision_expired).
- * An answered card already wakes the driver through the comment dispatcher.
+ *     agent's own change wakes nobody.
+ * An answered card already wakes the driver through the comment dispatcher. A card that ran out
+ * with no answer is handled by AskEscalation (services/ask-escalation.ts), which wakes the agent
+ * that asked once.
  *
  * Limits, from the guardrails note:
  *   - a change the driver made itself wakes nobody;
@@ -40,23 +41,10 @@
  * if the driver_woken row failed to save.
  */
 import type { Database, Transaction } from '@maskin/db'
-import {
-	events,
-	actors,
-	forYouWithdrawals,
-	objects,
-	relationships,
-	sessions,
-} from '@maskin/db/schema'
+import { events, actors, objects, relationships, sessions } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
-import {
-	TERMINAL_STATUSES_BY_TYPE,
-	findDefaultOnSilenceOption,
-	isDecisionExpired,
-	parseCommentDecision,
-	readChanges,
-} from '@maskin/shared'
-import { and, eq, gt, gte, inArray, notInArray, or, sql } from 'drizzle-orm'
+import { TERMINAL_STATUSES_BY_TYPE, readChanges } from '@maskin/shared'
+import { and, eq, gte, inArray, notInArray, or, sql } from 'drizzle-orm'
 import { isActorHumanPaused } from '../lib/agent-pause'
 import {
 	type DriverWakeDropReason,
@@ -64,7 +52,6 @@ import {
 	type DriverWakeSource,
 	trackDriverWoken,
 } from '../lib/analytics/driver-woken-events'
-import { recordCardEnd } from '../lib/card-answers'
 import { logger } from '../lib/logger'
 import { getLiveNextStep } from '../lib/next-steps'
 import { openLinks } from '../lib/relationship-links'
@@ -75,12 +62,6 @@ import { TERMINAL_STATUSES, startSession } from './session-lifecycle'
 export const SETTLE_MS = 15_000
 /** The same reason wakes the same driver on the same object at most once in this long. */
 export const WAKE_WINDOW_MS = 60 * 60_000
-/** How often expired decision cards are looked for. */
-export const DECISION_SCAN_INTERVAL_MS = 5 * 60_000
-/** Cards that expired longer ago than this when the server started are left alone. */
-const DECISION_SCAN_FIRST_LOOKBACK_MS = 60 * 60_000
-/** A card older than this is not looked at. Cards expire within days. */
-const DECISION_CARD_MAX_AGE_MS = 14 * 24 * 60 * 60_000
 const MAX_CHANGED_OBJECTS_IN_PROMPT = 5
 
 /**
@@ -170,8 +151,7 @@ const REASON_TEXT: Record<DriverWakeReason, string> = {
 		'Every task under this object has closed, or one of them failed or was discarded.',
 	blocker_cleared: 'The last open object that was blocking this one has closed.',
 	decision_answered: 'A decision card you posted was answered.',
-	decision_expired:
-		'A decision card you posted ran out and no answer came. Nothing was sent, spent or moved. Do not ask again. Do one safe step you can undo, or park it with a dated check, or hand it to the Chief of Staff with your recommendation.',
+	decision_expired: 'A decision card you posted expired with no answer.',
 	status_changed: 'Someone else moved this object to a new status.',
 	task_ready:
 		'This task is ready for you: it was moved to todo, or created as todo, by someone else, or it is due within 24 hours. It is yours to start.',
@@ -335,7 +315,6 @@ export interface SessionEndListener {
 
 export interface DriverWakerOptions {
 	settleMs?: number
-	decisionScanIntervalMs?: number
 	now?: () => Date
 	/** Told about every run that ends as completed or timed out (see services/session-continuation.ts). */
 	sessionEnd?: SessionEndListener
@@ -345,13 +324,10 @@ const keyOf = (driverId: string, objectId: string) => `${driverId}:${objectId}`
 
 export class DriverWaker {
 	private handler: ((event: PgEvent) => void) | null = null
-	private scanTimer: NodeJS.Timeout | null = null
 	private held = new Map<string, Held>()
 	/** Sessions whose outcome was sent. A stop can report an end twice. */
 	private reported = new Set<string>()
-	private lastDecisionScan: Date
 	private settleMs: number
-	private scanIntervalMs: number
 	private now: () => Date
 	private sessionEnd: SessionEndListener | null
 
@@ -362,9 +338,7 @@ export class DriverWaker {
 	) {
 		this.sessionEnd = opts.sessionEnd ?? null
 		this.settleMs = opts.settleMs ?? SETTLE_MS
-		this.scanIntervalMs = opts.decisionScanIntervalMs ?? DECISION_SCAN_INTERVAL_MS
 		this.now = opts.now ?? (() => new Date())
-		this.lastDecisionScan = new Date(this.now().getTime() - DECISION_SCAN_FIRST_LOOKBACK_MS)
 	}
 
 	start(): void {
@@ -386,12 +360,6 @@ export class DriverWaker {
 			)
 		}
 		this.bridge.on('event', this.handler)
-		this.scanTimer = setInterval(() => {
-			this.scanExpiredDecisions().catch((err) =>
-				logger.error('Driver wake decision scan failed', { error: String(err) }),
-			)
-		}, this.scanIntervalMs)
-		this.scanTimer.unref?.()
 		logger.info('Driver waker started')
 	}
 
@@ -400,8 +368,6 @@ export class DriverWaker {
 			this.bridge.off('event', this.handler)
 			this.handler = null
 		}
-		if (this.scanTimer) clearInterval(this.scanTimer)
-		this.scanTimer = null
 		for (const held of this.held.values()) if (held.timer) clearTimeout(held.timer)
 		this.held.clear()
 	}
@@ -545,111 +511,6 @@ export class DriverWaker {
 			.from(actors)
 			.where(and(inArray(actors.id, ids), eq(actors.type, 'agent')))
 		return new Set(rows.map((r) => r.id))
-	}
-
-	/** Cards the driver posted that ran out with no answer since the last look. */
-	async scanExpiredDecisions(): Promise<void> {
-		const now = this.now()
-		const from = this.lastDecisionScan
-		this.lastDecisionScan = now
-		const rows = await this.db
-			.select({
-				id: events.id,
-				workspaceId: events.workspaceId,
-				actorId: events.actorId,
-				entityId: events.entityId,
-				data: events.data,
-			})
-			.from(events)
-			.where(
-				and(
-					eq(events.action, 'commented'),
-					eq(events.entityType, 'object'),
-					gte(events.createdAt, new Date(now.getTime() - DECISION_CARD_MAX_AGE_MS)),
-					sql`${events.data}->'decision'->>'expires_at' IS NOT NULL`,
-				),
-			)
-		for (const row of rows) {
-			const decision = parseCommentDecision((row.data as { decision?: unknown } | null)?.decision)
-			if (!decision?.expires_at || !isDecisionExpired(decision, now)) continue
-			if (new Date(decision.expires_at).getTime() <= from.getTime()) continue
-			// A card with a default on silence is carried out by DecisionDefaultWake, which names the
-			// default. Waking the driver here too would start two runs for one card.
-			if (findDefaultOnSilenceOption(decision)) continue
-			await this.requestForExpiredCard({ ...row, id: Number(row.id) })
-		}
-	}
-
-	private async requestForExpiredCard(card: {
-		id: number
-		workspaceId: string
-		actorId: string
-		entityId: string
-	}): Promise<void> {
-		const [obj] = await this.db
-			.select({
-				id: objects.id,
-				type: objects.type,
-				status: objects.status,
-			})
-			.from(objects)
-			.where(eq(objects.id, card.entityId))
-			.limit(1)
-		// The writer is told, whoever drives the object. An object that is closed needs nothing.
-		if (!obj || isClosedStatus(obj.type, obj.status)) return
-		if (!(await this.agentIds([card.actorId])).has(card.actorId)) return
-
-		const [withdrawn] = await this.db
-			.select({ id: forYouWithdrawals.sourceCommentId })
-			.from(forYouWithdrawals)
-			.where(eq(forYouWithdrawals.sourceCommentId, card.id))
-			.limit(1)
-		if (withdrawn) return
-		// A person commenting after the card counts as an answer. Another agent's comment does not:
-		// on a busy object that would hide almost every lapse.
-		const [answer] = await this.db
-			.select({ id: events.id })
-			.from(events)
-			.innerJoin(actors, eq(actors.id, events.actorId))
-			.where(
-				and(
-					eq(events.entityId, card.entityId),
-					eq(events.action, 'commented'),
-					gt(events.id, card.id),
-					eq(actors.type, 'human'),
-				),
-			)
-			.limit(1)
-		if (answer) return
-
-		// Claim the card once. Inserting its row in for_you_withdrawals is the claim (the key is the
-		// card), so with several server instances, or a second scan, only one wakes the driver for it.
-		// The card is already hidden at its deadline, so the row changes nothing a person sees.
-		const [claim] = await this.db
-			.insert(forYouWithdrawals)
-			.values({
-				sourceCommentId: card.id,
-				workspaceId: card.workspaceId,
-				withdrawnBy: card.actorId,
-				reason: 'Deadline passed with no answer, the writer was woken once',
-			})
-			.onConflictDoNothing()
-			.returning({ id: forYouWithdrawals.sourceCommentId })
-		if (!claim) return
-
-		// The card keeps that it ended with no answer.
-		await recordCardEnd(this.db, { cardEventId: card.id, via: 'lapsed' }).catch((err) =>
-			logger.warn('Could not mark a lapsed card', { card_id: card.id, error: String(err) }),
-		)
-
-		this.hold({
-			workspaceId: card.workspaceId,
-			driverId: card.actorId,
-			objectId: obj.id,
-			reason: 'decision_expired',
-			changedObjectId: obj.id,
-			changedAt: this.now(),
-		})
 	}
 
 	// ── Holding and merging ─────────────────────────────────────────────────

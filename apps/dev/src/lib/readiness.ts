@@ -16,9 +16,13 @@ export type NotReadyReason =
 	| 'notify_bridge'
 	| 'trigger_runner'
 
-/** The commit this copy was built from, or 'unknown'. Set by the Dockerfile from SOURCE_COMMIT. */
+/**
+ * The commit this copy runs, or 'unknown'. Read at run time: MASKIN_COMMIT_SHA (baked in by the
+ * Dockerfile when the build gets the commit), else SOURCE_COMMIT (Coolify sets it on the running
+ * container even when the build does not get it).
+ */
 export function commitSha(env: NodeJS.ProcessEnv = process.env): string {
-	return env.MASKIN_COMMIT_SHA?.trim() || 'unknown'
+	return env.MASKIN_COMMIT_SHA?.trim() || env.SOURCE_COMMIT?.trim() || 'unknown'
 }
 
 /** Who this copy is: host name plus commit. Claim guards use it to tell two copies apart. */

@@ -175,3 +175,31 @@ describe('IndicatorBadgeChip', () => {
 		expect(screen.queryByRole('button', { name: /answer/i })).not.toBeInTheDocument()
 	})
 })
+
+describe('IndicatorBadgeRow with the work-state roll-up', () => {
+	it('reads "working" with the muted line, never "progressing"', () => {
+		render(
+			<IndicatorBadgeRow
+				result={makeResult({ state: 'progressing', workState: true, mutedLine: '2 tasks running' })}
+			/>,
+		)
+		expect(screen.getByText('working')).toBeInTheDocument()
+		expect(screen.getByText('2 tasks running')).toBeInTheDocument()
+		expect(screen.queryByText('progressing')).not.toBeInTheDocument()
+	})
+
+	it('reads "done" with its muted line', () => {
+		render(
+			<IndicatorBadgeRow
+				result={makeResult({ state: 'done', workState: true, mutedLine: 'All 9 tasks done' })}
+			/>,
+		)
+		expect(screen.getByText('done')).toBeInTheDocument()
+		expect(screen.getByText('All 9 tasks done')).toBeInTheDocument()
+	})
+
+	it('still reads "progressing" without the roll-up', () => {
+		render(<IndicatorBadgeRow result={makeResult({ state: 'progressing' })} />)
+		expect(screen.getByText('progressing')).toBeInTheDocument()
+	})
+})

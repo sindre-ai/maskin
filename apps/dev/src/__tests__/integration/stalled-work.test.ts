@@ -5,6 +5,8 @@
 import { events, objects, sessions } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { PlanCapExceededError } from '../../lib/llm-routing'
+import { logger } from '../../lib/logger'
 import {
 	LANES,
 	MAX_STARTS_PER_TICK,
@@ -174,6 +176,27 @@ describe('StalledWorkSweep', () => {
 			oldest.id,
 			older.id,
 		])
+	})
+
+	it('logs a workspace over its plan cap as info, not an error, and tries it once per pass', async () => {
+		await makeTask('in_progress')
+		await makeTask('in_review')
+		startSessionMock.mockRejectedValue(
+			new PlanCapExceededError({ plan: 'trial', used: 50, cap: 50, periodEnd: null }),
+		)
+		const errorSpy = vi.spyOn(logger, 'error')
+		const infoSpy = vi.spyOn(logger, 'info')
+
+		expect(await sweep()).toBe(0)
+
+		expect(startSessionMock).toHaveBeenCalledTimes(1)
+		expect(errorSpy).not.toHaveBeenCalledWith('StalledWorkSweep.startOne failed', expect.anything())
+		expect(infoSpy).toHaveBeenCalledWith(
+			'StalledWorkSweep: workspace is over its plan cap, not starting',
+			expect.objectContaining({ workspaceId }),
+		)
+		errorSpy.mockRestore()
+		infoSpy.mockRestore()
 	})
 
 	it('starts at most MAX_STARTS_PER_TICK in one tick', async () => {
