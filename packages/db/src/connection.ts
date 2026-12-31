@@ -120,6 +120,22 @@ type QueryGuards = {
 
 const SQL_PREVIEW_CHARS = 80
 
+/**
+ * postgres.js errors for a connection that went away with the query on it: closed by the other
+ * side (the pooler), or destroyed on our side (for example the old pool after a replacement).
+ * A plain `select` that failed this way never produced a result, so it is safe to send again.
+ */
+const CONNECTION_LOST_CODES = new Set([
+	'CONNECTION_CLOSED',
+	'CONNECTION_DESTROYED',
+	'CONNECTION_ENDED',
+])
+
+export function isConnectionLostError(err: unknown): boolean {
+	const code = (err as { code?: unknown } | null)?.code
+	return typeof code === 'string' && CONNECTION_LOST_CODES.has(code)
+}
+
 /** "cannot execute ... in a read-only transaction": a write that reached a standby or demoted primary. */
 export const READ_ONLY_SQLSTATE = '25006'
 
@@ -210,8 +226,10 @@ function timeQuery<T extends PromiseLike<unknown>>(
 		if (canRetry) {
 			// A connection the pooler dropped without telling us never answers, and the query that was
 			// sent on it is lost. The dead connection stays busy, so a second send lands on another one.
+			// A connection that is dropped with the query on it fails the query at once instead; that
+			// is sent again too, and goes to the current pool.
 			result = (result as Promise<unknown>).catch((err) => {
-				if (!(err instanceof QueryTimeoutError)) throw err
+				if (!(err instanceof QueryTimeoutError) && !isConnectionLostError(err)) throw err
 				try {
 					onQueryRetry?.({ sql: sqlText.slice(0, SQL_PREVIEW_CHARS) })
 				} catch {
