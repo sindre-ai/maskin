@@ -154,9 +154,6 @@ struct LiveActivityView: View {
 	var namesAgent = false
 	/// Stops this agent. Nil draws no Stop on the plain row.
 	var onStop: (() -> Void)?
-	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-	/// The avatar's slow drift while the agent works (the plain row has no ring and no blink).
-	@State private var drift = false
 
 	/// The newest turn seen. A poll that momentarily has no running turn must not blank the card back
 	/// to "Still working…" and drag the timer to another start; the card is dropped (and this with
@@ -201,16 +198,12 @@ struct LiveActivityView: View {
 	}
 
 	/// One plain row in the message column: no border, no fill, no rounded corners. The avatar (no
-	/// ring, never blinking) drifts a hair while the agent works; the line, Stop and the chevron follow;
+	/// ring, never moving) sits still while the agent works; the line, Stop and the chevron follow;
 	/// open steps hang under the text with no rule.
 	private var workingRow: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s2) {
 			HStack(spacing: MaskinSpace.s4) {
 				ActorAvatar(name: agent.name, kind: .agent, size: MaskinSpace.s13, seed: agent.id, working: false)
-					.offset(y: drift ? -1.5 : 0)
-					.animation(
-						reduceMotion ? nil : .easeInOut(duration: 1.3).repeatForever(autoreverses: true), value: drift
-					)
 					.accessibilityHidden(true)
 				TimelineView(.periodic(from: .now, by: 1)) { context in
 					let text = Self.rowText(
@@ -278,8 +271,6 @@ struct LiveActivityView: View {
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
-		.onAppear { if !reduceMotion { drift = true } }
-		.onChange(of: reduceMotion) { _, still in drift = !still }
 	}
 
 	private func toggleOpen() {

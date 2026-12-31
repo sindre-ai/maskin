@@ -118,32 +118,42 @@ struct ChatListGroupTests {
 		ChatListLayout.groups(rows, filter: filter, groupBy: by, currentActorID: "me", now: now, calendar: cal)
 	}
 
-	@Test("by date: Pinned, Today, Earlier, newest first, empty groups dropped")
+	@Test("by date: Pinned, Today, then one header per older day, newest first, empty groups dropped")
 	func date() {
 		let rows = [
 			chat("old", hours: 60), chat("pin", hours: 70, pinned: true), chat("new", hours: 1),
 			chat("mid", hours: 5),
 		]
 		let result = groups(rows, .date)
-		#expect(result.map(\.label) == ["Pinned", "Today", "Earlier"])
+		#expect(result.map(\.label).prefix(2) == ["Pinned", "Today"])
+		#expect(result.count == 3)
 		#expect(ids(result) == [["pin"], ["new", "mid"], ["old"]])
 		#expect(result.map(\.section) == [.pinned, .today, .earlier])
 	}
 
-	@Test("Pinned shows four rows and says how many more; expanding shows them all")
-	func pinnedCollapse() {
-		let rows = (1...6).map { chat("p\($0)", hours: Double($0 + 30), pinned: true) } + [chat("new", hours: 1)]
-		let all = groups(rows, .date)
-		let cut = ChatListLayout.collapsingPinned(all, expanded: false)
-		#expect(ids(cut.groups) == [["p1", "p2", "p3", "p4"], ["new"]])
-		#expect(cut.hidden == 2)
-		let open = ChatListLayout.collapsingPinned(all, expanded: true)
-		#expect(open.groups.first?.items.count == 6)
-		#expect(open.hidden == 0)
-		// Four or fewer is left alone.
-		let few = ChatListLayout.collapsingPinned(groups(Array(rows.prefix(4)), .date), expanded: false)
-		#expect(few.hidden == 0)
-		#expect(few.groups.first?.items.count == 4)
+	@Test("by date: yesterday has its own header, each older day another, a day holds its chats together")
+	func dateDays() {
+		// Noon today minus 20 hours is yesterday; 55 and 58 hours ago are the same day, 100 hours ago another.
+		let rows = [
+			chat("today", hours: 1), chat("yday", hours: 20), chat("d3a", hours: 55), chat("d3b", hours: 58),
+			chat("d5", hours: 100),
+		]
+		let result = groups(rows, .date)
+		#expect(result.map(\.section) == [.today, .yesterday, .earlier, .earlier])
+		#expect(result.prefix(2).map(\.label) == ["Today", "Yesterday"])
+		#expect(ids(result) == [["today"], ["yday"], ["d3a", "d3b"], ["d5"]])
+		#expect(Set(result.map(\.id)).count == 4)
+		// Older headers name the day, and never the word Earlier.
+		#expect(result.suffix(2).allSatisfy { !$0.label.isEmpty && $0.label != "Earlier" })
+	}
+
+	@Test("Pinned and Today fold behind a chevron, older days do not, and no row is cut off")
+	func collapsible() {
+		let rows = (1...6).map { chat("p\($0)", hours: Double($0 + 30), pinned: true) } + [chat("new", hours: 1), chat("old", hours: 60)]
+		let result = groups(rows, .date)
+		#expect(result.map(ChatListLayout.isCollapsible) == [true, true, false])
+		// Every pinned chat is in its group: there is no cap of four.
+		#expect(result.first?.items.count == 6)
 	}
 
 	@Test("by status: no Needs you group, a stopped chat sits in Earlier, and no chat shows twice")
@@ -487,5 +497,14 @@ struct ChatListWireTests {
 		#expect(patch.value(forHTTPHeaderField: "Idempotency-Key")?.isEmpty == false)
 		#expect(patch.value(forHTTPHeaderField: "Content-Type") == "application/json")
 		#expect(String(data: patch.httpBody ?? Data(), encoding: .utf8) == "{\"later\":true}")
+	}
+
+	@Test("the server's own words are read from an error body")
+	func serverMessage() {
+		let body = #"{"error":{"code":"CONFLICT","message":"This question has already been answered"}}"#
+		#expect(APIChatAttention.serverMessage(Data(body.utf8)) == "This question has already been answered")
+		#expect(APIChatAttention.serverMessage(Data("{}".utf8)) == nil)
+		#expect(APIChatAttention.serverMessage(Data("not json".utf8)) == nil)
+		#expect(APIChatAttention.serverMessage(Data(#"{"error":{"message":"  "}}"#.utf8)) == nil)
 	}
 }

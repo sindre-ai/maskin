@@ -45,11 +45,52 @@ public enum HandoffGrouping {
 		return (shown, groups.count - shown.count)
 	}
 
-	/// "Handed to 2 agents · 1 working". One run has no header.
-	public static func header(for entries: [HandoffEntry]) -> String? {
+	/// How the agents stand, for the one collapsed line of the card. Each agent counts once, as the worst
+	/// of its runs: failed, then waiting on the person, then still working (or queued), else done.
+	/// One run has no summary: its row is the card.
+	public static func summary(for entries: [HandoffEntry]) -> HandoffSummary? {
 		guard entries.count > 1 else { return nil }
-		let agents = Set(entries.map(\.session.actorID)).count
-		let working = entries.filter { $0.session.pill == .working }.count
-		return "Handed to \(agents) \(agents == 1 ? "agent" : "agents")" + (working > 0 ? " \u{00B7} \(working) working" : "")
+		var summary = HandoffSummary()
+		for group in groups(entries) {
+			summary.agents += 1
+			let pills = group.entries.map { $0.session.shownPill }
+			if pills.contains(HandoffPill.failed) {
+				summary.failed += 1
+			} else if pills.contains(HandoffPill.waiting) {
+				summary.waiting += 1
+			} else if pills.contains(HandoffPill.working) || pills.contains(HandoffPill.queued) {
+				summary.working += 1
+			} else {
+				summary.done += 1
+			}
+		}
+		return summary
 	}
+}
+
+/// What the collapsed handoff card says: "Handed to 11 agents, 9 done, 2 failed". Failed is in the line,
+/// so nobody has to open the card to find it.
+public struct HandoffSummary: Equatable, Sendable {
+	public var agents = 0
+	public var done = 0
+	public var failed = 0
+	public var waiting = 0
+	public var working = 0
+
+	public init() {}
+
+	/// "Handed to 11 agents, 9 done": the line without its failed count, which the view draws in warning.
+	public var lead: String {
+		var parts = ["Handed to \(agents) \(agents == 1 ? "agent" : "agents")"]
+		if done > 0 { parts.append("\(done) done") }
+		if working > 0 { parts.append("\(working) working") }
+		if waiting > 0 { parts.append("\(waiting) waiting") }
+		return parts.joined(separator: ", ")
+	}
+
+	/// ", 2 failed", or nothing.
+	public var failedTail: String { failed > 0 ? ", \(failed) failed" : "" }
+
+	/// The whole line, as a screen reader hears it.
+	public var text: String { lead + failedTail }
 }

@@ -727,3 +727,12 @@ public enum ComposerLastSlot: Equatable, Sendable {
 		return showsMic ? .mic : .none
 	}
 }
+
+/// The black Live disc beside dictation (spec 28 Dec 2026). It shows only where the host asked for a disc, a
+/// call can start, and the bar is at rest: typing turns the slot into Send and a working agent into Stop, and
+/// both replace the disc. Where the host did not ask for it, Live is the + menu's "Live conversation" row.
+public enum ComposerLiveDisc {
+	public static func isShown(asDisc: Bool, offersLive: Bool, hasContent: Bool, busy: Bool) -> Bool {
+		asDisc && offersLive && !hasContent && !busy
+	}
+}

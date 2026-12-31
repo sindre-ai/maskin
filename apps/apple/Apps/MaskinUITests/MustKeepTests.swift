@@ -40,8 +40,8 @@ final class MustKeepTests: XCTestCase {
 
 	// MARK: Helpers
 
-	/// The Chats list row for a chat. A row is one element whose label reads "names, title, preview", so the
-	/// title is not a text of its own for group chats; a direct message row still shows its name as a text.
+	/// The Chats list row for a chat. A row is one element whose label reads "subject, names" (no preview), so the
+	/// subject is not a text of its own for a topical chat; a direct message row still shows its name as a text.
 	/// Lists load lazily: scroll if the row is not on screen yet. Leaves a screenshot and tree when it is missing.
 	private func chatRow(_ title: String) -> XCUIElement {
 		let byText = app.staticTexts[title].firstMatch
@@ -67,25 +67,6 @@ final class MustKeepTests: XCTestCase {
 		tab.tap()
 		let row = chatRow(title)
 		XCTAssertTrue(row.exists, "chat row '\(title)' in the Chats list")
-		row.tap()
-	}
-
-	/// A chat with one other person is listed under that person's name, not its title, and more than one chat can
-	/// share the name (Chief of Staff). Find its row by the name plus the last message shown as the preview.
-	/// Scrolls if the row is not on screen yet; leaves a screenshot and tree when it is missing.
-	private func openChat(with name: String, preview: String) {
-		let tab = app.tabBars.buttons["Chats"]
-		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
-		tab.tap()
-		let row = app.descendants(matching: .any).matching(
-			NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", name, preview)
-		).firstMatch
-		for round in 0..<5 where !row.exists {
-			_ = row.waitForExistence(timeout: round == 0 ? 10 : 2)
-			if !row.exists { app.swipeUp() }
-		}
-		if !row.exists { dumpScreen("chats-list-missing-\(preview.prefix(12).replacingOccurrences(of: " ", with: "-"))") }
-		XCTAssertTrue(row.exists, "chat row for \(name) showing '\(preview)' in the Chats list")
 		row.tap()
 	}
 
@@ -115,6 +96,9 @@ final class MustKeepTests: XCTestCase {
 		let live = app.buttons["Live briefing"].firstMatch
 		XCTAssertTrue(live.waitForExistence(timeout: 10), "For you shows a 'Live briefing' button in the top bar")
 		live.tap()
+		// First test of the run, on a cold simulator: the top bar is still settling and the first tap can land on
+		// nothing (CI 29 Dec: hit point -1,-1, For you still showing 15 s later). Tap once more if the call did not open.
+		if !app.buttons["End call"].firstMatch.waitForExistence(timeout: 15), live.exists { live.tap() }
 		assertLiveCallScreen("Live briefing from For you")
 	}
 
@@ -179,9 +163,10 @@ final class MustKeepTests: XCTestCase {
 
 	// MARK: MK-02 Live with an agent from its chat
 
-	/// Chats → an agent chat → a Live button → the live call. Where the button sits (the chat header 'Live', or
-	/// the 'Live conversation' row of the composer's + menu: the box holds only the plus, the text and one
-	/// button) is a design choice; that an agent chat offers one is not. Two chats: the Chief of Staff (one
+	/// Chats → an agent chat → a Live button → the live call. The chat header has no Live button (spec P). In a
+	/// chat with an agent the call starts from the black 'Live' disc beside dictation in the composer; in a flow
+	/// room (no dictation) from the 'Live conversation' row of the + menu. The test looks for the 'Live' button
+	/// first and falls back to the + menu row, so either place passes. Two chats: the Chief of Staff (one
 	/// agent) and Outreach (a room with several), which take different paths in the app.
 	private func assertLiveFromChat(_ chat: String) {
 		openChat(chat)
@@ -387,9 +372,11 @@ final class MustKeepTests: XCTestCase {
 		XCTAssertTrue(result.exists, "searching 'Priya' finds the Priya Rao chat")
 		// The menu needs the chat list behind it, which loads after the results show: press again if it is not there yet.
 		let pin = element(labelled: "Pin")
-		for _ in 0..<4 where !pin.exists {
+		// A slow runner shows the menu late. Press again only while no menu is up: a second press on an open menu
+		// lands on one of its rows (CI 29 Dec: it opened Rename conversation).
+		for _ in 0..<4 where !pin.exists && !element(labelled: "Archive").exists {
 			result.press(forDuration: 1.2)
-			_ = pin.waitForExistence(timeout: 3)
+			_ = pin.waitForExistence(timeout: 8)
 		}
 		if !pin.exists { dumpScreen("mk06-menu") }
 		XCTAssertTrue(pin.exists, "a long-press on the chat result shows its menu (Pin)")
@@ -485,7 +472,7 @@ final class MustKeepTests: XCTestCase {
 	/// Webinars chat (sending changes the chat, and the other rows rely on the Priya Rao and Live chats staying
 	/// as they are): type a line, tap Send, and the line shows in the chat. The demo server keeps what it was sent.
 	func testMK08_TypeAndSendShowsMessage() throws {
-		openChat(with: "Chief of Staff", preview: "Signups are at 210")
+		openChat("Webinars")
 		dismissNotNow()
 		let field = composerField()
 		XCTAssertTrue(field.waitForExistence(timeout: 15), "the chat shows its message field")
@@ -506,7 +493,7 @@ final class MustKeepTests: XCTestCase {
 	/// message that points at the attached file. The text is pasted because typing 8,000 characters takes minutes.
 	func testMK09_LongMessageSendsAsFile() throws {
 		UIPasteboard.general.string = String(repeating: "Long message words. ", count: 410)
-		openChat(with: "Chief of Staff", preview: "Signups are at 210")
+		openChat("Webinars")
 		dismissNotNow()
 		let field = composerField()
 		XCTAssertTrue(field.waitForExistence(timeout: 15), "the chat shows its message field")
@@ -527,7 +514,7 @@ final class MustKeepTests: XCTestCase {
 	/// again and send from there: the view closes and the chat shows the message.
 	func testMK09b_FullScreenComposerOpensClosesAndSends() throws {
 		UIPasteboard.general.string = String(repeating: "Long message words. ", count: 410)
-		openChat(with: "Chief of Staff", preview: "Signups are at 210")
+		openChat("Webinars")
 		dismissNotNow()
 		let field = composerField()
 		XCTAssertTrue(field.waitForExistence(timeout: 15), "the chat shows its message field")

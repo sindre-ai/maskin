@@ -4,15 +4,27 @@ name: Apple must-keep UI tests
 # apps/apple/docs/must-keep-features.md) against the offline demo server on a hosted Mac runner,
 # so the UI tests get compiled and run without anyone needing a Mac.
 #
-# Only runs when the tests, the demo server or the script change (or by hand). Not a required check.
+# Runs nightly on main, on a pull request that changes the iPhone app code, the tests, the demo server
+# or the script, and by hand. NOT a required check, on purpose: a required check with path filters blocks
+# every PR where it does not run, a run takes 30 to 40 minutes on a macOS runner, and two parallel Macs
+# per PR would slow the whole queue. The nightly run on main is the guard for what the path filter misses.
+# A failed row from a nightly run becomes a fix task at once (rule 9 of apps/apple/docs/must-keep-features.md).
 # By hand you can name one test (for example MustKeepMoreTests/testMK15b_...) to run just that row.
 #
 # Output: the step summary (pass or fail per test) and one `must-keep-<class>` artifact per job (xcodebuild.log,
 # and the screenshot + element tree that a failing step leaves in dump/).
 
 on:
+  # Schedules run on the default branch (main) and ignore the paths filter. 04:30 UTC, after the 03:00
+  # nightly of the Apple workflow has finished, so the two do not compete for the 5 Mac slots.
+  schedule:
+    - cron: '30 4 * * *'
   pull_request:
     paths:
+      # The iPhone app: the app target and the Swift packages it is built from.
+      - apps/apple/Apps/Maskin/**
+      - apps/apple/Sources/**
+      - apps/apple/project.yml
       - apps/apple/Apps/MaskinUITests/**
       - apps/apple/scripts/demo-server/**
       - apps/apple/scripts/run-must-keep.sh
@@ -29,9 +41,10 @@ permissions:
 
 # Each test class runs as its own job on its own Mac, in parallel: one runner doing both took 45 minutes and hit the
 # job limit (the build alone takes 12 to 26). A leg needs about 40 minutes, so the limit is 60. A newer push replaces the run still going for the same branch.
+# The event name is in the group so a scheduled run never cancels, or is cancelled by, a PR run, and only PR runs are replaced.
 concurrency:
-  group: apple-must-keep-${{ github.ref }}
-  cancel-in-progress: true
+  group: apple-must-keep-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   must-keep:

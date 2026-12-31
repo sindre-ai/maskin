@@ -1,5 +1,10 @@
 import { ViewerStage } from '@/components/files/viewer-stage'
-import { trackFileViewerPageNavigated, trackFileViewerZoomUsed } from '@/lib/analytics'
+import {
+	trackBriefingViewed,
+	trackFileViewerPageNavigated,
+	trackFileViewerZoomUsed,
+	trackMiniAppFileViewed,
+} from '@/lib/analytics'
 import { type FileDetail, api } from '@/lib/api'
 import {
 	VIEWER_DOC_SIZE_MESSAGE,
@@ -19,6 +24,8 @@ vi.mock('@/lib/analytics', async () => {
 		...actual,
 		trackFileViewerZoomUsed: vi.fn(),
 		trackFileViewerPageNavigated: vi.fn(),
+		trackMiniAppFileViewed: vi.fn(),
+		trackBriefingViewed: vi.fn(),
 	}
 })
 
@@ -59,6 +66,54 @@ describe('ViewerStage — HTML sandbox posture', () => {
 		const srcDoc = frame.getAttribute('srcdoc') ?? ''
 		expect(srcDoc).toContain(VIEWER_DOC_SIZE_MESSAGE)
 		expect(srcDoc).toContain('Content-Security-Policy')
+	})
+})
+
+describe('ViewerStage — file view events', () => {
+	beforeEach(() => {
+		vi.mocked(trackMiniAppFileViewed).mockClear()
+		vi.mocked(trackBriefingViewed).mockClear()
+	})
+
+	it('fires mini_app_file_viewed once when an HTML file opens', () => {
+		render(<ViewerStage file={buildHtmlFile()} />)
+		expect(trackMiniAppFileViewed).toHaveBeenCalledTimes(1)
+		expect(trackMiniAppFileViewed).toHaveBeenCalledWith({
+			entity_id: 'file-1',
+			entity_type: 'file',
+		})
+		expect(trackBriefingViewed).not.toHaveBeenCalled()
+	})
+
+	it('does not re-fire when the same file is refetched as a new object', () => {
+		const { rerender } = render(<ViewerStage file={buildHtmlFile()} />)
+		rerender(<ViewerStage file={buildHtmlFile({ updatedAt: new Date().toISOString() })} />)
+		expect(trackMiniAppFileViewed).toHaveBeenCalledTimes(1)
+	})
+
+	it('fires again for a different file', () => {
+		const { rerender } = render(<ViewerStage file={buildHtmlFile()} />)
+		rerender(<ViewerStage file={buildHtmlFile({ id: 'file-2' })} />)
+		expect(trackMiniAppFileViewed).toHaveBeenCalledTimes(2)
+	})
+
+	it('also fires briefing_viewed with kind deck for a deck', () => {
+		render(<ViewerStage file={buildHtmlFile({ name: 'deck.deck.html' })} />)
+		expect(trackMiniAppFileViewed).toHaveBeenCalledTimes(1)
+		expect(trackBriefingViewed).toHaveBeenCalledWith({
+			entity_id: 'file-1',
+			entity_type: 'file',
+			kind: 'deck',
+		})
+	})
+
+	it('does not fire for a non-HTML file', () => {
+		render(
+			<ViewerStage
+				file={buildHtmlFile({ name: 'notes.txt', mimeType: 'text/plain', content: 'hello' })}
+			/>,
+		)
+		expect(trackMiniAppFileViewed).not.toHaveBeenCalled()
 	})
 })
 

@@ -7,7 +7,11 @@ import { buildDiskCleanupCommand } from '../lib/desktop-disk-cleanup'
 
 const THREE_DAYS_AGO = new Date(Date.now() - 3 * 24 * 3600 * 1000)
 
-describe('buildDiskCleanupCommand', () => {
+// Each test runs the real script in a child shell and it walks every running program. On a busy
+// CI runner (many test workers at once) that took 8 to 18 seconds, over the 5 second default.
+const SCRIPT_TIMEOUT_MS = 30_000
+
+describe('buildDiskCleanupCommand', { timeout: SCRIPT_TIMEOUT_MS }, () => {
 	let root: string
 	let home: string
 	let tmp: string

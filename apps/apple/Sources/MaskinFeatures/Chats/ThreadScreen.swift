@@ -161,6 +161,7 @@ struct ThreadScreen: View {
 			},
 			questionAnswers: message.questions.isEmpty ? nil : message.serverID.flatMap { store.questionAnswerIndex[$0] },
 			questionNote: message.questions.isEmpty ? nil : message.serverID.flatMap { store.questionNoteIndex[$0] },
+			questionStatus: message.questions.isEmpty ? .none : store.cardStatus(for: message.serverID),
 			sendStatus: message.isPending ? MessageSendStatus.of(message, readBy: nil) : nil,
 			actions: actions, onRetrySend: { store.retrySend(message.id) },
 			onToggleReaction: { emoji in Task { await store.toggleReaction(emoji, on: message) } },

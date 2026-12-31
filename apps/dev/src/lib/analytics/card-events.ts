@@ -29,3 +29,35 @@ export async function trackCardAnsweredByDefault(p: {
 		})
 	}
 }
+
+/**
+ * A decision card reached its deadline with no answer and no default, so it was escalated once (see
+ * services/ask-escalation.ts). Ids, counts and a kind only: no card text, option label or name.
+ * `escalated_to_kind` is agent (the Chief of Staff), human (a second person) or none (nobody to
+ * escalate to). `waited_minutes` is how long the card stood, from posting to its deadline.
+ *
+ * Best-effort: a capture failure never blocks the escalation.
+ */
+export async function trackAskEscalated(p: {
+	workspaceId: string
+	agentId: string
+	cardId: number
+	escalatedToKind: 'agent' | 'human' | 'none'
+	waitedMinutes: number
+	driverWoken: boolean
+}): Promise<void> {
+	try {
+		await capturePosthogEvent('foryou_ask_escalated', p.agentId, {
+			workspace_id: p.workspaceId,
+			card_id: String(p.cardId),
+			escalated_to_kind: p.escalatedToKind,
+			waited_minutes: p.waitedMinutes,
+			driver_woken: p.driverWoken,
+		})
+	} catch (err) {
+		logger.warn('Failed to emit foryou_ask_escalated', {
+			cardId: p.cardId,
+			error: String(err),
+		})
+	}
+}

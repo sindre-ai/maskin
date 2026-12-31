@@ -2,7 +2,7 @@
 // uses up its plan"). Off unless the workspace has the plan-limit-email flag; once per workspace
 // and billing period, kept across restarts by a plan_limit_emails row.
 
-import { actors, planLimitEmails, sessions, workspaces } from '@maskin/db/schema'
+import { actors, planLimitEmails, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
@@ -41,10 +41,11 @@ describe('notifyPlanLimitReached', () => {
 			{ env: { NODE_ENV: 'test' }, send: sendEmailMock, trackSent: capNoticeMock },
 		)
 
-	function setFlag(on: boolean) {
-		process.env.FF_WORKSPACE_FEATURES = on ? `${workspaceId}:plan-limit-email` : ''
+	function setFlag(on: boolean, extra = '') {
+		process.env.FF_WORKSPACE_FEATURES = on ? `${workspaceId}:plan-limit-email${extra}` : ''
 		_resetFeatureFlagConfig()
 	}
+	const withAskFlag = () => setFlag(true, `,${workspaceId}:ask-billing-owner`)
 
 	beforeEach(async () => {
 		sendEmailMock.mockClear()
@@ -156,6 +157,47 @@ describe('notifyPlanLimitReached', () => {
 
 		expect(sendEmailMock).toHaveBeenCalledTimes(1)
 		expect(sendEmailMock.mock.calls[0]?.[0].to).toBe('payer@test.com')
+	})
+
+	it('with the ask flag off, mails only the billing owner even when an admin exists', async () => {
+		const admin = await insertActor(db, { email: 'admin@test.com' })
+		await db.insert(workspaceMembers).values({ workspaceId, actorId: admin.id, role: 'admin' })
+
+		await notify()
+
+		expect(sendEmailMock).toHaveBeenCalledTimes(1)
+	})
+
+	it('with the ask flag on, also mails the billing owner, the owner and every admin, once per address', async () => {
+		withAskFlag()
+		const payer = await insertActor(db, { email: 'payer@test.com' })
+		await ensureWorkspaceMember(db, workspaceId, payer.id)
+		await db
+			.update(workspaces)
+			.set({ billingOwnerId: payer.id })
+			.where(eq(workspaces.id, workspaceId))
+		const admin = await insertActor(db, { email: 'admin@test.com' })
+		await db.insert(workspaceMembers).values({ workspaceId, actorId: admin.id, role: 'admin' })
+		// Same address as the admin: one mail only.
+		const twin = await insertActor(db, { email: 'ADMIN@test.com' })
+		await db.insert(workspaceMembers).values({ workspaceId, actorId: twin.id, role: 'admin' })
+		const member = await insertActor(db, { email: 'member@test.com' })
+		await ensureWorkspaceMember(db, workspaceId, member.id)
+		const [owner] = await db
+			.select({ email: actors.email })
+			.from(actors)
+			.where(eq(actors.id, ownerId))
+
+		await notify()
+
+		const to = sendEmailMock.mock.calls.map((c) => c[0].to.toLowerCase())
+		expect(to[0]).toBe('payer@test.com')
+		expect(to).toContain('admin@test.com')
+		expect(to).toContain(owner?.email?.toLowerCase())
+		expect(to).not.toContain('member@test.com')
+		expect(new Set(to).size).toBe(to.length)
+		expect(to).toHaveLength(3)
+		expect(await rows()).toHaveLength(1)
 	})
 
 	it('falls back to the workspace owners when there is no billing owner', async () => {

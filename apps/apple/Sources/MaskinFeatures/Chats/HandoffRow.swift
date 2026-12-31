@@ -4,9 +4,11 @@ import MaskinUI
 import SwiftUI
 
 /// The sub-agent sessions a message handed work to, between two messages: one card for the whole
-/// message. Runs are grouped by agent ("Presentation Designer, 9 runs"); the first three agents show
-/// and "Show all" opens the rest. A failed run stays visible without opening its agent. A single run
-/// is its own two-line row (who and how it stands, then what it was asked and how long it took).
+/// message. With several runs it is one collapsed line, "Handed to 11 agents, 9 done, 2 failed", with
+/// a chevron; failed is in the line, not behind the tap. Opened, it lists rows grouped by agent
+/// ("Presentation Designer, 9 runs"); the first three agents show and "Show all" opens the rest. A
+/// card with a run that waits on the person starts open, so the question is not behind a tap. A single
+/// run is its own two-line row (who and how it stands, then what it was asked and how long it took).
 /// Tapping a row opens the full task and, once it ended, the note it left. Everything is the
 /// session's own data (`spawned_sessions` on the message); the server has no step list, so none is shown.
 struct HandoffGroup: View {
@@ -15,42 +17,75 @@ struct HandoffGroup: View {
 	var startOpen = false
 	@State private var showAll = false
 	@State private var openAgents: Set<String> = []
+	/// The person's own tap on the summary line; until then the card is closed unless something waits on them.
+	@State private var opened: Bool?
+
+	private var waitsOnPerson: Bool { entries.contains { $0.session.shownPill == .waiting } }
 
 	var body: some View {
 		let shape = RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous)
-		let header = HandoffGrouping.header(for: entries)
+		let summary = HandoffGrouping.summary(for: entries)
 		let groups = HandoffGrouping.groups(entries)
 		let shown = HandoffGrouping.visible(groups, showAll: showAll)
+		let isOpen = summary == nil || (opened ?? (startOpen || waitsOnPerson))
 		VStack(alignment: .leading, spacing: 0) {
-			if let header {
-				SectionLabel(header)
-					.padding(.horizontal, MaskinSpace.s7).padding(.top, MaskinSpace.s4)
-					.padding(.bottom, MaskinSpace.s2)
+			if let summary {
+				summaryLine(summary, open: isOpen)
 			}
-			ForEach(Array(shown.groups.enumerated()), id: \.element.id) { index, group in
-				if index > 0 || header != nil {
+			if isOpen {
+				ForEach(Array(shown.groups.enumerated()), id: \.element.id) { index, group in
+					if index > 0 || summary != nil {
+						Rectangle().fill(MaskinSurface.line).frame(height: 1)
+					}
+					agentRows(group)
+				}
+				if shown.hidden > 0 || (showAll && groups.count > HandoffGrouping.collapsedLimit) {
 					Rectangle().fill(MaskinSurface.line).frame(height: 1)
+					Button {
+						withAnimation(MaskinMotion.quick) { showAll.toggle() }
+					} label: {
+						Text(showAll ? "Show fewer" : "Show all \(groups.count) agents")
+							.maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.ink2)
+							.padding(.horizontal, MaskinSpace.s7)
+							.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin, alignment: .leading)
+							.contentShape(Rectangle())
+					}
+					.buttonStyle(.maskinPressed)
 				}
-				agentRows(group)
-			}
-			if shown.hidden > 0 || (showAll && groups.count > HandoffGrouping.collapsedLimit) {
-				Rectangle().fill(MaskinSurface.line).frame(height: 1)
-				Button {
-					withAnimation(MaskinMotion.quick) { showAll.toggle() }
-				} label: {
-					Text(showAll ? "Show fewer" : "Show all \(groups.count) agents")
-						.maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.ink2)
-						.padding(.horizontal, MaskinSpace.s7)
-						.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin, alignment: .leading)
-						.contentShape(Rectangle())
-				}
-				.buttonStyle(.maskinPressed)
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(MaskinSurface.cardInset, in: shape)
 		.overlay(shape.strokeBorder(MaskinSurface.line, lineWidth: 1))
 		.accessibilityElement(children: .contain)
+	}
+
+	/// The one collapsed line: how the agents stand, failed in the warning colour, and the chevron.
+	private func summaryLine(_ summary: HandoffSummary, open: Bool) -> some View {
+		Button {
+			withAnimation(MaskinMotion.quick) { opened = !open }
+		} label: {
+			HStack(spacing: MaskinSpace.s3) {
+				HStack(spacing: 0) {
+					Text(summary.lead).maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.ink2)
+					Text(summary.failedTail).maskinText(.caption).fontWeight(.semibold)
+						.foregroundStyle(MaskinColor.warningStrong)
+				}
+				.lineLimit(1)
+				Spacer(minLength: MaskinSpace.s3)
+				Image(systemName: "chevron.down")
+					.maskinSymbol(MaskinFontSize.t12, weight: .semibold)
+					.foregroundStyle(MaskinColor.ink5)
+					.rotationEffect(.degrees(open ? 180 : 0))
+					.accessibilityHidden(true)
+			}
+			.padding(.horizontal, MaskinSpace.s7)
+			.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin, alignment: .leading)
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.maskinPressed)
+		.accessibilityLabel(summary.text)
+		.accessibilityHint(open ? "Hides the runs" : "Shows the runs")
 	}
 
 	/// One agent: its single run as the plain row, or several runs as a summary that opens to them.
@@ -73,17 +108,14 @@ struct HandoffGroup: View {
 					Text(group.title).maskinText(.caption).fontWeight(.semibold)
 						.foregroundStyle(MaskinColor.ink2).lineLimit(1)
 					Spacer(minLength: MaskinSpace.s3)
+					// Plain words, no capsules: the same as a single row's state.
 					if group.failed > 0 {
 						Text("\(group.failed) failed").maskinText(.caption).fontWeight(.semibold)
 							.foregroundStyle(MaskinColor.warningStrong)
-							.padding(.horizontal, MaskinSpace.s4).padding(.vertical, MaskinSpace.s1)
-							.background(MaskinColor.warningTint, in: Capsule())
 					}
 					if group.working > 0 {
 						Text("\(group.working) working").maskinText(.caption).fontWeight(.semibold)
 							.foregroundStyle(MaskinColor.sigInk)
-							.padding(.horizontal, MaskinSpace.s4).padding(.vertical, MaskinSpace.s1)
-							.background(MaskinColor.sigTint, in: Capsule())
 					}
 					Image(systemName: "chevron.down")
 						.maskinSymbol(MaskinFontSize.t12, weight: .semibold)
@@ -225,12 +257,7 @@ struct HandoffRow: View {
 	private var statusLabel: some View {
 		switch session.shownPill {
 		case .queued?: word(HandoffPill.queued.label, color: MaskinColor.ink4)
-		case .working?:
-			HStack(spacing: MaskinSpace.s2) {
-				Text(HandoffPill.working.label)
-				EqualiserBars()
-			}
-			.maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.sigInk)
+		case .working?: WorkingMark()
 		case .waiting?: word(HandoffPill.waiting.label, color: MaskinColor.warningStrong)
 		case .failed?: word(HandoffPill.failed.label, color: MaskinColor.warningStrong)
 		case .done?: word(HandoffPill.done.label, color: MaskinColor.ink4)

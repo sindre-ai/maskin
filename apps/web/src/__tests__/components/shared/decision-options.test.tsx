@@ -1,7 +1,7 @@
 import { DecisionOptions, suggestedLine } from '@/components/shared/decision-option-card'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const OPTIONS = [
 	{ id: 'hold', label: 'Hold', consequences: ['Nothing ships'] },
@@ -78,5 +78,34 @@ describe('DecisionOptions with one option', () => {
 describe('suggestedLine', () => {
 	it('is null when nothing is recommended', () => {
 		expect(suggestedLine([{ id: 'a', label: 'A', consequences: ['x'] }])).toBeNull()
+	})
+})
+
+describe('DecisionOptions opened from a button in the daily mail', () => {
+	const open = (search: string) => window.history.replaceState({}, '', `/${search}`)
+	afterEach(() => open(''))
+
+	it('marks the answer the mail button chose, says so, and posts nothing', async () => {
+		open('?surface=email&block=waiting&answer=hold')
+		const onChoose = vi.fn()
+		render(<DecisionOptions options={OPTIONS} pendingId={null} onChoose={onChoose} />)
+		expect(screen.getByRole('button', { name: 'Hold' })).toHaveAttribute('data-from-email', 'true')
+		expect(screen.getByRole('button', { name: 'Ship' })).not.toHaveAttribute('data-from-email')
+		expect(screen.getByTestId('decision-email-hint')).toHaveTextContent(
+			'You picked “Hold” in your email. Tap it to confirm.',
+		)
+		expect(onChoose).not.toHaveBeenCalled()
+		await userEvent.click(screen.getByRole('button', { name: 'Hold' }))
+		expect(onChoose).toHaveBeenCalledWith(OPTIONS[0])
+	})
+
+	it('marks nothing without the mail marker or for an answer the card does not have', () => {
+		open('?answer=hold')
+		const first = render(<DecisionOptions options={OPTIONS} pendingId={null} onChoose={() => {}} />)
+		expect(screen.queryByTestId('decision-email-hint')).toBeNull()
+		first.unmount()
+		open('?surface=email&answer=nope')
+		render(<DecisionOptions options={OPTIONS} pendingId={null} onChoose={() => {}} />)
+		expect(screen.queryByTestId('decision-email-hint')).toBeNull()
 	})
 })

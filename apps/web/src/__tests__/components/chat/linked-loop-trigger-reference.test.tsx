@@ -249,7 +249,7 @@ describe('LoopReferenceChip', () => {
 		renderChip()
 		const link = screen.getByRole('link', { name: 'Flow, live: Nightly triage' })
 		expect(link).toHaveTextContent(/^\u2060?Nightly triage$/)
-		expect(link.className).toContain('bg-muted')
+		expect(link.className).toContain('bg-(--chip-plate,var(--color-muted))')
 		expect(link.querySelector('svg')).not.toBeNull()
 		expect(screen.queryByText('live')).not.toBeInTheDocument()
 		expect(screen.queryByText('the original link')).not.toBeInTheDocument()

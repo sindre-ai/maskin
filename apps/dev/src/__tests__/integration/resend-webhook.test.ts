@@ -8,6 +8,13 @@ import {
 } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+const { trackInboundMock } = vi.hoisted(() => ({
+	trackInboundMock: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('../../lib/analytics/resend-events', () => ({
+	trackResendInboundSessionStarted: trackInboundMock,
+}))
+
 import { encrypt } from '../../lib/crypto'
 import { logger } from '../../lib/logger'
 import integrationsRoutes, { webhookApp } from '../../routes/integrations'
@@ -121,6 +128,7 @@ describe('POST /api/webhooks/resend/:token (integration)', () => {
 	beforeEach(() => {
 		fetchMock = vi.fn()
 		globalThis.fetch = fetchMock as unknown as typeof fetch
+		trackInboundMock.mockClear()
 	})
 
 	afterEach(() => {
@@ -220,6 +228,14 @@ describe('POST /api/webhooks/resend/:token (integration)', () => {
 			.where(eq(webhookDeliveries.workspaceId, ws.id))
 		expect(claims).toHaveLength(1)
 		expect(claims[0].processedAt).not.toBeNull()
+
+		expect(trackInboundMock).toHaveBeenCalledTimes(1)
+		expect(trackInboundMock).toHaveBeenCalledWith({
+			workspaceId: ws.id,
+			integrationId,
+			bodyPresent: 'yes',
+			duplicate: false,
+		})
 	})
 
 	it('does not dispatch when the fetched body is empty (Won: empty-body prevention)', async () => {
@@ -227,7 +243,7 @@ describe('POST /api/webhooks/resend/:token (integration)', () => {
 		const ws = await insertWorkspace(db, actorId)
 		const systemActorId = await seedSystemActor(ws.id)
 		const secret = whsec()
-		const { token } = await seedResendIntegration({
+		const { token, integrationId } = await seedResendIntegration({
 			workspaceId: ws.id,
 			systemActorId,
 			accessToken: 're_test_key',
@@ -267,6 +283,14 @@ describe('POST /api/webhooks/resend/:token (integration)', () => {
 			'resend.body_empty',
 			expect.objectContaining({ email_id: emailId, workspace_id: ws.id }),
 		)
+
+		expect(trackInboundMock).toHaveBeenCalledTimes(1)
+		expect(trackInboundMock).toHaveBeenCalledWith({
+			workspaceId: ws.id,
+			integrationId,
+			bodyPresent: 'no',
+			duplicate: false,
+		})
 	})
 
 	it('is idempotent on retry — the second POST short-circuits without a body-fetch (Won: retry idempotency)', async () => {
@@ -274,7 +298,7 @@ describe('POST /api/webhooks/resend/:token (integration)', () => {
 		const ws = await insertWorkspace(db, actorId)
 		const systemActorId = await seedSystemActor(ws.id)
 		const secret = whsec()
-		const { token } = await seedResendIntegration({
+		const { token, integrationId } = await seedResendIntegration({
 			workspaceId: ws.id,
 			systemActorId,
 			accessToken: 're_test_key',
@@ -320,6 +344,20 @@ describe('POST /api/webhooks/resend/:token (integration)', () => {
 			.from(webhookDeliveries)
 			.where(eq(webhookDeliveries.workspaceId, ws.id))
 		expect(claims).toHaveLength(1)
+
+		expect(trackInboundMock).toHaveBeenCalledTimes(2)
+		expect(trackInboundMock).toHaveBeenNthCalledWith(1, {
+			workspaceId: ws.id,
+			integrationId,
+			bodyPresent: 'yes',
+			duplicate: false,
+		})
+		expect(trackInboundMock).toHaveBeenNthCalledWith(2, {
+			workspaceId: ws.id,
+			integrationId,
+			bodyPresent: 'unknown',
+			duplicate: true,
+		})
 	})
 
 	it('does not ack a retry that lands mid body-fetch, so a failed first fetch is not lost', async () => {

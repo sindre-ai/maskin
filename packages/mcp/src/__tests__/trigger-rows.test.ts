@@ -126,4 +126,28 @@ describe('trigger rows', () => {
 		expect(compactTrigger(row(), AGENT, NOW)).not.toHaveProperty('last_run')
 		expect(compactTrigger(row({ lastRunAt: null }), AGENT, NOW).last_run).toBeNull()
 	})
+
+	it('shows the action kind and handler of a cron trigger that runs server code', () => {
+		const handler = compactTrigger(
+			row({
+				config: { expression: '0 * * * *', action_kind: 'handler', handler: 'link_flow_pool' },
+			}),
+			AGENT,
+			NOW,
+		)
+		expect(handler.action_kind).toBe('handler')
+		expect(handler.handler).toBe('link_flow_pool')
+	})
+
+	it('leaves them out for a trigger that starts its agent', () => {
+		const plain = compactTrigger(row(), AGENT, NOW)
+		expect(plain).not.toHaveProperty('action_kind')
+		expect(plain).not.toHaveProperty('handler')
+		const explicit = compactTrigger(
+			row({ config: { expression: '0 * * * *', action_kind: 'session' } }),
+			AGENT,
+			NOW,
+		)
+		expect(explicit).not.toHaveProperty('action_kind')
+	})
 })

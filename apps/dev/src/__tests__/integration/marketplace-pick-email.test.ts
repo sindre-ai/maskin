@@ -29,6 +29,10 @@ vi.mock('../../lib/email-pick-token', () => ({
 	buildEmailPickDismissUrl: (actorId: string, loopId: string) =>
 		`https://maskin.test/api/email/pick-dismiss?a=${actorId}&l=${loopId}`,
 }))
+vi.mock('../../lib/email-feedback-token', () => ({
+	buildEmailFeedbackUrl: (actorId: string, answer: string) =>
+		`https://maskin.test/api/email/digest-feedback?a=${actorId}&v=${answer}`,
+}))
 vi.mock('../../lib/email-stop-token', () => ({
 	isEmailStopConfigured: () => true,
 }))
@@ -58,7 +62,7 @@ async function person(
 		createdAt: new Date(NOW.getTime() - 90 * DAY),
 	})
 	const actorId = actor.id as string
-	const ws = await insertWorkspace(db, actorId)
+	const ws = await insertWorkspace(db, actorId, { name: 'Acme' })
 	const workspaceId = ws?.id as string
 	const agent = await insertActor(db, { type: 'agent', name: 'Researcher' })
 	await db
@@ -133,14 +137,14 @@ describe('Marketplace pick in the summary email', () => {
 
 		expect(sentTo(p.email)).toHaveLength(1)
 		const mail = sentTo(p.email)[0]?.[0]
-		expect(mail.subject).toBe('1 needs you')
+		expect(mail.subject).toBe('Acme: 1 new')
 		expect(mail.text).toContain('Marketplace pick')
 		expect(mail.text).toContain('Beta Watch')
 		expect(mail.text).toContain('Why you see this: you already use Alpha Watch')
 		expect(mail.text).toContain(`${ENV.APP_URL}/install/${offer.slug}?surface=email&block=pick`)
 		expect(mail.text).toContain(`l=${offer.id}`)
 		expect(mail.text).toContain('Setup and cost are on its Marketplace page.')
-		expect(mail.text.indexOf('Open Maskin')).toBeLessThan(mail.text.indexOf('Marketplace pick'))
+		expect(mail.text.indexOf('Open Acme')).toBeLessThan(mail.text.indexOf('Marketplace pick'))
 		expect(mail.text).toContain('block=summary')
 		expect(await prefsRow(p.actorId)).toMatchObject({ marketplacePickLastSentOn: '2026-03-10' })
 	})

@@ -188,6 +188,7 @@ actor FakeChatAPI: ChatAPI {
 	var cardAnswerCalls: [(messageID: Int, answers: [ChatQuestionAnswer.Answer])] = []
 	var cardAnswerError: (any Error)?
 	func setCardAnswerError(_ e: (any Error)?) { cardAnswerError = e }
+	func setServer(_ messages: [ChatMessage]) { server = messages }
 	func answerQuestionCard(conversationID: String, messageID: Int, answers: [ChatQuestionAnswer.Answer])
 		async throws -> ChatQuestionStamp
 	{
