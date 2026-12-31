@@ -3,6 +3,7 @@ import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { RouteError } from '@/components/shared/route-error'
 import { Button } from '@/components/ui/button'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export interface QueryLike<TData> {
 	data: TData | undefined
@@ -54,9 +55,10 @@ export function QueryState<TData>({
 	loading,
 	empty,
 	isEmpty = defaultIsEmpty as (data: TData) => boolean,
-	errorTitle = "Couldn't load",
+	errorTitle,
 	children,
 }: QueryStateProps<TData>) {
+	const { t } = useTranslation('leftovers')
 	const isLoading = query.isLoading ?? query.isPending ?? false
 	const loadingNode = loading ?? <ListSkeleton />
 	// A query with no `fetchStatus` (a plain object in a test, or a caller passing
@@ -68,8 +70,8 @@ export function QueryState<TData>({
 			return (
 				<RouteError
 					compact
-					title={errorTitle}
-					error={query.error ?? new Error('Unknown error')}
+					title={errorTitle ?? t('shared.queryState.couldNotLoad')}
+					error={query.error ?? new Error(t('shared.queryState.unknownError'))}
 					onRetry={query.refetch}
 				/>
 			)
@@ -101,14 +103,13 @@ export function QueryState<TData>({
  * Deliberately not dismissable — the staleness lasts until a fetch succeeds.
  */
 function StaleDataNotice({ onRetry }: { onRetry?: () => void }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<output className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-muted px-3 py-2">
-			<p className="text-xs text-muted-foreground">
-				Showing the last loaded data &mdash; couldn&rsquo;t refresh.
-			</p>
+			<p className="text-xs text-muted-foreground">{t('shared.queryState.stale')}</p>
 			{onRetry && (
 				<Button variant="outline" size="sm" onClick={onRetry} className="h-7 text-xs">
-					Try again
+					{t('shared.action.tryAgain')}
 				</Button>
 			)}
 		</output>
@@ -121,7 +122,7 @@ function StaleDataNotice({ onRetry }: { onRetry?: () => void }) {
  */
 export function QueryStateError({
 	error,
-	title = "Couldn't load",
+	title,
 	onRetry,
 	className,
 }: {
@@ -130,11 +131,12 @@ export function QueryStateError({
 	onRetry?: () => void
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<RouteError
 			compact
-			title={title}
-			error={error ?? new Error('Unknown error')}
+			title={title ?? t('shared.queryState.couldNotLoad')}
+			error={error ?? new Error(t('shared.queryState.unknownError'))}
 			onRetry={onRetry}
 			className={className}
 		/>
@@ -147,11 +149,17 @@ export function QueryStateError({
  * the call site so intent is legible.
  */
 export function NotFoundState({
-	title = 'Not found',
-	description = "This item may have been deleted, or you don't have access to it.",
+	title,
+	description,
 }: {
 	title?: string
 	description?: string
 }) {
-	return <EmptyState title={title} description={description} />
+	const { t } = useTranslation('leftovers')
+	return (
+		<EmptyState
+			title={title ?? t('shared.queryState.notFound')}
+			description={description ?? t('shared.queryState.notFoundHint')}
+		/>
+	)
 }

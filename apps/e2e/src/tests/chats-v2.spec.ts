@@ -339,7 +339,7 @@ test.describe('Chats v2 — participants popover', () => {
 			})
 
 			await page.goto(`/${account.workspaceId}/chats/${conversation.id}`)
-			await page.getByRole('button', { name: /participants — manage/ }).click()
+			await page.getByRole('button', { name: /participants? — manage/ }).click()
 
 			await expect(page.getByText('People · 1')).toBeVisible({ timeout: 10_000 })
 			await expect(page.getByPlaceholder('Add a person or an agent')).toBeVisible()

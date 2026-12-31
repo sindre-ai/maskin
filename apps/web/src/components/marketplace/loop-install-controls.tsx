@@ -4,6 +4,7 @@ import type { InstalledLoopRow, MarketplaceLoopSummary } from '@/lib/api'
 import { Link } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { InstallButton } from './install-button'
 import { ROW_ACTION_CLASS, RowPill } from './marketplace-row'
 
@@ -30,6 +31,7 @@ export function LoopInstallControls({
 	source,
 	row = false,
 }: LoopInstallControlsProps) {
+	const { t } = useTranslation('leftovers')
 	const [uninstallOpen, setUninstallOpen] = useState(false)
 	const locked = install?.isLocked ?? false
 	const forked = install ? !install.isLocked : false
@@ -37,11 +39,17 @@ export function LoopInstallControls({
 	if (row) {
 		return (
 			<>
-				{loop.agent_only ? <RowPill>Agent</RowPill> : null}
+				{loop.agent_only ? <RowPill>{t('marketplace.kind.actor')}</RowPill> : null}
 				{install && locked && install.hasUpdate ? (
-					<RowPill tone="tint">v{install.availableVersion} available</RowPill>
+					<RowPill tone="tint">
+						{t('marketplace.install.versionAvailable', { version: install.availableVersion })}
+					</RowPill>
 				) : null}
-				{install ? <RowPill>{forked ? 'Forked' : 'Added'}</RowPill> : null}
+				{install ? (
+					<RowPill>
+						{forked ? t('marketplace.status.forked') : t('marketplace.status.added')}
+					</RowPill>
+				) : null}
 				{install ? (
 					install.objectId ? (
 						<Button asChild size="sm" variant="outline" className={ROW_ACTION_CLASS}>
@@ -49,7 +57,7 @@ export function LoopInstallControls({
 								to="/$workspaceId/loops/$loopId"
 								params={{ workspaceId, loopId: install.objectId }}
 							>
-								Open
+								{t('marketplace.action.open')}
 							</Link>
 						</Button>
 					) : (
@@ -60,14 +68,14 @@ export function LoopInstallControls({
 							className={ROW_ACTION_CLASS}
 							onClick={() => setUninstallOpen(true)}
 						>
-							Remove
+							{t('marketplace.action.remove')}
 						</Button>
 					)
 				) : (
 					<InstallButton
 						workspaceId={workspaceId}
 						loopId={loop.id}
-						label="Add"
+						label={t('marketplace.action.add')}
 						variant="outline"
 						className={ROW_ACTION_CLASS}
 						source={source}
@@ -97,7 +105,7 @@ export function LoopInstallControls({
 					<>
 						<span className="inline-flex items-center gap-1.5 text-xs font-semibold text-success">
 							<Check aria-hidden="true" className="size-3.5" />
-							Installed
+							{t('marketplace.status.installed')}
 						</span>
 						{install.objectId ? (
 							<Button
@@ -110,7 +118,7 @@ export function LoopInstallControls({
 									to="/$workspaceId/loops/$loopId"
 									params={{ workspaceId, loopId: install.objectId }}
 								>
-									Manage
+									{t('marketplace.action.manage')}
 								</Link>
 							</Button>
 						) : (
@@ -122,7 +130,7 @@ export function LoopInstallControls({
 								className="relative ml-auto"
 								onClick={() => setUninstallOpen(true)}
 							>
-								Remove
+								{t('marketplace.action.remove')}
 							</Button>
 						)}
 					</>
@@ -145,12 +153,13 @@ export function LoopInstallControls({
 			) : null}
 
 			{forked && install?.hasUpdate ? (
-				<p className="text-[11px] text-muted-foreground">{forkedHint(install)}</p>
+				<p className="text-[11px] text-muted-foreground">
+					{t('marketplace.install.forkedHint', {
+						available: install.availableVersion,
+						installed: install.installedVersion,
+					})}
+				</p>
 			) : null}
 		</>
 	)
-}
-
-function forkedHint(install: InstalledLoopRow): string {
-	return `v${install.availableVersion} of the source is available. Your fork stays at v${install.installedVersion}.`
 }

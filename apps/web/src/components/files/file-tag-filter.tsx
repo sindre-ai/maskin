@@ -15,10 +15,14 @@ import type { FileTagMatch } from '@/lib/api'
 import { sortTagsAlphabetically } from '@/lib/file-tags'
 import { Pencil, Tag } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
-const MATCH_OPTIONS: Array<{ value: FileTagMatch; label: string }> = [
-	{ value: 'all', label: 'Has all of these' },
-	{ value: 'any', label: 'Has any of these' },
+const MATCH_OPTIONS: Array<{
+	value: FileTagMatch
+	labelKey: 'filter.matchAll' | 'filter.matchAny'
+}> = [
+	{ value: 'all', labelKey: 'filter.matchAll' },
+	{ value: 'any', labelKey: 'filter.matchAny' },
 ]
 
 /**
@@ -39,6 +43,7 @@ export function FileTagFilter({
 	onTagsChange: (tags: string[]) => void
 	onMatchChange: (match: FileTagMatch) => void
 }) {
+	const { t } = useTranslation('files')
 	const canWrite = useCanWrite()
 	const { data: counts } = useFileTags(workspaceId)
 	const [pickerOpen, setPickerOpen] = useState(false)
@@ -65,20 +70,25 @@ export function FileTagFilter({
 		<div className="flex flex-wrap items-center gap-2 pb-3" data-testid="file-tag-filter">
 			<ResponsivePopover open={pickerOpen} onOpenChange={setPickerOpen}>
 				<ResponsivePopoverTrigger asChild>
-					<Button variant="outline" size="sm" className="max-md:h-11" aria-label="Filter by tag">
+					<Button
+						variant="outline"
+						size="sm"
+						className="max-md:h-11"
+						aria-label={t('filter.ariaFilter')}
+					>
 						<Tag size={14} />
-						Tags{tags.length > 0 ? ` (${tags.length})` : ''}
+						{tags.length > 0 ? t('filter.tagsCount', { count: tags.length }) : t('filter.tags')}
 					</Button>
 				</ResponsivePopoverTrigger>
 				<ResponsivePopoverContent
 					align="start"
-					accessibleTitle="Filter files by tag"
+					accessibleTitle={t('filter.title')}
 					className="flex w-72 flex-col gap-3 p-3 max-md:pt-14"
 				>
 					<RadioGroup
 						value={match}
 						onValueChange={(value) => onMatchChange(value as FileTagMatch)}
-						aria-label="Match"
+						aria-label={t('filter.match')}
 						className="gap-1"
 					>
 						{MATCH_OPTIONS.map((option) => (
@@ -88,7 +98,7 @@ export function FileTagFilter({
 							>
 								<RadioGroupItem value={option.value} id={`file-tag-match-${option.value}`} />
 								<Label htmlFor={`file-tag-match-${option.value}`} className="flex-1 text-sm">
-									{option.label}
+									{t(option.labelKey)}
 								</Label>
 							</div>
 						))}
@@ -114,8 +124,8 @@ export function FileTagFilter({
 								{canWrite && count > 0 && (
 									<button
 										type="button"
-										aria-label={`Edit tag ${tag}`}
-										title={`Edit tag ${tag}`}
+										aria-label={t('filter.editTag', { tag })}
+										title={t('filter.editTag', { tag })}
 										onClick={() => {
 											// The edit dialog replaces the picker rather than stacking on it.
 											setPickerOpen(false)
@@ -132,7 +142,13 @@ export function FileTagFilter({
 				</ResponsivePopoverContent>
 			</ResponsivePopover>
 			{tags.map((tag) => (
-				<FilterChip key={tag} label="Tag" value={tag} preserveCase onRemove={() => toggle(tag)} />
+				<FilterChip
+					key={tag}
+					label={t('filter.chipLabel')}
+					value={tag}
+					preserveCase
+					onRemove={() => toggle(tag)}
+				/>
 			))}
 			<FileTagEditDialog
 				workspaceId={workspaceId}

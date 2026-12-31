@@ -26,6 +26,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ListRow } from './list-row'
 
 /** Rows shown per group before "Show N more" reveals the rest — the mockup's
@@ -141,6 +142,7 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 	},
 	ref,
 ) {
+	const { t } = useTranslation('objects')
 	const navigate = useNavigate()
 	const scrollRef = useRef<HTMLDivElement>(null)
 	const sentinelRef = useRef<HTMLDivElement>(null)
@@ -400,8 +402,8 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 	if (isError && isEmpty) {
 		return (
 			<QueryStateError
-				title="Couldn't load items"
-				error={error instanceof Error ? error : new Error('Unknown error')}
+				title={t('list.view.loadFailed')}
+				error={error instanceof Error ? error : new Error(t('list.view.unknownError'))}
 			/>
 		)
 	}
@@ -415,7 +417,7 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 			<div ref={scrollRef} className={cn('min-h-0 flex-1 overflow-auto', 'touch-pan-y')}>
 				{hasActiveFilters && search ? (
 					<ListEmptyState
-						noun={{ singular: 'item', plural: 'items' }}
+						noun={{ singular: t('list.view.itemOne'), plural: t('list.view.itemOther') }}
 						words={search.words}
 						hasPills
 						onClearFilters={() => onClearFilters?.()}
@@ -424,11 +426,11 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 				) : hasActiveFilters ? (
 					<EmptyState
 						icon={<Layers size={24} aria-hidden="true" />}
-						title={emptyTitle ?? 'No items match these filters.'}
+						title={emptyTitle ?? t('list.view.noMatch')}
 						action={
 							onClearFilters ? (
 								<Button variant="outline" size="sm" onClick={onClearFilters}>
-									Clear all filters
+									{t('list.view.clearFilters')}
 								</Button>
 							) : undefined
 						}
@@ -436,8 +438,8 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 				) : (
 					<EmptyState
 						icon={<Layers size={24} aria-hidden="true" />}
-						title={emptyTitle ?? 'No items yet'}
-						description="Ask an agent to create one."
+						title={emptyTitle ?? t('list.view.noItems')}
+						description={t('list.view.askAgentToCreate')}
 					/>
 				)}
 				<div ref={sentinelRef} className="h-1" />
@@ -452,7 +454,7 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 
 	return (
 		<div ref={scrollRef} className={cn('min-h-0 flex-1 overflow-auto', 'touch-pan-y')}>
-			<ul className="m-0 list-none p-0" aria-label="Items">
+			<ul className="m-0 list-none p-0" aria-label={t('list.view.items')}>
 				{groups === null
 					? renderRows(rows)
 					: groups.map((group) => {
@@ -528,9 +530,11 @@ export const ListView = forwardRef<ListViewHandle, ListViewProps>(function ListV
 														}
 														className="ml-8 flex w-fit items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
 													>
-														Show{' '}
-														{serverPaged ? Math.min(hiddenCount, GROUP_PAGE_SIZE) : hiddenCount}{' '}
-														more
+														{t('list.view.showMore', {
+															count: serverPaged
+																? Math.min(hiddenCount, GROUP_PAGE_SIZE)
+																: hiddenCount,
+														})}
 														<ChevronRight size={12} aria-hidden="true" className="rotate-90" />
 													</button>
 												)}

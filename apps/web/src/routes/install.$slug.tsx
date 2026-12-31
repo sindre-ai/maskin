@@ -18,6 +18,7 @@ import { PUBLIC_MARKETPLACE_URL } from '@/lib/public-site'
 import { sortByName } from '@/lib/sort'
 import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // Where "Install" on a public maskin.io loop page lands: /install/<loop slug>. The person is signed in first
 // (login and signup both return here), then adds the loop to one workspace with a single press.
@@ -42,29 +43,26 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 function NotFound() {
+	const { t } = useTranslation('leftovers')
 	return (
 		<Shell>
 			<div className="text-center">
-				<h1 className="text-2xl font-semibold tracking-tight">We couldn't find that flow</h1>
-				<p className="mt-1 text-sm text-muted-foreground">
-					It may not be installable yet, or the link is wrong.
-				</p>
+				<h1 className="text-2xl font-semibold tracking-tight">
+					{t('entry.install.notFoundTitle')}
+				</h1>
+				<p className="mt-1 text-sm text-muted-foreground">{t('entry.install.notFound')}</p>
 				<Button asChild variant="secondary" className="mt-4">
-					<a href={PUBLIC_MARKETPLACE_URL}>See all flows</a>
+					<a href={PUBLIC_MARKETPLACE_URL}>{t('entry.install.seeAll')}</a>
 				</Button>
 			</div>
 		</Shell>
 	)
 }
 
-const ITEM_TYPE_NOUN: Record<MarketplaceItemType, [one: string, many: string]> = {
-	actor: ['agent', 'agents'],
-	trigger: ['trigger', 'triggers'],
-	skill: ['skill', 'skills'],
-	integration: ['integration', 'integrations'],
-}
+const ITEM_TYPES: MarketplaceItemType[] = ['actor', 'trigger', 'skill', 'integration']
 
 function InstallPage() {
+	const { t } = useTranslation('leftovers')
 	const { slug } = Route.useParams()
 	const navigate = useNavigate()
 	const { data: list, isLoading: loopsLoading, isError: loopsError } = useMarketplaceLoops()
@@ -99,10 +97,8 @@ function InstallPage() {
 		return (
 			<Shell>
 				<div className="text-center">
-					<h1 className="text-2xl font-semibold tracking-tight">Something went wrong</h1>
-					<p className="mt-1 text-sm text-muted-foreground">
-						We couldn't load the flow. Reload the page to try again.
-					</p>
+					<h1 className="text-2xl font-semibold tracking-tight">{t('entry.install.errorTitle')}</h1>
+					<p className="mt-1 text-sm text-muted-foreground">{t('entry.install.loadFailed')}</p>
 				</div>
 			</Shell>
 		)
@@ -113,12 +109,14 @@ function InstallPage() {
 		return (
 			<Shell>
 				<div className="text-center">
-					<h1 className="text-2xl font-semibold tracking-tight">Create a workspace first</h1>
+					<h1 className="text-2xl font-semibold tracking-tight">
+						{t('entry.install.needWorkspaceTitle')}
+					</h1>
 					<p className="mt-1 text-sm text-muted-foreground">
-						{loop.name} needs a workspace to go into.
+						{t('entry.install.needWorkspace', { name: loop.name })}
 					</p>
 					<Button asChild className="mt-4">
-						<Link to="/">Create a workspace</Link>
+						<Link to="/">{t('entry.install.createWorkspace')}</Link>
 					</Button>
 				</div>
 			</Shell>
@@ -129,12 +127,9 @@ function InstallPage() {
 	for (const item of detail?.items ?? []) {
 		counts.set(item.item_type, (counts.get(item.item_type) ?? 0) + 1)
 	}
-	const comesWith = (Object.keys(ITEM_TYPE_NOUN) as MarketplaceItemType[])
-		.filter((type) => counts.has(type))
-		.map((type) => {
-			const n = counts.get(type) ?? 0
-			return `${n} ${ITEM_TYPE_NOUN[type][n === 1 ? 0 : 1]}`
-		})
+	const comesWith = ITEM_TYPES.filter((type) => counts.has(type)).map((type) =>
+		t(`entry.install.item.${type}`, { count: counts.get(type) ?? 0 }),
+	)
 
 	// A flow opens on its page. An agent-only install has no page: the new chat opens when its id is
 	// known, otherwise the chat list (an agent installed earlier, whose chat we do not know here).
@@ -162,15 +157,17 @@ function InstallPage() {
 				<h1 className="text-2xl font-semibold tracking-tight">{loop.name}</h1>
 				<p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{loop.description}</p>
 				{comesWith.length > 0 ? (
-					<p className="mt-3 text-xs text-muted-foreground">Comes with {comesWith.join(', ')}.</p>
+					<p className="mt-3 text-xs text-muted-foreground">
+						{t('entry.install.comesWith', { items: comesWith.join(', ') })}
+					</p>
 				) : null}
 			</div>
 
 			<div className="space-y-1.5">
-				<p className="text-xs text-muted-foreground">Goes into this workspace</p>
+				<p className="text-xs text-muted-foreground">{t('entry.install.goesInto')}</p>
 				{workspaces && workspaces.length > 1 ? (
 					<Select value={workspaceId} onValueChange={setPicked} disabled={install.isPending}>
-						<SelectTrigger aria-label="Workspace">
+						<SelectTrigger aria-label={t('entry.install.workspace')}>
 							<SelectValue />
 						</SelectTrigger>
 						<SelectContent>
@@ -190,17 +187,15 @@ function InstallPage() {
 
 			{existing ? (
 				<div className="space-y-2 text-center">
-					<p className="text-sm font-semibold text-success">Already installed</p>
+					<p className="text-sm font-semibold text-success">{t('entry.install.installed')}</p>
 					<Button className="w-full" onClick={() => manage(existing)}>
-						{loop.agent_only ? 'Open chats' : 'Manage'}
+						{loop.agent_only ? t('entry.install.openChats') : t('entry.install.manage')}
 					</Button>
 				</div>
 			) : (
 				<div className="space-y-2">
 					<FormError
-						error={
-							install.error ? install.error.message || 'Could not install the flow' : undefined
-						}
+						error={install.error ? install.error.message || t('entry.install.failed') : undefined}
 					/>
 					<Button
 						className="w-full"
@@ -212,7 +207,7 @@ function InstallPage() {
 							)
 						}
 					>
-						{install.isPending ? 'Installing…' : 'Install'}
+						{install.isPending ? t('entry.install.installing') : t('entry.install.install')}
 					</Button>
 				</div>
 			)}

@@ -16,21 +16,22 @@ import { cn } from '@/lib/cn'
 import { plainPreview } from '@/lib/linked-objects'
 import { Link } from '@tanstack/react-router'
 import { Hash, MessageCircle, MoreHorizontal } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { ConversationAvatarStack } from '../conversation-avatar-stack'
 
 type RowActions = ReturnType<typeof useChatRowActions>
 
-/** The reason line on a stopped chat, verbatim from the states addendum. */
-export const ERROR_COPY: Record<ChatListErrorReason, string> = {
-	usage_limit: 'Stopped. Usage limit reached.',
-	other: 'Stopped. Something went wrong.',
-	connection: 'Stopped. Connection dropped.',
+/** The reason line on a stopped chat, verbatim from the states addendum. Keys, resolved with t() at render time. */
+const ERROR_COPY_KEY: Record<ChatListErrorReason, string> = {
+	usage_limit: 'chatRow.stoppedUsageLimitLine',
+	other: 'chatRow.stoppedOtherLine',
+	connection: 'chatRow.stoppedConnectionLine',
 }
 
-const ERROR_LABEL: Record<ChatListErrorReason, string> = {
-	usage_limit: 'Stopped, usage limit reached',
-	other: 'Stopped, something went wrong',
-	connection: 'Stopped, connection dropped',
+const ERROR_LABEL_KEY: Record<ChatListErrorReason, string> = {
+	usage_limit: 'chatRow.stoppedUsageLimitLabel',
+	other: 'chatRow.stoppedOtherLabel',
+	connection: 'chatRow.stoppedConnectionLabel',
 }
 
 interface ChatRowProps {
@@ -62,6 +63,7 @@ export function ChatRow({
 	onOpen,
 	selection,
 }: ChatRowProps) {
+	const { t } = useTranslation('chats')
 	const self = getStoredActor()
 	const others = conversation.participants.filter((p) => p.actorId !== self?.id)
 	const lead = others[0] ?? conversation.participants[0]
@@ -91,7 +93,7 @@ export function ChatRow({
 					part.text
 				),
 			)
-		: 'No messages yet'
+		: t('chatRow.noMessagesYet')
 
 	return (
 		<div
@@ -102,7 +104,7 @@ export function ChatRow({
 			{isUnread ? (
 				<span
 					role="img"
-					aria-label="Unread"
+					aria-label={t('chatRow.unread')}
 					className="absolute top-[18px] left-0 size-[7px] rounded-full bg-brand lg:-left-3.5"
 				/>
 			) : null}
@@ -110,7 +112,7 @@ export function ChatRow({
 				<Checkbox
 					checked={selection.checked}
 					onCheckedChange={selection.onToggle}
-					aria-label={`Select ${conversation.title}`}
+					aria-label={t('chatRow.selectTitle', { title: conversation.title })}
 					className="absolute top-[18px] left-3 z-10 rounded-full"
 				/>
 			) : null}
@@ -172,7 +174,7 @@ export function ChatRow({
 							{names}
 						</span>
 						{conversation.pinned ? (
-							<span className="shrink-0 text-xs text-muted-foreground">Pinned</span>
+							<span className="shrink-0 text-xs text-muted-foreground">{t('chatRow.pinned')}</span>
 						) : null}
 						<RelativeTime
 							date={conversation.lastMessageAt ?? conversation.createdAt}
@@ -194,7 +196,7 @@ export function ChatRow({
 						{marker === 'error' ? (
 							<span
 								role="img"
-								aria-label={error ? ERROR_LABEL[error.reason] : 'Stopped'}
+								aria-label={error ? t(ERROR_LABEL_KEY[error.reason]) : t('chatRow.stopped')}
 								className="mt-[5px] size-2 shrink-0 rounded-full bg-error"
 							/>
 						) : null}
@@ -202,15 +204,18 @@ export function ChatRow({
 							className={cn('line-clamp-1 min-w-0', marker === 'error' && 'font-medium text-error')}
 						>
 							{marker === 'error' && error
-								? ERROR_COPY[error.reason]
+								? t(ERROR_COPY_KEY[error.reason])
 								: marker === 'working' && workingNames.length > 0
-									? `${workingNames.join(', ')} ${workingNames.length === 1 ? 'is' : 'are'} working…`
+									? t('chatRow.namesWorking', {
+											names: workingNames.join(', '),
+											count: workingNames.length,
+										})
 									: preview}
 						</span>
 					</div>
 					{threadUnread > 0 ? (
 						<span className="mt-0.5 block text-[11px] font-medium text-brand">
-							{threadUnread} unread {threadUnread === 1 ? 'reply' : 'replies'} in threads
+							{t('chatRow.unreadRepliesInThreads', { count: threadUnread })}
 						</span>
 					) : null}
 				</div>
@@ -229,7 +234,7 @@ export function ChatRow({
 							className={HOVER_BUTTON}
 							onClick={() => actions.retry(conversation, 'hover')}
 						>
-							Try again
+							{t('chatRow.tryAgain')}
 						</button>
 					) : null}
 					<button
@@ -237,20 +242,20 @@ export function ChatRow({
 						className={HOVER_BUTTON}
 						onClick={() => actions.done(conversation, 'hover')}
 					>
-						Archive
+						{t('chatRow.archive')}
 					</button>
 					<button
 						type="button"
 						className={HOVER_BUTTON}
 						onClick={() => actions.later(conversation, 'hover')}
 					>
-						Later
+						{t('chatRow.later')}
 					</button>
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
 							<button
 								type="button"
-								aria-label={`Actions for ${conversation.title}`}
+								aria-label={t('chatRow.actionsForTitle', { title: conversation.title })}
 								className="relative grid h-6 w-7 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:size-11 touch-hit"
 							>
 								<MoreHorizontal size={14} aria-hidden />
@@ -259,24 +264,24 @@ export function ChatRow({
 						<DropdownMenuContent align="end">
 							{canRetry ? (
 								<DropdownMenuItem onSelect={() => actions.retry(conversation, 'menu')}>
-									Try again
+									{t('chatRow.tryAgain')}
 								</DropdownMenuItem>
 							) : null}
 							<DropdownMenuItem onSelect={() => actions.done(conversation, 'menu')}>
-								Archive
+								{t('chatRow.archive')}
 							</DropdownMenuItem>
 							<DropdownMenuItem onSelect={() => actions.later(conversation, 'menu')}>
-								Later
+								{t('chatRow.later')}
 							</DropdownMenuItem>
 							<DropdownMenuItem onSelect={() => actions.togglePinned(conversation)}>
-								{conversation.pinned ? 'Unpin' : 'Pin'}
+								{conversation.pinned ? t('chatRow.unpin') : t('chatRow.pin')}
 							</DropdownMenuItem>
 							<DropdownMenuItem
 								onSelect={() =>
 									isUnread ? actions.markRead(conversation) : actions.markUnread(conversation)
 								}
 							>
-								{isUnread ? 'Mark read' : 'Mark unread'}
+								{isUnread ? t('chatRow.markRead') : t('chatRow.markUnread')}
 							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>

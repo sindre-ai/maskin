@@ -6,6 +6,7 @@ import { clearDraftEdit, setDraftEdit, spliceDraftText } from '@/lib/draft-edits
 import { queryKeys } from '@/lib/query-keys'
 import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, type Ref, useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * How a draft's text box looks, edited or read. The text box and the read only box both take
@@ -133,6 +134,7 @@ export function DraftTextEditor({
 	bare = false,
 	focusOnOpen = false,
 }: DraftTextEditorProps) {
+	const { t } = useTranslation('leftovers')
 	const { data: object } = useObject(objectId)
 	const edit = useDraftEdit(objectId)
 	const changedTo = useDraftChange(objectId)
@@ -154,12 +156,12 @@ export function DraftTextEditor({
 		<div className="flex flex-col gap-1.5">
 			{changedTo !== undefined ? (
 				<p role="alert" className="text-xs text-destructive">
-					This draft changed while you were editing it. Here is the new text; nothing was sent.
+					{t('shared.draftEditor.changed')}
 				</p>
 			) : null}
 			<Textarea
 				autoResize
-				aria-label="Edit the text"
+				aria-label={t('shared.draftEditor.editText')}
 				ref={focusOnOpen ? focusAtEnd : undefined}
 				value={edit ?? changedTo ?? shown}
 				onChange={(event) => {

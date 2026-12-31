@@ -1,7 +1,16 @@
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/cn'
 import { defaultTypeColor, typeColors, typeIcons } from '@/lib/constants'
+import i18n from '@/lib/i18n'
 import { Shapes } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+
+// The built-in types have a word of their own ("flow" for the stored loop); a module or custom
+// type is drawn as it is.
+function typeWord(type: string): string {
+	const key = `shared.type.${type}`
+	return i18n.exists(key, { ns: 'leftovers' }) ? i18n.t(key, { ns: 'leftovers' }) : type
+}
 
 export function TypeBadge({
 	type,
@@ -20,8 +29,10 @@ export function TypeBadge({
 	/** `tile` only: 30px in card headers, 38px in list rows and detail headers. */
 	size?: 'sm' | 'lg'
 }) {
+	// Subscribes this badge to a language change; the words come from typeWord.
+	useTranslation('leftovers')
 	// The stored type value is loop; people read Flow.
-	const typeName = type === 'loop' ? 'flow' : type
+	const typeName = typeWord(type)
 	const name = label ?? typeName
 
 	// The smallest form the type takes: a solid dot in the type's own colour,

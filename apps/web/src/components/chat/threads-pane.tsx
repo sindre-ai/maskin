@@ -29,14 +29,22 @@ import {
 	threadPill,
 } from '@/lib/handed-off-strip'
 import { Link } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { ArrowLeft, ArrowUpRight, ExternalLink, Send, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
-const GROUP_LABEL: Record<ThreadGroup, string> = {
-	waiting: 'Waiting on you',
-	working: 'Working',
-	failed: 'Needs attention',
-	done: 'Done',
+function groupLabel(group: ThreadGroup, t: TFunction): string {
+	switch (group) {
+		case 'waiting':
+			return t('threadsPane.groupWaiting')
+		case 'working':
+			return t('threadsPane.groupWorking')
+		case 'failed':
+			return t('threadsPane.groupFailed')
+		case 'done':
+			return t('threadsPane.groupDone')
+	}
 }
 const GROUP_ORDER: ThreadGroup[] = ['waiting', 'failed', 'working', 'done']
 
@@ -63,6 +71,7 @@ export function ThreadsPane({
 	onOpenSession,
 	className,
 }: ThreadsPaneProps) {
+	const { t } = useTranslation('chats')
 	const threads = useConversationThreads(workspaceId, conversationId)
 	const messages = useConversationMessages(conversationId, workspaceId)
 	const open = threads.find((t) => t.id === openSessionId) ?? null
@@ -70,7 +79,7 @@ export function ThreadsPane({
 	return (
 		<div
 			className={cn('flex h-full min-h-0 w-full flex-col bg-surface-sunken', className)}
-			aria-label="Background sessions"
+			aria-label={t('threadsPane.backgroundSessions')}
 		>
 			{open ? (
 				<ThreadView
@@ -81,14 +90,16 @@ export function ThreadsPane({
 					breadcrumb
 				/>
 			) : messages.isLoading ? (
-				<output className="block px-4 py-4" aria-label="Loading background sessions">
+				<output className="block px-4 py-4" aria-label={t('threadsPane.loadingBackgroundSessions')}>
 					<ListSkeleton rows={4} />
 				</output>
 			) : messages.isError && threads.length === 0 ? (
 				<div className="flex flex-col items-start gap-2 px-4 py-4">
-					<p className="text-[13px] text-muted-foreground">Couldn't load background sessions.</p>
+					<p className="text-[13px] text-muted-foreground">
+						{t('threadsPane.couldntLoadBackgroundSessions')}
+					</p>
 					<Button type="button" variant="outline" size="sm" onClick={() => void messages.refetch()}>
-						Try again
+						{t('threadsPane.tryAgain')}
 					</Button>
 				</div>
 			) : (
@@ -102,38 +113,45 @@ function ThreadsList({
 	threads,
 	onOpen,
 }: { threads: ConversationThread[]; onOpen: (id: string) => void }) {
+	const { t } = useTranslation('chats')
 	const waiting = threads.filter((t) => groupOf(t) === 'waiting').length
 	const working = threads.filter((t) => groupOf(t) === 'working').length
 	const failed = threads.filter((t) => groupOf(t) === 'failed').length
 	const summary =
 		threads.length === 0
-			? 'Nothing has been handed off yet.'
+			? t('threadsPane.nothingHandedOff')
 			: waiting > 0
-				? `${waiting} ${waiting === 1 ? 'background session is' : 'background sessions are'} waiting on you.`
+				? t('threadsPane.summaryWaiting', { count: waiting })
 				: failed > 0
-					? `${failed} ${failed === 1 ? 'background session needs' : 'background sessions need'} your attention.`
+					? t('threadsPane.summaryFailed', { count: failed })
 					: working > 0
-						? `${working} ${working === 1 ? 'background session is' : 'background sessions are'} working.`
-						: 'All background sessions are done.'
+						? t('threadsPane.summaryWorking', { count: working })
+						: t('threadsPane.summaryAllDone')
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
 			<div>
-				<h3 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground">Overview</h3>
+				<h3 className="text-[20px] font-semibold tracking-[-0.02em] text-foreground">
+					{t('threadsPane.overview')}
+				</h3>
 				<p className="mt-0.5 text-[13px] text-muted-foreground">{summary}</p>
 			</div>
 			{threads.length === 0 ? (
 				<EmptyState
-					title="No background sessions yet"
-					description="When an agent in this chat hands work to another agent, it shows up here."
+					title={t('threadsPane.noBackgroundSessionsYet')}
+					description={t('threadsPane.whenAnAgentInThis')}
 				/>
 			) : (
 				GROUP_ORDER.map((group) => {
 					const items = threads.filter((t) => groupOf(t) === group)
 					if (items.length === 0) return null
+					const label = groupLabel(group, t)
 					return (
-						<section key={group} aria-label={`${GROUP_LABEL[group]} · ${items.length}`}>
+						<section
+							key={group}
+							aria-label={t('threadsPane.groupLabel', { group: label, count: items.length })}
+						>
 							<h4 className="mb-1 flex items-center gap-2 rounded-md bg-muted px-2.5 py-1.5 text-[12.5px] font-medium text-foreground">
-								{GROUP_LABEL[group]}
+								{label}
 								<span className="font-normal text-muted-foreground">{items.length}</span>
 							</h4>
 							<ul className="flex flex-col">
@@ -186,7 +204,7 @@ export function ThreadView({
 	title,
 	onBack,
 	onClose,
-	closeLabel = 'Close Overview',
+	closeLabel,
 	breadcrumb = false,
 }: {
 	workspaceId: string
@@ -200,6 +218,7 @@ export function ThreadView({
 	/** An "Overview › title" line over the header; Overview goes back to the list. */
 	breadcrumb?: boolean
 }) {
+	const { t } = useTranslation('chats')
 	const { open: openChat, opening: openingChat } = useOpenSessionChat(workspaceId, thread.id)
 	const pill = statusToPill(thread.status)
 	const display = threadPill(thread.status, thread.awaiting !== null)
@@ -219,7 +238,7 @@ export function ThreadView({
 		<>
 			{breadcrumb && onBack ? (
 				<nav
-					aria-label="Breadcrumb"
+					aria-label={t('threadsPane.breadcrumb')}
 					className="flex shrink-0 items-center gap-1 px-3 pt-2 text-[12px] text-muted-foreground"
 				>
 					<button
@@ -227,7 +246,7 @@ export function ThreadView({
 						onClick={onBack}
 						className="rounded px-0.5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 					>
-						Overview
+						{t('threadsPane.overview')}
 					</button>
 					<span aria-hidden>›</span>
 					<span className="truncate text-foreground" aria-current="page">
@@ -243,7 +262,7 @@ export function ThreadView({
 						size="icon"
 						className={cn('h-6 w-6', breadcrumb && 'size-8 rounded-full pointer-coarse:size-11')}
 						onClick={onBack}
-						aria-label="Back to background sessions"
+						aria-label={t('threadsPane.backToBackgroundSessions')}
 					>
 						<ArrowLeft size={14} />
 					</Button>
@@ -270,7 +289,7 @@ export function ThreadView({
 							display.className,
 						)}
 					>
-						{idle && display.label === 'WORKING' ? 'IDLE' : display.label}
+						{idle && display.label === 'WORKING' ? t('threadsPane.idle') : display.label}
 					</span>
 				) : null}
 				<Button
@@ -281,7 +300,7 @@ export function ThreadView({
 					onClick={openChat}
 					disabled={openingChat}
 				>
-					Chat
+					{t('threadsPane.chat')}
 					<ArrowUpRight size={12} aria-hidden />
 				</Button>
 				{onClose ? (
@@ -291,7 +310,7 @@ export function ThreadView({
 						size="icon"
 						className="h-6 w-6"
 						onClick={onClose}
-						aria-label={closeLabel}
+						aria-label={closeLabel ?? t('threadsPane.closeOverview')}
 					>
 						<X size={14} />
 					</Button>

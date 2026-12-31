@@ -15,6 +15,7 @@ import { prepareMiniAppHtml } from '@/lib/mini-app'
 import { resolveViewerVariant } from '@/lib/viewer-detect'
 import { Bot, Check, Clipboard, ExternalLink, Pin } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { type Annotation, AnnotationOverlay } from './annotation-overlay'
 
 // MIME types whose bytes the browser would happily execute (or interpret as HTML)
@@ -110,9 +111,10 @@ export function ViewToggle({
 	mode,
 	onChange,
 }: { mode: ViewMode; onChange: (mode: ViewMode) => void }) {
+	const { t } = useTranslation('fileview')
 	const options: { value: ViewMode; label: string }[] = [
-		{ value: 'rendered', label: 'Rendered' },
-		{ value: 'source', label: 'Source' },
+		{ value: 'rendered', label: t('body.rendered') },
+		{ value: 'source', label: t('body.source') },
 	]
 	return (
 		<ButtonGroup>
@@ -132,6 +134,7 @@ export function ViewToggle({
 }
 
 function HtmlPreview({ html, name }: { html: string; name: string }) {
+	const { t } = useTranslation('fileview')
 	// `srcdoc` + `sandbox` isolate the page: scripts may run inside the iframe
 	// but cannot reach our origin's cookies, storage, or DOM. We deliberately
 	// omit `allow-same-origin`, so fetch/XHR from the page sees a null origin
@@ -153,7 +156,7 @@ function HtmlPreview({ html, name }: { html: string; name: string }) {
 	return (
 		<div className="resize overflow-hidden rounded-md border border-border bg-muted w-full h-[60vh] min-h-[20vh] max-h-[200vh] max-w-[calc(100vw-4rem)]">
 			<iframe
-				title={`Preview of ${name}`}
+				title={t('body.previewOf', { name })}
 				srcDoc={srcDoc}
 				sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
 				className="w-full h-full block"
@@ -173,6 +176,7 @@ export function PdfPreview({
 	file,
 	className = 'h-[70vh] min-h-[20vh] rounded-md border border-border',
 }: { file: FileDetail; className?: string }) {
+	const { t } = useTranslation('fileview')
 	const [url, setUrl] = useState<string | null>(null)
 	useEffect(() => {
 		if (!isPdf(file.mimeType)) return
@@ -196,12 +200,12 @@ export function PdfPreview({
 					onClick={() => url && window.open(url, '_blank', 'noopener,noreferrer')}
 				>
 					<ExternalLink size={14} />
-					Open in new tab
+					{t('body.openInNewTab')}
 				</Button>
 			</div>
 			{url && (
 				<iframe
-					title={`Preview of ${file.name}`}
+					title={t('body.previewOf', { name: file.name })}
 					src={url}
 					className={`w-full bg-card ${className}`}
 				/>
@@ -221,6 +225,7 @@ export interface FileBodyProps {
 }
 
 export function FileBody({ file, onReviseWithAnnotations, isRevising = false }: FileBodyProps) {
+	const { t } = useTranslation('fileview')
 	const canWrite = useCanWrite()
 	const [mode, setMode] = useState<ViewMode>('rendered')
 	// Open straight into pin-visible mode when the file already has annotations,
@@ -298,7 +303,7 @@ export function FileBody({ file, onReviseWithAnnotations, isRevising = false }: 
 				<div className="flex items-center justify-end gap-2">
 					{showSaved && (
 						<span className="flex items-center gap-1 text-xs text-muted-foreground mr-auto">
-							<Check size={14} /> Saved
+							<Check size={14} /> {t('body.saved')}
 						</span>
 					)}
 					{annotations.length > 0 && (
@@ -313,13 +318,13 @@ export function FileBody({ file, onReviseWithAnnotations, isRevising = false }: 
 										disabled={isRevising || !canWrite}
 									>
 										<Bot size={14} />
-										{isRevising ? 'Starting…' : 'Revise with annotations'}
+										{isRevising ? t('body.starting') : t('body.reviseWithAnnotations')}
 									</Button>
 								</ViewerTooltip>
 							)}
 							<Button type="button" variant="ghost" size="sm" onClick={handleCopyAnnotations}>
 								<Clipboard size={14} />
-								Copy annotation JSON
+								{t('body.copyAnnotationJson')}
 							</Button>
 						</>
 					)}
@@ -334,10 +339,10 @@ export function FileBody({ file, onReviseWithAnnotations, isRevising = false }: 
 							>
 								<Pin size={14} />
 								{annotateMode
-									? 'Exit annotate'
+									? t('body.exitAnnotate')
 									: annotations.length > 0
-										? `Annotate (${annotations.length})`
-										: 'Annotate'}
+										? t('body.annotateCount', { count: annotations.length })
+										: t('body.annotate')}
 							</Button>
 						</ViewerTooltip>
 					)}
@@ -391,8 +396,8 @@ export function FileBody({ file, onReviseWithAnnotations, isRevising = false }: 
 
 	return (
 		<EmptyState
-			title="Preview not available"
-			description={`Files of type ${file.mimeType} can't be previewed here. Use the Download button above to open them locally.`}
+			title={t('body.noPreviewTitle')}
+			description={t('body.noPreviewDescription', { type: file.mimeType })}
 		/>
 	)
 }

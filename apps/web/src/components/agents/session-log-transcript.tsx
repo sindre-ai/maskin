@@ -2,9 +2,11 @@ import { AgentOutput } from '@/components/shared/agent-output'
 import type { SessionLogResponse } from '@/lib/api'
 import { type ChatEvent, parseChatLine } from '@/lib/chat-stream'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { formatToolName } from '@/lib/tool-name'
 import { ChevronDown, ChevronRight, Settings, User, Wrench } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 type TranscriptItem =
 	| { kind: 'event'; event: ChatEvent; logId: number }
@@ -214,11 +216,11 @@ export function segmentActivityByMessage(logs: SessionLogResponse[]): {
 			// Thinking sits directly above a single, clean reply line.
 			if (event.kind === 'text') {
 				const prev = bucket[bucket.length - 1]
-				if (prev?.kind === 'tool_use' && prev.text === CONVERSATION_REPLY_LABEL) return
+				if (prev?.kind === 'tool_use' && prev.tool && isConversationReplyTool(prev.tool)) return
 			}
 			const summary = describeEvent(event)
 			if (summary === null) return
-			if (event.kind === 'tool_use' && summary === CONVERSATION_REPLY_LABEL && cursor.current) {
+			if (event.kind === 'tool_use' && isConversationReplyTool(event.name) && cursor.current) {
 				cursor.current.containsReply = true
 			}
 			bucket.push({
@@ -233,8 +235,6 @@ export function segmentActivityByMessage(logs: SessionLogResponse[]): {
 	return { segments, unassigned }
 }
 
-const CONVERSATION_REPLY_LABEL = 'Replied to the conversation.'
-
 function isConversationReplyTool(name: string): boolean {
 	return name === 'post_conversation_message' || name.endsWith('__post_conversation_message')
 }
@@ -245,14 +245,16 @@ export function describeEvent(event: ChatEvent): string | null {
 			return truncate(stripInlineMarkdown(event.text).replace(/\s+/g, ' ').trim(), 80) || null
 		case 'tool_use':
 			return isConversationReplyTool(event.name)
-				? CONVERSATION_REPLY_LABEL
+				? i18n.t('agents:transcript.repliedToConversation')
 				: formatToolName(event.name)
 		case 'thinking':
-			return 'Thinking…'
+			return i18n.t('agents:transcript.thinkingPreview')
 		case 'user':
-			return 'The user sent a message'
+			return i18n.t('agents:transcript.userSentMessage')
 		case 'result':
-			return event.isError ? 'Errored — awaiting input' : 'Awaiting input'
+			return event.isError
+				? i18n.t('agents:transcript.erroredAwaitingInput')
+				: i18n.t('agents:transcript.awaitingInput')
 		case 'error':
 			return truncate(event.message, 80)
 		case 'system':
@@ -287,10 +289,13 @@ interface SessionLogTranscriptProps {
 }
 
 export function SessionLogTranscript({ logs, className }: SessionLogTranscriptProps) {
+	const { t } = useTranslation('agents')
 	const items = useMemo(() => buildSessionTranscript(logs), [logs])
 
 	if (items.length === 0) {
-		return <p className="text-sm text-muted-foreground py-4 text-center">No logs available</p>
+		return (
+			<p className="text-sm text-muted-foreground py-4 text-center">{t('transcript.noLogs')}</p>
+		)
 	}
 
 	return (
@@ -354,11 +359,12 @@ function StderrLine({ text }: { text: string }) {
 }
 
 function SystemEventLine({ subtype }: { subtype: string }) {
+	const { t } = useTranslation('agents')
 	return (
 		<div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
 			<Settings size={12} />
 			<span>
-				system <span className="font-mono">{subtype}</span>
+				{t('transcript.system')} <span className="font-mono">{subtype}</span>
 			</span>
 		</div>
 	)
@@ -411,11 +417,10 @@ function ToolUseBlock({ name, input }: { name: string; input: unknown }) {
 }
 
 function ThinkingBlock({ text, redacted }: { text: string; redacted?: boolean }) {
+	const { t } = useTranslation('agents')
 	const [open, setOpen] = useState(false)
-	const label = 'Thinking'
-	const body = redacted
-		? 'Anthropic withheld the internal reasoning for this turn. The agent still thought about the problem — the content just isn’t available here.'
-		: text
+	const label = t('transcript.thinking')
+	const body = redacted ? t('transcript.thinkingRedacted') : text
 	return (
 		<div className="rounded-md border border-border bg-muted text-xs">
 			<button

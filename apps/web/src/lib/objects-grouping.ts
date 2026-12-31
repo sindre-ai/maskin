@@ -1,3 +1,5 @@
+import i18n from '@/lib/i18n'
+import { statusPhrase } from '@/lib/items-filter-bar'
 import type { ActorListItem, ObjectResponse } from './api'
 
 /** Sentinel group label for objects whose group value is empty/absent. */
@@ -52,6 +54,14 @@ function toDayKey(value: string): string {
 function formatGroupDate(dateKey: string): string {
 	if (!DATE_GROUP_RE.test(dateKey)) return dateKey
 	const [y, m, d] = dateKey.split('-').map(Number) as [number, number, number]
+	// Danish reads "2. marts 2026"; English keeps its ordinal form.
+	if (i18n.language === 'da') {
+		return new Date(y, m - 1, d).toLocaleDateString('da-DK', {
+			day: 'numeric',
+			month: 'long',
+			year: 'numeric',
+		})
+	}
 	const suffix =
 		d % 10 === 1 && d !== 11
 			? 'st'
@@ -71,7 +81,10 @@ export function getObjectGroupLabel(
 	rawValue: string,
 	actors?: ActorListItem[],
 ): string {
-	if (groupBy === 'status') return rawValue.replace(/_/g, ' ')
+	if (rawValue === NO_VALUE_GROUP) {
+		return i18n.t('objects:list.group.noValue', { defaultValue: NO_VALUE_GROUP })
+	}
+	if (groupBy === 'status') return statusPhrase(rawValue)
 	if (groupBy === 'driver' || groupBy === 'owner' || groupBy === 'createdBy') {
 		return actors?.find((a) => a.id === rawValue)?.name ?? rawValue
 	}

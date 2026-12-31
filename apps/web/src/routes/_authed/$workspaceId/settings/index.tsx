@@ -26,7 +26,7 @@ import { cn } from '@/lib/cn'
 import { type Theme, useTheme } from '@/lib/theme'
 import { browserTimezone, timezoneOptions } from '@/lib/timezones'
 import { useWorkspace } from '@/lib/workspace-context'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { createFileRoute } from '@tanstack/react-router'
 import { ChevronRight, Monitor, Moon, Sun } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -67,7 +67,7 @@ function GeneralPage() {
 							value={name}
 							onChange={(e) => setName(e.target.value)}
 							aria-label={t('settings.general.workspaceName')}
-							placeholder={canWrite ? undefined : VIEWER_READ_ONLY_MESSAGE}
+							placeholder={canWrite ? undefined : viewerReadOnlyMessage()}
 							disabled={!canWrite}
 							className="w-full rounded-full bg-secondary lg:w-72"
 						/>

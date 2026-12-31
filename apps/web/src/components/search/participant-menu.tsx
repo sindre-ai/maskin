@@ -2,6 +2,7 @@ import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { type MenuItem, type PickVia, participantOptionId } from '@/hooks/use-participant-menu'
 import { cn } from '@/lib/cn'
 import type { MenuRows } from '@/lib/search/mention'
+import { useTranslation } from 'react-i18next'
 
 interface ParticipantMenuProps {
 	sections: MenuRows | null
@@ -25,6 +26,7 @@ export function ParticipantMenu({
 	onPick,
 	className,
 }: ParticipantMenuProps) {
+	const { t } = useTranslation('search')
 	if (!sections) return null
 	const { query, types, people } = sections
 	const typed = query !== ''
@@ -66,7 +68,7 @@ export function ParticipantMenu({
 						{item.option.name}
 					</span>
 					<span className="shrink-0 text-[11.5px] text-muted-foreground">
-						{item.option.type === 'agent' ? 'Agent' : 'Person'}
+						{item.option.type === 'agent' ? t('participant.agent') : t('participant.person')}
 					</span>
 				</>
 			)}
@@ -85,24 +87,26 @@ export function ParticipantMenu({
 				id={listboxId}
 				// biome-ignore lint/a11y/useSemanticElements: an ARIA listbox the search field controls (aria-activedescendant); <select> is for form values
 				role="listbox"
-				aria-label="Search in, and people and agents"
+				aria-label={t('menu.listLabel')}
 				className="max-h-[320px] overflow-y-auto"
 			>
-				<p className="eyebrow px-2 pb-1 pt-0.5">Search in</p>
+				<p className="eyebrow px-2 pb-1 pt-0.5">{t('menu.searchIn')}</p>
 				{types.length > 0 ? (
 					types.map((option, i) => row({ kind: 'type', id: option.id, option }, i))
 				) : typed ? (
 					<p className="px-2 py-1.5 text-[13px] text-muted-foreground">
-						No type starts with “@{query}”.
+						{t('menu.noType', { query })}
 					</p>
 				) : null}
-				<p className="eyebrow px-2 pb-1 pt-2">Only chats with</p>
+				<p className="eyebrow px-2 pb-1 pt-2">{t('menu.onlyChatsWith')}</p>
 				{people.length > 0 ? (
 					people.map((option, i) =>
 						row({ kind: 'participant', id: option.id, option }, types.length + i),
 					)
 				) : typed ? (
-					<p className="px-2 py-1.5 text-[13px] text-muted-foreground">Nobody named “{query}”.</p>
+					<p className="px-2 py-1.5 text-[13px] text-muted-foreground">
+						{t('menu.nobody', { query })}
+					</p>
 				) : null}
 			</div>
 		</div>

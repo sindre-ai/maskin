@@ -1,4 +1,5 @@
 import type { DataQuerySpec } from '@maskin/shared'
+import i18n from './i18n'
 import {
 	BRIDGE_OPEN_MESSAGE,
 	BRIDGE_PROPOSE_MESSAGE,
@@ -151,7 +152,8 @@ export async function handleBridgeMessage(
 				if (host.isBlocked()) return
 				host.post({ type: BRIDGE_RESULT_MESSAGE, id, data: answer })
 			} catch (err) {
-				const message = err instanceof Error ? err.message : 'The list failed to load.'
+				const message =
+					err instanceof Error ? err.message : i18n.t('agents:flowView.bridge.listFailed')
 				if (host.isBlocked()) return
 				host.post({ type: BRIDGE_RESULT_MESSAGE, id, error: message })
 				host.onQueryError(message)
@@ -161,7 +163,7 @@ export async function handleBridgeMessage(
 		host.post({
 			type: BRIDGE_RESULT_MESSAGE,
 			id,
-			error: `Source "${name}" is not declared in the maskin-sources block.`,
+			error: i18n.t('agents:flowView.bridge.sourceNotDeclared', { name }),
 		})
 		return
 	}
@@ -171,7 +173,8 @@ export async function handleBridgeMessage(
 		if (host.isBlocked()) return
 		host.post({ type: BRIDGE_RESULT_MESSAGE, id, data: result })
 	} catch (err) {
-		const message = err instanceof Error ? err.message : 'The query failed.'
+		const message =
+			err instanceof Error ? err.message : i18n.t('agents:flowView.bridge.queryFailed')
 		if (host.isBlocked()) return
 		host.post({ type: BRIDGE_RESULT_MESSAGE, id, error: message })
 		host.onQueryError(message)

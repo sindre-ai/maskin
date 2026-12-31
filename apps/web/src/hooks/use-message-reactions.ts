@@ -4,6 +4,7 @@ import {
 	useMutation,
 	useQueryClient,
 } from '@tanstack/react-query'
+import i18n from 'i18next'
 import { useCallback, useRef } from 'react'
 import { toast } from 'sonner'
 import type { MessagesListResponse } from '../lib/api'
@@ -11,13 +12,15 @@ import { api } from '../lib/api'
 import { getStoredActor } from '../lib/auth'
 import { hasReacted, setReacted } from '../lib/message-reactions'
 import { queryKeys } from '../lib/query-keys'
-import { VIEWER_READ_ONLY_MESSAGE, isViewerRefusal } from '../lib/workspace-role'
+import { isViewerRefusal, viewerReadOnlyMessage } from '../lib/workspace-role'
 
 type Me = { id: string; name: string }
 
 function storedMe(): Me | null {
 	const actor = getStoredActor()
-	return actor?.id ? { id: actor.id, name: actor.name ?? 'You' } : null
+	return actor?.id
+		? { id: actor.id, name: actor.name ?? i18n.t('chats:useMessageReactions.you') }
+		: null
 }
 
 /** Whether the caller has reacted with `emoji`, as the cache says right now (optimistic changes included). */
@@ -109,8 +112,8 @@ export function useToggleReaction(id: string, workspaceId: string) {
 				applyReacted(queryClient, id, messageId, emoji, me, later[later.length - 1] ?? !adding)
 			// The global handler is opted out above, so a viewer's refused write gets its shared
 			// message here, once, with the same id the global handler uses.
-			if (isViewerRefusal(error)) toast.error(VIEWER_READ_ONLY_MESSAGE, { id: 'viewer-read-only' })
-			else toast.error('Failed to react')
+			if (isViewerRefusal(error)) toast.error(viewerReadOnlyMessage(), { id: 'viewer-read-only' })
+			else toast.error(i18n.t('chats:useMessageReactions.failedToReact'))
 		},
 	})
 	const { mutate } = mutation

@@ -1,4 +1,17 @@
 import type { ActivityStep } from '@/components/agents/session-log-transcript'
+import i18n from '@/lib/i18n'
+
+// Every sentence here is looked up by its English text, so the English wording below stays the
+// source and the key never drifts from it. The Danish is in locales/leftovers/sweep.da.json.
+function plain(english: string, options?: Record<string, unknown>): string {
+	return i18n.t(
+		`leftovers:sweep.activity.${english.replace(/[^A-Za-z0-9]+/g, '_').toLowerCase()}`,
+		{
+			defaultValue: english,
+			...options,
+		},
+	)
+}
 
 const WORKING = 'Working'
 
@@ -55,7 +68,7 @@ export function toolDisplayName(name: string): string {
  * speak for the agent (its thinking, a shell command, a message from a person).
  * A tool with no friendly name reads "Working" rather than its raw name.
  */
-export function plainStepLabel(step: ActivityStep): string | null {
+function englishStepLabel(step: ActivityStep): string | null {
 	switch (step.kind) {
 		case 'text':
 			return 'Writing a reply'
@@ -74,13 +87,18 @@ export function plainStepLabel(step: ActivityStep): string | null {
 	}
 }
 
+export function plainStepLabel(step: ActivityStep): string | null {
+	const label = englishStepLabel(step)
+	return label === null ? null : plain(label)
+}
+
 /** What the agent is doing now: the latest step that has a plain line, else "Working". */
 export function plainActivityLine(steps: ActivityStep[]): string {
 	for (let i = steps.length - 1; i >= 0; i--) {
-		const label = plainStepLabel(steps[i])
-		if (label) return label
+		const label = englishStepLabel(steps[i])
+		if (label) return plain(label)
 	}
-	return WORKING
+	return plain(WORKING)
 }
 
 /**
@@ -91,15 +109,15 @@ export function plainActivityLine(steps: ActivityStep[]): string {
 export function plainStateLine(steps: ActivityStep[]): string {
 	for (let i = steps.length - 1; i >= 0; i--) {
 		const step = steps[i]
-		if (step.kind === 'thinking') return 'Thinking'
-		const label = plainStepLabel(step)
+		if (step.kind === 'thinking') return plain('Thinking')
+		const label = englishStepLabel(step)
 		// A tool with no plain line says its own name instead of a bare "Working".
 		if (label === WORKING && step.kind === 'tool_use' && step.tool) {
-			return `Using ${toolDisplayName(step.tool)}`
+			return plain('Using {{tool}}', { tool: toolDisplayName(step.tool) })
 		}
-		if (label) return label
+		if (label) return plain(label)
 	}
-	return WORKING
+	return plain(WORKING)
 }
 
 /** Row sentences for the card's Steps list, keyed by the tool they describe. */
@@ -159,11 +177,11 @@ export function plainStepRow(
 		case 'user':
 			return null
 		case 'thinking':
-			return { sentence: 'Thought', icon: 'thought' }
+			return { sentence: plain('Thought'), icon: 'thought' }
 		case 'text':
-			return { sentence: 'Wrote a reply', icon: 'reply' }
+			return { sentence: plain('Wrote a reply'), icon: 'reply' }
 		case 'error':
-			return { sentence: 'Hit an error', icon: 'error' }
+			return { sentence: plain('Hit an error'), icon: 'error' }
 		case 'tool_use': {
 			const tool = baseToolName(step.tool ?? '')
 			const sentence =
@@ -174,7 +192,7 @@ export function plainStepRow(
 						? 'Saved changes'
 						: 'Used')
 			return {
-				sentence,
+				sentence: plain(sentence),
 				icon: SENTENCE_ICONS[sentence] ?? 'tool',
 				tool: step.tool ? toolDisplayName(step.tool) : undefined,
 			}
@@ -198,19 +216,20 @@ export function plainTurnSummary(icons: StepIcon[]): string | null {
 	const command = count('command')
 	const ask = count('ask')
 	const tool = count('tool')
+	const part = (key: string, n: number) => i18n.t(`leftovers:sweep.turn.${key}`, { count: n })
 	const parts: string[] = []
-	if (lookup) parts.push(lookup === 1 ? 'looked something up' : `looked up ${lookup} things`)
-	if (read) parts.push(read === 1 ? 'read a file' : `read ${read} files`)
-	if (edit) parts.push(edit === 1 ? 'edited a file' : `edited ${edit} files`)
-	if (save) parts.push(save === 1 ? 'saved a change' : `saved ${save} changes`)
-	if (web) parts.push('searched the web')
-	if (command) parts.push(command === 1 ? 'ran a command' : `ran ${command} commands`)
-	if (ask) parts.push('asked you a question')
-	if (tool) parts.push(tool === 1 ? 'used a tool' : `used ${tool} tools`)
+	if (lookup) parts.push(part('lookup', lookup))
+	if (read) parts.push(part('read', read))
+	if (edit) parts.push(part('edit', edit))
+	if (save) parts.push(part('save', save))
+	if (web) parts.push(part('web', 1))
+	if (command) parts.push(part('command', command))
+	if (ask) parts.push(part('ask', 1))
+	if (tool) parts.push(part('tool', tool))
 	if (parts.length === 0) return null
 	if (parts.length >= 3) {
 		const total = lookup + read + edit + save + web + command + ask + tool
-		return `Used ${total} tools`
+		return i18n.t('leftovers:sweep.turn.total', { count: total })
 	}
 	const [first = '', ...rest] = parts
 	return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(', ')

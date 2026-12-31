@@ -8,13 +8,15 @@ import { cn } from '@/lib/cn'
 import { uiLocale } from '@/lib/ui-language'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { INITIATOR_LABEL, NOT_RECORDED, OUTCOME_LABEL } from './why-labels'
+import { useTranslation } from 'react-i18next'
+import { initiatorLabel, notRecorded, outcomeLabel } from './why-labels'
 
 /**
  * Recent gate decisions, each opening its Why page. The Nobody watching filter keeps the runs no
  * person started: routine, agent and unknown. Unknown is never shown as a person.
  */
 export function WhyList({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('leftovers')
 	const [nobodyWatching, setNobodyWatching] = useState(false)
 	const query = useGateRecords(workspaceId, nobodyWatching)
 	const actors = useActors(workspaceId)
@@ -30,11 +32,9 @@ export function WhyList({ workspaceId }: { workspaceId: string }) {
 					aria-pressed={nobodyWatching}
 					onClick={() => setNobodyWatching((v) => !v)}
 				>
-					Nobody watching
+					{t('home.why.nobodyWatching')}
 				</Button>
-				<span className="text-xs text-muted-foreground">
-					Runs started by a routine, another agent or something unknown.
-				</span>
+				<span className="text-xs text-muted-foreground">{t('home.why.nobodyWatchingHint')}</span>
 			</div>
 			<QueryState
 				query={{
@@ -45,14 +45,12 @@ export function WhyList({ workspaceId }: { workspaceId: string }) {
 					refetch: query.refetch,
 					fetchStatus: query.fetchStatus,
 				}}
-				errorTitle="Couldn't load the records"
+				errorTitle={t('home.why.loadListFailed')}
 				isEmpty={(data) => data.pages.every((p) => p.items.length === 0)}
 				empty={
 					<EmptyState
-						title={
-							nobodyWatching ? 'Nothing ran with nobody watching' : 'No decisions recorded yet'
-						}
-						description="Each decision the gate makes leaves one record. It will show here."
+						title={nobodyWatching ? t('home.why.emptyNobodyWatching') : t('home.why.emptyNone')}
+						description={t('home.why.emptyHint')}
 					/>
 				}
 			>
@@ -68,10 +66,10 @@ export function WhyList({ workspaceId }: { workspaceId: string }) {
 									className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card px-3 py-2.5 text-sm hover:bg-accent"
 								>
 									<span className="font-medium text-foreground">
-										{item.outcome ? OUTCOME_LABEL[item.outcome] : NOT_RECORDED}
+										{item.outcome ? outcomeLabel(item.outcome) : notRecorded()}
 									</span>
 									<span className="text-muted-foreground">
-										{item.agentId ? (names.get(item.agentId) ?? NOT_RECORDED) : NOT_RECORDED}
+										{item.agentId ? (names.get(item.agentId) ?? notRecorded()) : notRecorded()}
 									</span>
 									<span
 										className={cn(
@@ -79,11 +77,11 @@ export function WhyList({ workspaceId }: { workspaceId: string }) {
 											item.nobodyWatching ? 'text-foreground' : 'text-muted-foreground',
 										)}
 									>
-										{INITIATOR_LABEL[item.initiator]}
+										{initiatorLabel(item.initiator)}
 									</span>
-									{item.rehearsed && <Badge variant="outline">Rehearsed</Badge>}
+									{item.rehearsed && <Badge variant="outline">{t('home.why.rehearsed')}</Badge>}
 									<span className="ml-auto text-xs text-muted-foreground">
-										{item.at ? new Date(item.at).toLocaleString(uiLocale()) : NOT_RECORDED}
+										{item.at ? new Date(item.at).toLocaleString(uiLocale()) : notRecorded()}
 									</span>
 								</Link>
 							))}
@@ -96,7 +94,7 @@ export function WhyList({ workspaceId }: { workspaceId: string }) {
 									disabled={query.isFetchingNextPage}
 									onClick={() => query.fetchNextPage()}
 								>
-									Load more
+									{t('home.why.loadMore')}
 								</Button>
 							</div>
 						)}

@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 interface MarketplaceHeaderIdentityProps {
 	count: number | undefined
 }
@@ -8,15 +10,16 @@ interface MarketplaceHeaderIdentityProps {
 // title only appears once. Renders a real <h1> (unlike ForYouHeaderIdentity's
 // <span>) since this becomes the page's only top-level heading.
 export function MarketplaceHeaderIdentity({ count }: MarketplaceHeaderIdentityProps) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<div className="flex min-w-0 items-baseline gap-2" data-testid="marketplace-header-identity">
-			<h1 className="page-title truncate">Marketplace</h1>
+			<h1 className="page-title truncate">{t('marketplace.title')}</h1>
 			{typeof count === 'number' ? (
 				<span
 					className="hidden shrink-0 text-sm text-muted-foreground tabular-nums sm:inline"
 					data-testid="marketplace-count"
 				>
-					{count} in the catalog
+					{t('marketplace.header.count', { total: count })}
 				</span>
 			) : null}
 		</div>

@@ -38,22 +38,29 @@ import { type LoadedList, activityTime } from '@/lib/conversation-search'
 import { WorkspaceContext } from '@/lib/workspace-context'
 import { parseChatSearch } from '@maskin/shared'
 import { Link, useNavigate } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { MessageCircle, MessageCircleWarning } from 'lucide-react'
 import { type KeyboardEvent, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ChatPills } from './chat-pills'
 import { ChatRow } from './chat-row'
 
 /** Verbatim from the states addendum. */
-export const EMPTY_COPY: Record<ChatPill, string> = {
-	all: 'No chats yet. Start one with an agent.',
-	direct: 'No direct chats yet.',
-	unread: 'You are all caught up.',
-	working: 'No agent is working right now.',
-	later: 'Nothing is on Later. Move a chat here to hide it until it gets a new message.',
+function emptyCopy(pill: ChatPill, t: TFunction): string {
+	switch (pill) {
+		case 'all':
+			return t('chatList.emptyAll')
+		case 'direct':
+			return t('chatList.emptyDirect')
+		case 'unread':
+			return t('chatList.emptyUnread')
+		case 'working':
+			return t('chatList.emptyWorking')
+		case 'later':
+			return t('chatList.emptyLater')
+	}
 }
-export const EMPTY_SEARCH_COPY = 'No chats match. Try fewer words or remove an operator.'
-export const LOAD_ERROR_COPY = 'Chats did not load.'
 
 const SKELETON_KEYS = ['a', 'b', 'c', 'd', 'e']
 /** How long the search box holds still before the search counts as used. */
@@ -107,6 +114,7 @@ export function ChatListV2({
 	onSelectingChange,
 	listSearch,
 }: ChatListV2Props) {
+	const { t } = useTranslation('chats')
 	const viewerId = getStoredActor()?.id
 	const actions = useChatRowActions(workspaceId)
 	const [selected, setSelected] = useState<Set<string>>(() => new Set())
@@ -307,10 +315,10 @@ export function ChatListV2({
 	const archivePicked = () => {
 		const ids = picked.map((c) => c.id)
 		for (const id of ids) updateMe.mutate({ id, data: { archived: true } })
-		toast(`Archived ${ids.length} ${ids.length === 1 ? 'chat' : 'chats'}`, {
+		toast(t('chatList.archivedChats', { count: ids.length }), {
 			duration: UNDO_MS,
 			action: {
-				label: 'Undo',
+				label: t('chatList.undo'),
 				onClick: () => {
 					for (const id of ids) updateMe.mutate({ id, data: { archived: false } })
 				},
@@ -338,8 +346,6 @@ export function ChatListV2({
 		picked.length > 0 &&
 		picked.every((c) => isAdmin || (viewerId != null && c.createdBy === viewerId))
 	const removeMode = canDeletePicked ? 'delete' : 'leave'
-	const removeWord = removeMode === 'delete' ? 'Delete' : 'Leave'
-	const chatsWord = (n: number) => `${n} ${n === 1 ? 'chat' : 'chats'}`
 	const removePicked = () => {
 		const ids = picked.map((c) => c.id)
 		const mode = removeMode
@@ -350,17 +356,23 @@ export function ChatListV2({
 					setConfirmRemove(false)
 					finishBulk()
 					if (done > 0) {
-						toast(`${mode === 'delete' ? 'Deleted' : 'Left'} ${chatsWord(done)}`)
+						toast(
+							mode === 'delete'
+								? t('chatList.deletedChats', { count: done })
+								: t('chatList.leftChats', { count: done }),
+						)
 						// The chat on screen is gone from the list, so leave its page.
 						const open = ids.find((id) => window.location.pathname.includes(`/chats/${id}`))
 						if (open) navigate({ to: '/$workspaceId/chats', params: { workspaceId } })
 					}
 					if (failed > 0)
 						toast.error(
-							`${chatsWord(failed)} could not be ${mode === 'delete' ? 'deleted' : 'left'}. Try again.`,
+							mode === 'delete'
+								? t('chatList.couldNotDeleteChats', { count: failed })
+								: t('chatList.couldNotLeaveChats', { count: failed }),
 						)
 				},
-				onError: () => toast.error('Could not remove the chats. Try again.'),
+				onError: () => toast.error(t('chatList.couldNotRemoveTheChats')),
 			},
 		)
 	}
@@ -395,11 +407,11 @@ export function ChatListV2({
 						known={known}
 						loaded={loaded}
 						onOpen={trackSearchOpened}
-						emptyTitle={EMPTY_SEARCH_COPY}
+						emptyTitle={t('chatList.emptySearch')}
 						listSearch={listSearch}
 					/>
 				) : isLoading ? (
-					<div aria-busy="true" aria-label="Loading chats">
+					<div aria-busy="true" aria-label={t('chatList.loadingChats')}>
 						{SKELETON_KEYS.map((key) => (
 							<div
 								key={key}
@@ -417,22 +429,22 @@ export function ChatListV2({
 				) : isError ? (
 					<EmptyState
 						icon={<MessageCircleWarning size={24} aria-hidden="true" />}
-						title={LOAD_ERROR_COPY}
+						title={t('chatList.loadError')}
 						action={
 							<Button variant="outline" size="sm" onClick={() => refetch()}>
-								Try again
+								{t('chatList.tryAgain')}
 							</Button>
 						}
 					/>
 				) : rows.length === 0 ? (
 					<EmptyState
 						icon={<MessageCircle size={24} aria-hidden="true" />}
-						title={EMPTY_COPY[pill]}
+						title={emptyCopy(pill, t)}
 						action={
 							pill === 'all' && !hideStartLink ? (
 								<Button asChild variant="link" size="sm">
 									<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
-										Start a new one →
+										{t('chatList.startANewOne')}
 									</Link>
 								</Button>
 							) : undefined
@@ -484,13 +496,13 @@ export function ChatListV2({
 								{isFetchingNextPage ? (
 									<>
 										<Spinner />
-										Loading older chats…
+										{t('chatList.loadingOlderChats')}
 									</>
 								) : isFetchNextPageError ? (
 									<>
-										Couldn't load older chats.
+										{t('chatList.couldntLoadOlderChats')}
 										<Button variant="link" size="sm" onClick={() => fetchNextPage()}>
-											Try again →
+											{t('chatList.tryAgain2')}
 										</Button>
 									</>
 								) : null}
@@ -502,14 +514,16 @@ export function ChatListV2({
 			{selecting ? (
 				<div
 					role="toolbar"
-					aria-label="Selected chats"
+					aria-label={t('chatList.selectedChats')}
 					onKeyDown={(e) => {
 						if (e.key === 'Escape') finishBulk()
 					}}
 					className="flex flex-none flex-wrap items-center gap-2 border-t border-border bg-background px-3 py-2 lg:pr-4 lg:pl-10"
 				>
 					<output className="basis-full text-[13px] text-muted-foreground">
-						{picked.length === 0 ? 'Select chats' : `${picked.length} selected`}
+						{picked.length === 0
+							? t('chatList.selectChats')
+							: t('chatList.pickedCount', { count: picked.length })}
 					</output>
 					<Button
 						type="button"
@@ -518,7 +532,7 @@ export function ChatListV2({
 						disabled={picked.length === 0}
 						onClick={archivePicked}
 					>
-						Archive
+						{t('chatList.archive')}
 					</Button>
 					<Button
 						type="button"
@@ -527,7 +541,7 @@ export function ChatListV2({
 						disabled={picked.length === 0}
 						onClick={pinPicked}
 					>
-						{allPinned ? 'Unpin' : 'Pin'}
+						{allPinned ? t('chatList.unpin') : t('chatList.pin')}
 					</Button>
 					<Button
 						type="button"
@@ -536,7 +550,7 @@ export function ChatListV2({
 						disabled={picked.length === 0}
 						onClick={readPicked}
 					>
-						Mark read
+						{t('chatList.markRead')}
 					</Button>
 					{viewerId ? (
 						<Button
@@ -546,11 +560,11 @@ export function ChatListV2({
 							disabled={picked.length === 0}
 							onClick={() => setConfirmRemove(true)}
 						>
-							{removeWord}
+							{removeMode === 'delete' ? t('chatList.delete') : t('chatList.leave')}
 						</Button>
 					) : null}
 					<Button type="button" variant="ghost" size="sm" onClick={finishBulk}>
-						Cancel
+						{t('chatList.cancel')}
 					</Button>
 				</div>
 			) : null}
@@ -563,12 +577,14 @@ export function ChatListV2({
 				<DialogContent className="max-w-sm">
 					<DialogHeader>
 						<DialogTitle>
-							{removeWord} {chatsWord(picked.length)}?
+							{removeMode === 'delete'
+								? t('chatList.deleteChatsTitle', { count: picked.length })
+								: t('chatList.leaveChatsTitle', { count: picked.length })}
 						</DialogTitle>
 						<DialogDescription>
 							{removeMode === 'delete'
-								? 'This takes the chats away from everyone in them. An admin can restore them for 30 days.'
-								: 'You leave these chats and they leave your list. The other people keep them.'}
+								? t('chatList.deleteDescription')
+								: t('chatList.leaveDescription')}
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter className="gap-2 sm:gap-0">
@@ -577,12 +593,16 @@ export function ChatListV2({
 							onClick={() => setConfirmRemove(false)}
 							disabled={removeChats.isPending}
 						>
-							Cancel
+							{t('chatList.cancel')}
 						</Button>
 						<Button variant="destructive" onClick={removePicked} disabled={removeChats.isPending}>
 							{removeChats.isPending
-								? `${removeWord === 'Delete' ? 'Deleting' : 'Leaving'}...`
-								: removeWord}
+								? removeMode === 'delete'
+									? t('chatList.deleting')
+									: t('chatList.leaving')
+								: removeMode === 'delete'
+									? t('chatList.delete')
+									: t('chatList.leave')}
 						</Button>
 					</DialogFooter>
 				</DialogContent>

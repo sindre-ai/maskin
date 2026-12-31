@@ -16,8 +16,10 @@ import { groupConversations } from '@/lib/conversation-groups'
 import { type LoadedList, activityTime } from '@/lib/conversation-search'
 import { focusField, usePageSearchShortcut } from '@/lib/page-search-shortcut'
 import { Link } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { ChevronDown, MessageCircle, MessageCircleWarning, Plus, Search } from 'lucide-react'
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { type ChatsFilter, ChatsFilterMenu } from './chats-filter-menu'
 import { ConversationListRow } from './conversation-list-row'
@@ -51,6 +53,7 @@ export function ConversationListHeader({
 	 *  keeps "New chat" as the `h1`. */
 	pageTitle?: boolean
 }) {
+	const { t } = useTranslation('chats')
 	const searchRef = useRef<HTMLInputElement>(null)
 	const [focused, setFocused] = useState(false)
 	usePageSearchShortcut(() => focusField(searchRef.current))
@@ -73,8 +76,8 @@ export function ConversationListHeader({
 							value={query}
 							onChange={(e) => onQueryChange(e.target.value)}
 							onKeyDown={onSearchKeyDown}
-							placeholder="Search chats"
-							aria-label="Search chats"
+							placeholder={t('conversationList.searchChats')}
+							aria-label={t('conversationList.searchChats')}
 							className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
 						/>
 					</label>
@@ -91,7 +94,7 @@ export function ConversationListHeader({
 			<Heading
 				className={cn('page-title min-w-0 flex-1 truncate', expanded && 'sr-only flex-none')}
 			>
-				Chats
+				{t('conversationList.chats')}
 			</Heading>
 			<label
 				className={cn(
@@ -108,8 +111,8 @@ export function ConversationListHeader({
 					onKeyDown={onSearchKeyDown}
 					onFocus={() => setFocused(true)}
 					onBlur={() => setFocused(false)}
-					placeholder="Search chats"
-					aria-label="Search chats"
+					placeholder={t('conversationList.searchChats')}
+					aria-label={t('conversationList.searchChats')}
 					className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
 				/>
 			</label>
@@ -119,8 +122,8 @@ export function ConversationListHeader({
 					asChild
 					size="icon"
 					className="size-8 rounded-full"
-					aria-label="New chat"
-					title="New chat"
+					aria-label={t('conversationList.newChat')}
+					title={t('conversationList.newChat')}
 				>
 					<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
 						<Plus size={14} strokeWidth={2.6} aria-hidden />
@@ -145,25 +148,35 @@ interface ConversationListProps {
 	hideStartLink?: boolean
 }
 
-const EMPTY_COPY: Record<ChatsFilter, { title: string; description: string }> = {
-	all: {
-		title: 'No chats yet',
-		description: 'Start one with the Chief of Staff.',
-	},
-	unread: {
-		title: 'No conversations here',
-		description: "Nothing is waiting on you — you've read everything.",
-	},
-	pinned: {
-		title: 'No conversations here',
-		description: 'Pin a chat from its header to keep it at the top of this list.',
-	},
-	archived: {
-		title: 'Nothing archived yet',
-		description: 'Archived chats stay searchable — they just leave the main list.',
-	},
-	// Threads has its own list (`ReplyThreadList`); this entry only satisfies the record.
-	threads: { title: 'No threads yet', description: 'Reply to a message to start one.' },
+function emptyCopy(filter: ChatsFilter, t: TFunction): { title: string; description: string } {
+	switch (filter) {
+		case 'all':
+			return {
+				title: t('conversationList.emptyAllTitle'),
+				description: t('conversationList.emptyAllDescription'),
+			}
+		case 'unread':
+			return {
+				title: t('conversationList.emptyUnreadTitle'),
+				description: t('conversationList.emptyUnreadDescription'),
+			}
+		case 'pinned':
+			return {
+				title: t('conversationList.emptyUnreadTitle'),
+				description: t('conversationList.emptyPinnedDescription'),
+			}
+		case 'archived':
+			return {
+				title: t('conversationList.emptyArchivedTitle'),
+				description: t('conversationList.emptyArchivedDescription'),
+			}
+		// Threads has its own list (`ReplyThreadList`); this entry only satisfies the switch.
+		case 'threads':
+			return {
+				title: t('conversationList.emptyThreadsTitle'),
+				description: t('conversationList.emptyThreadsDescription'),
+			}
+	}
 }
 
 /** How long the search box holds still before the search counts as used. */
@@ -200,6 +213,7 @@ function ChatConversationList({
 	expanded,
 	hideStartLink,
 }: ConversationListProps) {
+	const { t } = useTranslation('chats')
 	// Omit `archived` unless it's the active filter — the backend already
 	// defaults the list to non-archived conversations (see
 	// `useConversationsInfinite`'s param-building note on why `archived: false`
@@ -396,11 +410,7 @@ function ChatConversationList({
 		)
 		const failed = results.filter((r) => r.status === 'rejected').length
 		if (failed > 0) {
-			toast.error(
-				failed === 1
-					? "Couldn't mark 1 chat as read. The rest are done."
-					: `Couldn't mark ${failed} chats as read. The rest are done.`,
-			)
+			toast.error(t('conversationList.couldntMarkRead', { count: failed }))
 		}
 	}
 
@@ -455,19 +465,19 @@ function ChatConversationList({
 						// reader to duplicate a thread they already have.
 						<EmptyState
 							icon={<MessageCircleWarning size={24} aria-hidden="true" />}
-							title="Couldn't load chats"
-							description="Check your connection and try again."
+							title={t('conversationList.couldntLoadChats')}
+							description={t('conversationList.checkYourConnectionAndTry')}
 							action={
 								<Button variant="outline" size="sm" onClick={() => refetch()}>
-									Try again
+									{t('conversationList.tryAgain')}
 								</Button>
 							}
 						/>
 					) : conversations.length === 0 ? (
 						<EmptyState
 							icon={<MessageCircle size={24} aria-hidden="true" />}
-							title={EMPTY_COPY[filter].title}
-							description={EMPTY_COPY[filter].description}
+							title={emptyCopy(filter, t).title}
+							description={emptyCopy(filter, t).description}
 							action={
 								// Under a filter, "Start a new one" was a trap: the new chat
 								// is unarchived/unpinned/read, so it lands outside the list
@@ -477,7 +487,7 @@ function ChatConversationList({
 									hideStartLink ? undefined : (
 										<Button asChild variant="link" size="sm">
 											<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
-												Start a new one →
+												{t('conversationList.startANewOne')}
 											</Link>
 										</Button>
 									)
@@ -488,7 +498,7 @@ function ChatConversationList({
 											params={{ workspaceId }}
 											search={{ filter: undefined, wide: undefined }}
 										>
-											View all chats →
+											{t('conversationList.viewAllChats')}
 										</Link>
 									</Button>
 								)
@@ -530,7 +540,7 @@ function ChatConversationList({
 												onClick={markAllRead}
 												className="ml-auto text-[12.5px] font-semibold text-muted-foreground hover:text-foreground"
 											>
-												Mark all read
+												{t('conversationList.markAllRead')}
 											</button>
 										) : null}
 									</div>
@@ -555,24 +565,24 @@ function ChatConversationList({
 									{isFetchingNextPage ? (
 										<>
 											<Spinner />
-											Loading older conversations…
+											{t('conversationList.loadingOlderConversations')}
 										</>
 									) : isFetchNextPageError ? (
 										// Without this the sentinel sits there promising a load
 										// that already failed, and scrolling never retries it.
 										<>
-											Couldn't load older conversations.
+											{t('conversationList.couldntLoadOlderConversations')}
 											<Button variant="link" size="sm" onClick={loadNextPage}>
-												Try again →
+												{t('conversationList.tryAgain2')}
 											</Button>
 										</>
 									) : (
-										'Older conversations load as you scroll'
+										t('conversationList.olderLoadAsYouScroll')
 									)}
 								</div>
 							) : (
 								<div className="flex items-center justify-center px-3 pt-4 pb-2.5 text-center text-[11px] text-muted-foreground">
-									That's the whole history — {conversations.length} in this workspace.
+									{t('conversationList.wholeHistory', { count: conversations.length })}
 								</div>
 							)}
 						</>

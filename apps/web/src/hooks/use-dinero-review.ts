@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 
 export function useDineroReviewLog(workspaceId: string, from: string, to: string) {
@@ -50,8 +51,9 @@ export function useReverseDineroItem(workspaceId: string) {
 	return useMutation({
 		mutationFn: (eventId: number) => api.dineroReview.reverse(workspaceId, eventId),
 		onSuccess: (result) => {
-			if (result.outcome === 'success') toast.success('Reversed in Dinero')
-			else toast.error(result.message ?? 'Dinero did not accept the reversal')
+			if (result.outcome === 'success')
+				toast.success(i18n.t('leftovers:sweep.toast.dineroReversed'))
+			else toast.error(result.message ?? i18n.t('leftovers:sweep.toast.dineroRefused'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.dineroReview.all(workspaceId) })
 		},
 		onError: (err: Error) => toast.error(err.message),
@@ -64,7 +66,7 @@ export function useApproveDineroBooks(workspaceId: string) {
 		mutationFn: (body: { from: string; to: string; figures_hash: string }) =>
 			api.dineroReview.approve(workspaceId, body),
 		onSuccess: () => {
-			toast.success('Books approved')
+			toast.success(i18n.t('leftovers:sweep.toast.booksApproved'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.dineroReview.all(workspaceId) })
 		},
 		onError: (err: Error) => {

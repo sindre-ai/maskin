@@ -8,6 +8,7 @@ import { uiLocale } from '@/lib/ui-language'
 import { Link } from '@tanstack/react-router'
 import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 /** True when an open step is past its due time. A blocked step waits on something named. */
 export function isNextStepOverdue(step: Pick<NextStep, 'status' | 'due_at'>, now = Date.now()) {
@@ -39,6 +40,7 @@ export function NextStepBlock({
 	step: NextStep | null | undefined
 	workspaceId: string
 }) {
+	const { t } = useTranslation('objects')
 	const { data: actors } = useActors(workspaceId, { enabled: !!step })
 	if (!step) return null
 
@@ -47,13 +49,13 @@ export function NextStepBlock({
 
 	return (
 		<section
-			aria-label="Next step"
+			aria-label={t('detail.nextStep.nextStep')}
 			data-next-step
 			data-overdue={overdue ? 'true' : undefined}
 			className="mt-3 rounded-xl border border-border-subtle bg-surface-sunken px-3 py-2.5"
 		>
 			<p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
-				Next step
+				{t('detail.nextStep.nextStep')}
 			</p>
 			<p className="mt-1 text-[13px] leading-[1.45] text-foreground">{step.action}</p>
 			<div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground">
@@ -70,8 +72,12 @@ export function NextStepBlock({
 					</span>
 				)}
 				<span className={cn(overdue && 'font-medium text-warning')}>
-					{overdue ? 'Overdue · ' : 'Due '}
-					<time dateTime={step.due_at}>{formatDue(step.due_at)}</time>
+					<Trans
+						i18nKey={overdue ? 'detail.nextStep.overdue' : 'detail.nextStep.due'}
+						ns="objects"
+						values={{ when: formatDue(step.due_at) }}
+						components={{ time: <time dateTime={step.due_at} /> }}
+					/>
 				</span>
 			</div>
 			{step.status === 'blocked' && <BlockedOn step={step} workspaceId={workspaceId} />}
@@ -80,6 +86,7 @@ export function NextStepBlock({
 }
 
 function BlockedOn({ step, workspaceId }: { step: NextStep; workspaceId: string }) {
+	const { t } = useTranslation('objects')
 	const { data: actors } = useActors(workspaceId, { enabled: !!step.blocked_on_actor_id })
 	const { data: blocker } = useObject(step.blocked_on_object_id ?? '', {
 		enabled: !!step.blocked_on_object_id,
@@ -93,24 +100,31 @@ function BlockedOn({ step, workspaceId }: { step: NextStep; workspaceId: string 
 				params={{ workspaceId, objectId: step.blocked_on_object_id }}
 				className="font-medium text-foreground hover:text-brand"
 			>
-				{blocker?.title ?? 'another item'}
+				{blocker?.title ?? t('detail.nextStep.anotherItem')}
 			</Link>
 		)
 	} else if (step.blocked_on_actor_id) {
 		waitingOn = (
 			<span className="font-medium text-foreground">
-				{actors?.find((a) => a.id === step.blocked_on_actor_id)?.name ?? 'an answer'}
+				{actors?.find((a) => a.id === step.blocked_on_actor_id)?.name ??
+					t('detail.nextStep.anAnswer')}
 			</span>
 		)
 	} else if (step.blocked_on_decision_comment_id !== null) {
-		waitingOn = <span className="font-medium text-foreground">a decision</span>
+		waitingOn = (
+			<span className="font-medium text-foreground">{t('detail.nextStep.aDecision')}</span>
+		)
 	}
 
 	return (
 		<p className="mt-1.5 flex items-start gap-1.5 text-[11.5px] leading-[1.45] text-muted-foreground">
 			<TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0 text-warning" />
 			<span className="min-w-0">
-				Blocked, waiting on {waitingOn}
+				<Trans
+					i18nKey="detail.nextStep.blocked"
+					ns="objects"
+					components={{ waiting: waitingOn ?? <span /> }}
+				/>
 				{step.blocked_reason ? `: ${step.blocked_reason}` : ''}
 			</span>
 		</p>

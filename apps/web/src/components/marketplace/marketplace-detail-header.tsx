@@ -1,11 +1,7 @@
 import { getActorInitials, getActorPlateStyle } from '@/components/shared/actor-avatar'
 import { cn } from '@/lib/cn'
-import {
-	KIND_LABEL_BASE,
-	KIND_LABEL_CLASS,
-	type MarketplaceKind,
-	kindLabel as kindLabelFor,
-} from './item-type-label'
+import { useTranslation } from 'react-i18next'
+import { KIND_LABEL_BASE, KIND_LABEL_CLASS, type MarketplaceKind, kindKey } from './item-type-label'
 
 interface MarketplaceDetailHeaderProps {
 	kind: MarketplaceKind
@@ -27,6 +23,7 @@ export function MarketplaceDetailHeader({
 	badge,
 	actions,
 }: MarketplaceDetailHeaderProps) {
+	const { t } = useTranslation('leftovers')
 	const initials = getActorInitials(name)
 	return (
 		<div className="flex flex-col gap-4">
@@ -43,7 +40,7 @@ export function MarketplaceDetailHeader({
 				</span>
 				<div className="min-w-[200px] flex-1">
 					<div className={cn(KIND_LABEL_BASE, 'tracking-[0.09em]', KIND_LABEL_CLASS[kind])}>
-						{kindLabelFor(kind)}
+						{t(kindKey(kind))}
 					</div>
 					<h1 className="mt-1 text-xl font-bold tracking-tight text-foreground">{name}</h1>
 				</div>

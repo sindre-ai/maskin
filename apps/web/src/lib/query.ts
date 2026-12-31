@@ -1,7 +1,7 @@
 import { MutationCache, QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ApiError } from './api'
-import { VIEWER_READ_ONLY_MESSAGE, isViewerRefusal } from './workspace-role'
+import { isViewerRefusal, viewerReadOnlyMessage } from './workspace-role'
 
 export const queryClient = new QueryClient({
 	mutationCache: new MutationCache({
@@ -13,7 +13,7 @@ export const queryClient = new QueryClient({
 			// role changed after the page loaded). One plain message, and a fixed id so
 			// a burst of refused saves shows it once.
 			if (isViewerRefusal(error)) {
-				toast.error(VIEWER_READ_ONLY_MESSAGE, { id: 'viewer-read-only' })
+				toast.error(viewerReadOnlyMessage(), { id: 'viewer-read-only' })
 				return
 			}
 			if (error instanceof ApiError && error.hasFieldErrors()) return

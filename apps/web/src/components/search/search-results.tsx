@@ -1,22 +1,19 @@
 import { cn } from '@/lib/cn'
 import { highlightText } from '@/lib/search-highlight'
 import { plainSnippet, rowAge, rowTitle } from '@/lib/search/row-display'
+import { st } from '@/lib/search/t'
 import {
 	DIRECT_MESSAGE_ROW_TYPE,
 	START_CHAT_ROW_TYPE,
 	type SearchResultRow,
 	type SearchSourceGroup,
 } from '@maskin/shared'
+import { useTranslation } from 'react-i18next'
 import { RowAge, RowMeta, RowTile } from './search-row-parts'
 
-export const GROUP_LABEL: Record<SearchSourceGroup, string> = {
-	chats: 'Chats',
-	loops: 'Flows',
-	agents: 'Agents',
-	people: 'People',
-	objects: 'Items',
-	automations: 'Automations',
-	files: 'Files',
+/** The heading of a result group, in the language shown. */
+export function groupLabel(group: SearchSourceGroup): string {
+	return st(`group.${group}`)
 }
 
 const GROUP_ORDER: SearchSourceGroup[] = [
@@ -134,6 +131,7 @@ export function SearchResultList({
 	onOpen,
 	onShowOnlyFiles,
 }: ListProps) {
+	const { t } = useTranslation('search')
 	const renderRow = (row: SearchResultRow) => {
 		const id = optionId(listboxId, row)
 		return (
@@ -153,7 +151,7 @@ export function SearchResultList({
 			id={listboxId}
 			// biome-ignore lint/a11y/useSemanticElements: the results are an ARIA listbox that the search field controls (aria-activedescendant); <select> is for form values
 			role="listbox"
-			aria-label="Search results"
+			aria-label={t('results.label')}
 			aria-busy={dimmed}
 			className={cn(
 				'flex flex-col pb-8 pt-1 transition-opacity [&_mark]:bg-warning/25 [&_mark]:text-foreground',
@@ -169,12 +167,12 @@ export function SearchResultList({
 								key={group}
 								// biome-ignore lint/a11y/useSemanticElements: a listbox groups its options with role=group; <fieldset> is for form controls
 								role="group"
-								aria-label={GROUP_LABEL[group]}
+								aria-label={groupLabel(group)}
 								className="flex flex-col"
 							>
 								<div className="flex items-baseline justify-between gap-3 px-2 pb-2 pt-4 text-[13px]">
 									<span aria-hidden="true" className="font-semibold text-muted-foreground">
-										{GROUP_LABEL[group]} · {groupRows.length}
+										{groupLabel(group)} · {groupRows.length}
 									</span>
 									{group === 'files' && onShowOnlyFiles ? (
 										<button
@@ -182,7 +180,7 @@ export function SearchResultList({
 											onClick={onShowOnlyFiles}
 											className="rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:min-h-11 pointer-coarse:min-h-11"
 										>
-											Show only files
+											{t('results.showOnlyFiles')}
 										</button>
 									) : null}
 								</div>

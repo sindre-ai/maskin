@@ -1,7 +1,9 @@
 import { Button } from '@/components/ui/button'
 import { type ClipboardRfb, copyFromDesktop, pasteToDesktop } from '@/lib/desktop-clipboard'
+import i18n from '@/lib/i18n'
 import { ClipboardCopy, ClipboardPaste } from 'lucide-react'
 import type { RefObject } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /**
@@ -23,6 +25,7 @@ export function DesktopClipboardButtons({
 	copyOnly?: boolean
 	rounded?: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const className = rounded ? 'rounded-full' : undefined
 
 	async function paste() {
@@ -34,7 +37,7 @@ export function DesktopClipboardButtons({
 
 	async function copy() {
 		const result = await copyFromDesktop(remoteText)
-		if (result.ok) toast.success('Copied to your clipboard')
+		if (result.ok) toast.success(i18n.t('home.desktop.clipboard.copied', { ns: 'leftovers' }))
 		else toast.error(result.message)
 	}
 
@@ -45,24 +48,24 @@ export function DesktopClipboardButtons({
 					variant="outline"
 					size="sm"
 					className={className}
-					aria-label="Paste from your clipboard"
+					aria-label={t('home.desktop.clipboard.pasteAria')}
 					onClick={() => void paste()}
 				>
 					<ClipboardPaste size={15} />
-					<span className="hidden sm:inline">Paste</span>
+					<span className="hidden sm:inline">{t('home.desktop.clipboard.paste')}</span>
 				</Button>
 			)}
 			<Button
 				variant="outline"
 				size="sm"
 				className={className}
-				aria-label="Copy to your clipboard"
-				title={remoteText ? undefined : 'Copy something on the computer first'}
+				aria-label={t('home.desktop.clipboard.copyAria')}
+				title={remoteText ? undefined : t('home.desktop.clipboard.copyFirst')}
 				disabled={!remoteText}
 				onClick={() => void copy()}
 			>
 				<ClipboardCopy size={15} />
-				<span className="hidden sm:inline">Copy</span>
+				<span className="hidden sm:inline">{t('home.desktop.clipboard.copy')}</span>
 			</Button>
 		</>
 	)

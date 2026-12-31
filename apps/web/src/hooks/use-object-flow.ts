@@ -1,5 +1,6 @@
 import { useLoops } from '@/hooks/use-loops'
 import { useObjectGraph } from '@/hooks/use-objects'
+import i18n from '@/lib/i18n'
 import { findFlowId } from '@/lib/object-detail-meta'
 import { useMemo } from 'react'
 
@@ -14,6 +15,6 @@ export function useObjectFlow(workspaceId: string, objectId: string) {
 		const flowId = findFlowId(graph?.relationships, objectId)
 		if (!flowId) return undefined
 		const loop = loops?.find((l) => l.id === flowId)
-		return loop ? { id: loop.id, name: loop.name ?? 'Flow' } : undefined
+		return loop ? { id: loop.id, name: loop.name ?? i18n.t('agents:flow.fallbackName') } : undefined
 	}, [graph?.relationships, loops, objectId])
 }

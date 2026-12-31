@@ -1,4 +1,5 @@
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 interface ThumbnailRailProps {
 	total: number
@@ -14,10 +15,11 @@ interface ThumbnailRailProps {
 // The tile shows the page number and is the same shape the parent doc will
 // take at fit, so users can still count pages and see which one is active.
 export function ThumbnailRail({ total, activeIndex, onSelect }: ThumbnailRailProps) {
+	const { t } = useTranslation('fileview')
 	return (
 		<div
 			className="flex h-full w-[132px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border bg-card p-2"
-			aria-label="Page thumbnails"
+			aria-label={t('thumbnails.label')}
 			role="tablist"
 			aria-orientation="vertical"
 		>
@@ -30,7 +32,7 @@ export function ThumbnailRail({ total, activeIndex, onSelect }: ThumbnailRailPro
 						type="button"
 						role="tab"
 						aria-selected={isActive}
-						aria-label={`Go to page ${i + 1} of ${total}`}
+						aria-label={t('thumbnails.goToPage', { page: i + 1, total })}
 						onClick={() => onSelect(i)}
 						className={cn(
 							'group flex aspect-video w-full flex-col items-center justify-center rounded-md border bg-card text-xs font-medium text-muted-foreground transition-colors',

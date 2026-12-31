@@ -51,7 +51,7 @@ import { cn } from '@/lib/cn'
 import i18n from '@/lib/i18n'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { parseSkillMd, skillNameSchema } from '@maskin/shared'
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import { zipSync } from 'fflate'
@@ -676,7 +676,7 @@ function SkillRow({
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
 						{/* A disabled menu item ignores the pointer, so its explanation hangs off a wrapper. */}
-						<div title={canWrite ? undefined : VIEWER_READ_ONLY_MESSAGE}>
+						<div title={canWrite ? undefined : viewerReadOnlyMessage()}>
 							<DropdownMenuItem onClick={onEdit} disabled={!canWrite}>
 								<Pencil size={14} className="mr-2" />
 								{t('shared:action.edit')}

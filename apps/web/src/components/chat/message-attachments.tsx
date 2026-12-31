@@ -19,6 +19,7 @@ import {
 	X,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** One file on a message, as the chat draws it. `status` is only set while a send is in flight or has failed. */
 export interface MessageAttachmentItem {
@@ -61,6 +62,7 @@ export function MessageAttachments({
 	/** Images and files take the width of the box they sit in, instead of their own fixed sizes. */
 	fill?: boolean
 }) {
+	const { t } = useTranslation('chats')
 	const images = items.filter(isImageItem)
 	const files = items.filter((item) => !isImageItem(item))
 	if (images.length === 0 && files.length === 0) return null
@@ -78,7 +80,10 @@ export function MessageAttachments({
 				/>
 			) : null}
 			{files.length > 0 ? (
-				<ul className="m-0 flex w-full list-none flex-col gap-1 p-0" aria-label="Attached files">
+				<ul
+					className="m-0 flex w-full list-none flex-col gap-1 p-0"
+					aria-label={t('messageAttachments.attachedFiles')}
+				>
 					{files.map((file) => (
 						<li
 							key={file.id ?? file.name}
@@ -135,6 +140,7 @@ function ImageBlock({
 	sender?: string
 	sentAt?: string | null
 }) {
+	const { t } = useTranslation('chats')
 	const [shape, setShape] = useState<SingleShape>('landscape')
 	const [viewerIndex, setViewerIndex] = useState<number | null>(null)
 	// The tile that opened the viewer, so focus can go back to it on close.
@@ -183,7 +189,7 @@ function ImageBlock({
 		<>
 			<ul
 				className={cn('m-0 grid list-none gap-1 overflow-hidden rounded-xl p-0', layout)}
-				aria-label={images.length === 1 ? 'Attached image' : `${images.length} attached images`}
+				aria-label={t('messageAttachments.attachedImages', { count: images.length })}
 			>
 				{images.length === 3
 					? [tile(0, 'row-span-2'), tile(1), tile(2)]
@@ -218,6 +224,7 @@ function ImageTile({
 	/** Reports the picture's own shape so a single image can take it. */
 	onRatio?: (ratio: number) => void
 }) {
+	const { t } = useTranslation('chats')
 	const inFlight = item.status === 'uploading' || item.status === 'failed'
 	const { data, isError } = useFile(workspaceId, inFlight || !item.id ? null : item.id)
 
@@ -226,7 +233,7 @@ function ImageTile({
 		return (
 			<div
 				role="img"
-				aria-label={`Uploading ${item.name}, ${percent} percent`}
+				aria-label={t('messageAttachments.uploadingNamePercent', { name: item.name, percent })}
 				className={cn(TILE_CLASS, 'bg-muted')}
 			>
 				<span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-background/70">
@@ -243,10 +250,12 @@ function ImageTile({
 			<div className={cn(TILE_CLASS, 'bg-muted')}>
 				<span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-background/85 px-3 text-center">
 					<AlertTriangle size={20} aria-hidden className="text-error" />
-					<span className="text-[12.5px] font-semibold text-foreground">Couldn't upload</span>
+					<span className="text-[12.5px] font-semibold text-foreground">
+						{t('messageAttachments.couldntUpload')}
+					</span>
 					<button type="button" onClick={item.onRetry} className={SMALL_BUTTON_CLASS}>
 						<RotateCcw size={14} aria-hidden />
-						Retry
+						{t('messageAttachments.retry')}
 					</button>
 				</span>
 				<span
@@ -265,7 +274,7 @@ function ImageTile({
 					<span className="max-w-full truncate text-[11.5px] font-semibold text-foreground">
 						{item.name}
 					</span>
-					<span className="text-[11.5px]">Can't load this image</span>
+					<span className="text-[11.5px]">{t('messageAttachments.cantLoadThisImage')}</span>
 				</span>
 				<span aria-hidden className={HAIRLINE_CLASS} />
 			</div>
@@ -276,7 +285,7 @@ function ImageTile({
 		return (
 			<div
 				role="img"
-				aria-label="Loading image"
+				aria-label={t('messageAttachments.loadingImage')}
 				className={cn(TILE_CLASS, 'animate-pulse bg-muted')}
 			>
 				<span className="absolute inset-0 flex items-center justify-center text-muted-foreground">
@@ -303,7 +312,7 @@ function ImageTile({
 			<button
 				type="button"
 				onClick={(e) => onOpen(e.currentTarget)}
-				aria-label={`Image ${position}, ${item.name}, open`}
+				aria-label={t('messageAttachments.imagePositionNameOpen', { position, name: item.name })}
 				className="absolute inset-0 focus-visible:outline-none"
 			/>
 			{moreCount > 0 ? (
@@ -314,7 +323,7 @@ function ImageTile({
 				<span className="absolute right-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity duration-180 focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:hidden">
 					<button
 						type="button"
-						aria-label={`Download ${item.name}`}
+						aria-label={t('messageAttachments.downloadName', { name: item.name })}
 						onClick={() => downloadFileById(workspaceId, id)}
 						className="inline-flex size-7 items-center justify-center rounded-md bg-background/85 text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 					>
@@ -407,8 +416,19 @@ function FileCard({
 	file: MessageAttachmentItem
 	fill: boolean
 }) {
+	const { t } = useTranslation('chats')
 	const cardClass = cn(CARD_CLASS, fill ? 'w-full' : 'w-80 max-w-[92%]')
 	const kind = fileKindOf(file.name, file.mimeType)
+	// The kind's label is English data (tests and callers read it); the words shown are looked up here.
+	const kindLabel =
+		{
+			Markdown: t('messageAttachments.markdown'),
+			Spreadsheet: t('messageAttachments.spreadsheet'),
+			Archive: t('messageAttachments.archive'),
+			Document: t('messageAttachments.document'),
+			Text: t('messageAttachments.text'),
+			File: t('messageAttachments.file'),
+		}[kind.label] ?? kind.label
 	const lead = <FileLead kind={kind} />
 
 	if (file.status === 'uploading') {
@@ -427,12 +447,12 @@ function FileCard({
 						/>
 					</span>
 					<span className="mt-1 block text-[11.5px] text-muted-foreground">
-						Uploading, {percent}%
+						{t('messageAttachments.uploadingPercent', { percent })}
 					</span>
 				</span>
 				<button
 					type="button"
-					aria-label={`Cancel upload of ${file.name}`}
+					aria-label={t('messageAttachments.cancelUploadOfName', { name: file.name })}
 					onClick={file.onCancel}
 					className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:size-8"
 				>
@@ -452,12 +472,12 @@ function FileCard({
 					</span>
 					<span className="flex items-center gap-1 whitespace-nowrap text-[11.5px] font-semibold text-error">
 						<AlertTriangle size={12} aria-hidden />
-						Couldn't upload
+						{t('messageAttachments.couldntUpload')}
 					</span>
 				</span>
 				<button type="button" onClick={file.onRetry} className={cn(SMALL_BUTTON_CLASS, 'shrink-0')}>
 					<RotateCcw size={14} aria-hidden />
-					Retry
+					{t('messageAttachments.retry')}
 				</button>
 			</div>
 		)
@@ -472,7 +492,7 @@ function FileCard({
 						{file.name}
 					</span>
 					<span className="block text-[11.5px] text-muted-foreground">
-						File no longer available
+						{t('messageAttachments.fileNoLongerAvailable')}
 					</span>
 				</span>
 			</div>
@@ -487,7 +507,7 @@ function FileCard({
 				params={{ workspaceId, fileId: id }}
 				target="_blank"
 				rel="noopener noreferrer"
-				aria-label={`Open ${file.name}`}
+				aria-label={t('messageAttachments.openName', { name: file.name })}
 				className="absolute inset-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 			/>
 			{lead}
@@ -496,12 +516,12 @@ function FileCard({
 					{file.name}
 				</span>
 				<span className="block truncate text-[11.5px] text-muted-foreground">
-					{kind.label} · {formatSize(file.sizeBytes)}
+					{kindLabel} · {formatSize(file.sizeBytes)}
 				</span>
 			</span>
 			<button
 				type="button"
-				aria-label={`Download ${file.name}`}
+				aria-label={t('messageAttachments.downloadName', { name: file.name })}
 				onClick={() => downloadFileById(workspaceId, id)}
 				className="relative z-10 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:size-8"
 			>

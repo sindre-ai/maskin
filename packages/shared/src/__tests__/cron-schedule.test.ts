@@ -136,3 +136,34 @@ describe('describeCronExpression in plain words', () => {
 		expect(words('not a cron')).toBe('not a cron')
 	})
 })
+
+describe('Danish schedule wording', () => {
+	const winter = new Date(Date.UTC(2026, 0, 5, 8, 0, 0))
+	const summer = new Date(Date.UTC(2026, 6, 6, 8, 0, 0))
+	const da = (expr: string, now: Date = winter) => describeCronExpression(expr, now, 'da')
+
+	it('words daily, weekly, monthly and hourly schedules in Copenhagen time', () => {
+		expect(da('0 8 * * *')).toBe('hver dag kl. 09:00')
+		expect(da('0 8 * * *', summer)).toBe('hver dag kl. 10:00')
+		expect(da('0 17 * * 0')).toBe('hver søndag kl. 18:00')
+		expect(da('0 8 15 * *')).toBe('den 15. i hver måned kl. 09:00')
+		expect(da('15 * * * *')).toBe('hver time i minut 15')
+	})
+
+	it('words lists, ranges and steps', () => {
+		expect(da('0 8 * * 1-5')).toBe('mandag til fredag kl. 09:00')
+		expect(da('0 8 * * 1,3,5')).toBe('mandag, onsdag og fredag kl. 09:00')
+		expect(da('*/15 * * * *')).toBe('hvert 15. minut')
+		expect(da('0 */6 * * *')).toBe('hver 6. time')
+		expect(da('0 8,16 * * *')).toBe('hver dag kl. 09:00 og 17:00')
+	})
+
+	it('words a one-time date and keeps English the default', () => {
+		expect(da('0 8 3 11 *')).toBe('én gang den 3. nov. kl. 09:00')
+		expect(describeCronExpression('0 8 * * *', winter)).toBe('every day at 09:00')
+	})
+
+	it('hands back the raw expression it cannot word, as English does', () => {
+		expect(da('0 8 * 3 *')).toBe('0 8 * 3 *')
+	})
+})

@@ -19,6 +19,7 @@ import { rowTitle } from '@/lib/search/row-display'
 import type { SearchResultRow } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { MessageCircleWarning, SearchX } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { ConversationAvatarStack } from './conversation-avatar-stack'
 
 interface ConversationSearchResultsProps {
@@ -61,6 +62,7 @@ export function ConversationSearchResults({
 	emptyTitle,
 	listSearch,
 }: ConversationSearchResultsProps) {
+	const { t } = useTranslation('chats')
 	const rows = search.data?.results ?? []
 	// Marked and matched on the words alone when the query also holds operators.
 	const marked = listSearch ? listSearch.words : query
@@ -71,11 +73,11 @@ export function ConversationSearchResults({
 		return (
 			<EmptyState
 				icon={<MessageCircleWarning size={24} aria-hidden="true" />}
-				title="Couldn't search chats"
-				description="Check your connection and try again."
+				title={t('conversationSearchResults.couldntSearchChats')}
+				description={t('conversationSearchResults.checkYourConnectionAndTry')}
 				action={
 					<Button variant="outline" size="sm" onClick={() => search.refetch()}>
-						Try again
+						{t('conversationSearchResults.tryAgain')}
 					</Button>
 				}
 			/>
@@ -85,7 +87,10 @@ export function ConversationSearchResults({
 	if (rows.length === 0 && listSearch) {
 		return (
 			<ListEmptyState
-				noun={{ singular: 'chat', plural: 'chats' }}
+				noun={{
+					singular: t('conversationSearchResults.nounChat'),
+					plural: t('conversationSearchResults.nounChats'),
+				}}
 				words={listSearch.words}
 				hasPills={listSearch.hasFilters}
 				onClearFilters={listSearch.onClearFilters}
@@ -97,10 +102,8 @@ export function ConversationSearchResults({
 		return (
 			<EmptyState
 				icon={<SearchX size={24} aria-hidden="true" />}
-				title={emptyTitle ?? 'No chats found'}
-				description={
-					emptyTitle ? undefined : 'No chat has that in its title, its people or its messages.'
-				}
+				title={emptyTitle ?? t('conversationSearchResults.noChatsFound')}
+				description={emptyTitle ? undefined : t('conversationSearchResults.noChatMatches')}
 			/>
 		)
 	}
@@ -129,7 +132,10 @@ export function ConversationSearchResults({
 			) : null}
 			{search.data.capped ? (
 				<p className="px-2 pt-3 pb-2 text-center text-[11px] text-muted-foreground">
-					Showing the first {rows.length} of {search.data.total} chats. Type more to narrow it.
+					{t('conversationSearchResults.showingFirst', {
+						shown: rows.length,
+						total: search.data.total,
+					})}
 				</p>
 			) : null}
 		</div>
@@ -151,6 +157,7 @@ function SearchHit({
 	archived: boolean
 	onOpen: () => void
 }) {
+	const { t } = useTranslation('chats')
 	const self = getStoredActor()
 	const others = (conversation?.participants ?? []).filter((p) => p.actorId !== self?.id)
 	const lead = others[0] ?? conversation?.participants[0]
@@ -194,7 +201,7 @@ function SearchHit({
 						</span>
 						{archived ? (
 							<span className="shrink-0 rounded-full bg-secondary px-1.5 py-px text-[11px] font-medium text-muted-foreground">
-								Archived
+								{t('conversationSearchResults.archived')}
 							</span>
 						) : null}
 						{row.updatedAt ? (

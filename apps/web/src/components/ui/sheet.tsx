@@ -3,6 +3,7 @@ import { type VariantProps, cva } from 'class-variance-authority'
 import { X } from 'lucide-react'
 import * as React from 'react'
 
+import { CloseLabel } from '@/components/ui/dialog'
 import { cn } from '@/lib/cn'
 
 const Sheet = SheetPrimitive.Root
@@ -61,7 +62,7 @@ const SheetContent = React.forwardRef<
 			{!hideCloseButton && (
 				<SheetPrimitive.Close className="absolute right-4 top-4 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-muted-foreground ring-offset-background transition-colors hover:bg-accent hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-accent-foreground">
 					<X className="h-4 w-4" />
-					<span className="sr-only">Close</span>
+					<CloseLabel />
 				</SheetPrimitive.Close>
 			)}
 		</SheetPrimitive.Content>

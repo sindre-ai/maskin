@@ -2,6 +2,7 @@ import type { OauthAuthorizeParams } from '@maskin/shared'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api } from '../lib/api'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 
 /** The person's live Claude and ChatGPT connections across their workspaces. Listing is never behind the flag. */
@@ -19,7 +20,7 @@ export function useDisconnectGrant(appName = 'Claude') {
 		mutationFn: (grantId: string) => api.oauth.revokeGrant(grantId),
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.oauthGrants.all() })
-			toast.success(`${appName} disconnected`)
+			toast.success(i18n.t('leftovers:sweep.toast.appDisconnected', { app: appName }))
 		},
 	})
 }

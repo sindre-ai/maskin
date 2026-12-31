@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import type { ReplyThreadSummary } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { clockLabel, threadStateLabel } from '@/lib/message-threads'
+import { useTranslation } from 'react-i18next'
 
 interface MessageThreadPillProps {
 	summary: ReplyThreadSummary
@@ -22,6 +23,7 @@ export function MessageThreadPill({
 	own = false,
 	className,
 }: MessageThreadPillProps) {
+	const { t } = useTranslation('chats')
 	const unread = summary.unreadCount > 0
 	const label = threadStateLabel(summary, clockLabel(summary.lastReplyAt))
 	return (
@@ -30,7 +32,7 @@ export function MessageThreadPill({
 			variant="ghost"
 			size="sm"
 			onClick={onOpen}
-			aria-label={`${label}. Open thread`}
+			aria-label={t('messageThreadPill.openThread', { label })}
 			className={cn(
 				'gap-2 text-xs pointer-coarse:min-h-11',
 				own ? 'self-end' : 'ml-[39px] self-start',

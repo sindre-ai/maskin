@@ -20,6 +20,7 @@ import { Fragment, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 interface RouteConfig {
+	// A key in the 'leftovers' wording, read when the label is shown so a language change applies.
 	label: string
 	/** Wording key in the "area" namespace; the English label stays the default. */
 	key?: string
@@ -27,14 +28,14 @@ interface RouteConfig {
 }
 
 const routeConfig: Record<string, RouteConfig> = {
-	'/_authed/$workspaceId/': { label: 'For you' },
-	'/_authed/$workspaceId/search': { label: 'Search' },
-	'/_authed/$workspaceId/objects/': { label: 'Items' },
+	'/_authed/$workspaceId/': { label: 'entry.header.forYou' },
+	'/_authed/$workspaceId/search': { label: 'entry.header.search' },
+	'/_authed/$workspaceId/objects/': { label: 'entry.header.items' },
 	'/_authed/$workspaceId/objects/$objectId': {
-		label: 'Item Details',
+		label: 'entry.header.itemDetails',
 		parent: '/_authed/$workspaceId/objects/',
 	},
-	'/_authed/$workspaceId/agents/': { label: 'Agents' },
+	'/_authed/$workspaceId/agents/': { label: 'entry.header.agents' },
 	// Triggers keeps its own list route (deep links and bookmarks still resolve)
 	// even though the v2 nav reaches triggers through Loops. Without an entry
 	// here the screen renders with no title at all.
@@ -42,7 +43,7 @@ const routeConfig: Record<string, RouteConfig> = {
 	// Screens that render their own heading in the page body (Briefing, Chats'
 	// conversation list, the new-chat composer) are deliberately absent — an
 	// entry here would put a second heading of the same name in the nav row.
-	'/_authed/$workspaceId/triggers/': { label: 'Triggers' },
+	'/_authed/$workspaceId/triggers/': { label: 'entry.header.triggers' },
 	'/_authed/$workspaceId/settings/skills': {
 		label: 'Skills',
 		key: 'access.nav.skills',
@@ -69,7 +70,7 @@ const routeConfig: Record<string, RouteConfig> = {
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/extensions': {
-		label: 'Extensions',
+		label: 'entry.header.extensions',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/billing': {
@@ -105,7 +106,7 @@ const routeConfig: Record<string, RouteConfig> = {
 	// `/triggers` redirects to `/loops` in v2, so trigger detail hangs off Loops
 	// — a "Triggers" crumb would link to a page that bounces.
 	'/_authed/$workspaceId/triggers/$triggerId': {
-		label: 'Trigger Details',
+		label: 'entry.header.triggerDetails',
 		parent: '/_authed/$workspaceId/loops/',
 	},
 	// The mockup (1584) shows a middle crumb — `Loops › Not tied to a loop › name`
@@ -114,24 +115,33 @@ const routeConfig: Record<string, RouteConfig> = {
 	// route, which cannot know either. A hardcoded middle crumb would be wrong on
 	// every loop-owned trigger, so the chain stays `Loops › name`. Restoring it
 	// means letting the page publish its own crumb, since only it has the loop.
-	'/_authed/$workspaceId/loops/': { label: 'Flows' },
+	'/_authed/$workspaceId/loops/': { label: 'entry.header.flows' },
 	'/_authed/$workspaceId/loops/new': {
-		label: 'New flow',
+		label: 'entry.header.newFlow',
 		parent: '/_authed/$workspaceId/loops/',
 	},
 	'/_authed/$workspaceId/loops/$loopId': {
-		label: 'Flow Details',
+		label: 'entry.header.flowDetails',
 		parent: '/_authed/$workspaceId/loops/',
 	},
-	'/_authed/$workspaceId/marketplace/': { label: 'Marketplace' },
+	'/_authed/$workspaceId/marketplace/': { label: 'entry.header.marketplace' },
 	'/_authed/$workspaceId/marketplace/$loopId/': {
-		label: 'Marketplace Item',
+		label: 'entry.header.marketplaceItem',
 		parent: '/_authed/$workspaceId/marketplace/',
 	},
 	'/_authed/$workspaceId/marketplace/$loopId/$itemId': {
-		label: 'Marketplace Item',
+		label: 'entry.header.marketplaceItem',
 		parent: '/_authed/$workspaceId/marketplace/$loopId/',
 	},
+}
+
+const ROUTE_LABEL_KEYS: Record<string, string> = {
+	Agents: 'header.route.agents',
+	'Flow Details': 'header.route.flowDetails',
+	Flows: 'header.route.flows',
+	'New flow': 'header.route.newFlow',
+	'Trigger Details': 'header.route.triggerDetails',
+	Triggers: 'header.route.triggers',
 }
 
 const OBJECT_DETAIL_ROUTE_ID = '/_authed/$workspaceId/objects/$objectId'
@@ -165,10 +175,19 @@ const FLOATING_BAR = `pointer-events-none absolute inset-x-0 top-[var(--app-bann
  */
 function useHeaderModel() {
 	const { t } = useTranslation('area')
+	const { t: tAgents } = useTranslation('agents')
+	const { t: tLeftovers } = useTranslation('leftovers')
 	const matches = useMatches()
-	const labelOf = (config: RouteConfig) =>
-		config.key ? t(config.key, { defaultValue: config.label }) : config.label
 	const { title, crumb, stickyIdentity, titleTabs } = usePageHeader()
+
+	// Settings routes carry a key in the "area" wording; the agent, flow and trigger routes have
+	// Danish wording in "agents" (looked up by their label); the other routes hold a key in the
+	// "leftovers" wording as their label.
+	const labelOf = (config: RouteConfig) => {
+		if (config.key) return t(config.key, { defaultValue: config.label })
+		const agentsKey = ROUTE_LABEL_KEYS[config.label]
+		return agentsKey ? tAgents(agentsKey) : tLeftovers(config.label)
+	}
 
 	// Find the leaf (last non-hidden) match
 	const leafMatch = [...matches].reverse().find((m) => !isHiddenRouteId(m.routeId))
@@ -265,6 +284,7 @@ function useReportBarSpace(
 }
 
 export function Header() {
+	const { t } = useTranslation('leftovers')
 	const {
 		subtitle,
 		actions,
@@ -384,7 +404,7 @@ export function Header() {
 					onClick={() => router.history.back()}
 				>
 					<ArrowLeft />
-					<span className="sr-only">Go back</span>
+					<span className="sr-only">{t('entry.header.goBack')}</span>
 				</Button>
 			)}
 

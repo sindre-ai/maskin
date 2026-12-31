@@ -1,4 +1,5 @@
 import { ApiError } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { isViewerRefusal } from '@/lib/workspace-role'
 import type { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
@@ -7,12 +8,10 @@ type Navigate = ReturnType<typeof useNavigate>
 
 function showPlanLimitToast(navigate: Navigate, workspaceId: string, isTrial: boolean): void {
 	toast.error(
-		isTrial
-			? 'Trial limit reached — upgrade to keep going'
-			: 'Plan limit reached — change plan to keep going',
+		isTrial ? i18n.t('agents:sessionErrors.trialLimit') : i18n.t('agents:sessionErrors.planLimit'),
 		{
 			action: {
-				label: 'Go to Billing',
+				label: i18n.t('agents:sessionErrors.goToBilling'),
 				onClick: () => navigate({ to: '/$workspaceId/settings/billing', params: { workspaceId } }),
 			},
 		},
@@ -38,9 +37,9 @@ export function toastSessionCreateError(
 	}
 	// The workspace is waiting for its card: nothing runs until the trial has started.
 	if (err instanceof ApiError && err.code === 'TRIAL_NOT_STARTED') {
-		toast.error('Your trial has not started. Add a card to begin your 14 days.', {
+		toast.error(i18n.t('agents:sessionErrors.trialNotStarted'), {
 			action: {
-				label: 'Add card',
+				label: i18n.t('agents:sessionErrors.addCard'),
 				onClick: () => navigate({ to: '/start-trial/$workspaceId', params: { workspaceId } }),
 			},
 		})
@@ -55,7 +54,7 @@ export function toastSessionCreateError(
 		toast.error(fallbackMessage)
 		return
 	}
-	toast.error(err instanceof Error ? err.message : 'Failed to start session')
+	toast.error(err instanceof Error ? err.message : i18n.t('agents:sessionErrors.startFailed'))
 }
 
 /**

@@ -5,8 +5,10 @@ import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { ApiError, type DeviceAuthPreview, api } from '@/lib/api'
 import { clearAuth, getApiKey, getStoredActor, setApiKey, setStoredActor } from '@/lib/auth'
+import i18n from '@/lib/i18n'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/tv')({
 	validateSearch: (search: Record<string, unknown>) => ({
@@ -56,12 +58,12 @@ function Heading({ title, children }: { title: string; children?: React.ReactNod
 
 function messageFor(err: unknown): string {
 	if (err instanceof ApiError && err.status === 404) {
-		return "That code isn't valid or has expired. Check the code on your device, or restart sign-in there."
+		return i18n.t('entry.tv.codeInvalid', { ns: 'leftovers' })
 	}
 	if (err instanceof ApiError && err.status === 429) {
-		return 'Too many attempts. Wait a minute, then try again.'
+		return i18n.t('entry.tv.tooMany', { ns: 'leftovers' })
 	}
-	return err instanceof Error ? err.message : 'Something went wrong'
+	return err instanceof Error ? err.message : i18n.t('entry.tv.error', { ns: 'leftovers' })
 }
 
 function TvSignInPage() {
@@ -87,6 +89,7 @@ function TvSignInPage() {
 }
 
 function SignedOut({ onSignedIn }: { onSignedIn: () => void }) {
+	const { t } = useTranslation('leftovers')
 	const [email, setEmail] = useState('')
 	const [password, setPassword] = useState('')
 	const [error, setError] = useState('')
@@ -102,7 +105,7 @@ function SignedOut({ onSignedIn }: { onSignedIn: () => void }) {
 			setStoredActor({ id: result.id, name: result.name, type: result.type, email: result.email })
 			onSignedIn()
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Could not sign in')
+			setError(err instanceof Error ? err.message : t('entry.tv.signInFailed'))
 		} finally {
 			setLoading(false)
 		}
@@ -110,13 +113,11 @@ function SignedOut({ onSignedIn }: { onSignedIn: () => void }) {
 
 	return (
 		<Shell>
-			<Heading title="Sign in a device">
-				Sign in to Maskin here first, then approve your device.
-			</Heading>
+			<Heading title={t('entry.tv.title')}>{t('entry.tv.signInFirst')}</Heading>
 			<form onSubmit={handleSubmit} className="space-y-4">
 				<div>
 					<Label htmlFor="tv-email" className="mb-1 text-muted-foreground">
-						Email
+						{t('entry.tv.email')}
 					</Label>
 					<Input
 						id="tv-email"
@@ -130,7 +131,7 @@ function SignedOut({ onSignedIn }: { onSignedIn: () => void }) {
 				</div>
 				<div>
 					<Label htmlFor="tv-password" className="mb-1 text-muted-foreground">
-						Password
+						{t('entry.tv.password')}
 					</Label>
 					<Input
 						id="tv-password"
@@ -148,7 +149,7 @@ function SignedOut({ onSignedIn }: { onSignedIn: () => void }) {
 					disabled={loading || !email || !password}
 					className="w-full"
 				>
-					{loading ? 'Signing in…' : 'Sign in'}
+					{loading ? t('entry.tv.signingIn') : t('entry.tv.signIn')}
 				</Button>
 			</form>
 		</Shell>
@@ -164,6 +165,7 @@ function SignedIn({
 	who: string
 	onSignedOut: () => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const [step, setStep] = useState<Step>({ kind: 'enter' })
 	const [code, setCode] = useState(groupCode(initialCode))
 	const [error, setError] = useState('')
@@ -214,14 +216,12 @@ function SignedIn({
 		return (
 			<Shell>
 				<output className="block">
-					<Heading title={step.approved ? 'Your device is signing in' : 'Sign-in refused'}>
-						{step.approved
-							? 'You can close this page. It takes a few seconds on the device.'
-							: 'Nothing was signed in.'}
+					<Heading title={step.approved ? t('entry.tv.approvedTitle') : t('entry.tv.refusedTitle')}>
+						{step.approved ? t('entry.tv.approved') : t('entry.tv.refused')}
 					</Heading>
 				</output>
 				<Button asChild size="lg" className="w-full">
-					<a href="/">Done</a>
+					<a href="/">{t('entry.tv.done')}</a>
 				</Button>
 			</Shell>
 		)
@@ -230,9 +230,7 @@ function SignedIn({
 	if (step.kind === 'expired') {
 		return (
 			<Shell>
-				<Heading title="This code has expired">
-					Nothing was signed in. Restart sign-in on your device to get a new code.
-				</Heading>
+				<Heading title={t('entry.tv.expiredTitle')}>{t('entry.tv.expired')}</Heading>
 				<Button
 					type="button"
 					size="lg"
@@ -243,7 +241,7 @@ function SignedIn({
 						setStep({ kind: 'enter' })
 					}}
 				>
-					Enter another code
+					{t('entry.tv.another')}
 				</Button>
 			</Shell>
 		)
@@ -253,16 +251,21 @@ function SignedIn({
 		const name = step.device.device_name ?? 'Apple TV'
 		return (
 			<Shell>
-				<Heading title={`Sign in ${name}?`}>
-					It will use your account, <span className="font-medium text-foreground">{who}</span>.
+				<Heading title={t('entry.tv.confirmTitle', { name })}>
+					<Trans
+						i18nKey="entry.tv.usesAccount"
+						ns="leftovers"
+						values={{ who }}
+						components={{ who: <span className="font-medium text-foreground" /> }}
+					/>
 				</Heading>
 				<div className="rounded-lg border border-border bg-card p-4 text-center">
-					<p className="eyebrow">Code on your device</p>
+					<p className="eyebrow">{t('entry.tv.codeOnDevice')}</p>
 					<p className="mt-2 font-mono text-2xl font-semibold tracking-widest max-md:h-11">
 						{step.code}
 					</p>
 					<p className="mt-2 text-sm text-muted-foreground">
-						Only approve if the code on your device is {step.code}.
+						{t('entry.tv.onlyApprove', { code: step.code })}
 					</p>
 				</div>
 				{error && <FormError error={error} className="text-center" />}
@@ -274,7 +277,7 @@ function SignedIn({
 						onClick={() => decide(true)}
 						disabled={loading}
 					>
-						{loading ? 'Approving…' : 'Approve'}
+						{loading ? t('entry.tv.approving') : t('entry.tv.approve')}
 					</Button>
 					<Button
 						type="button"
@@ -284,7 +287,7 @@ function SignedIn({
 						onClick={() => decide(false)}
 						disabled={loading}
 					>
-						This isn't me
+						{t('entry.tv.notMe')}
 					</Button>
 				</div>
 			</Shell>
@@ -293,9 +296,13 @@ function SignedIn({
 
 	return (
 		<Shell>
-			<Heading title="Sign in a device">
-				Type the code shown on your Apple TV or Mac. You're signed in as{' '}
-				<span className="font-medium text-foreground">{who}</span>.
+			<Heading title={t('entry.tv.title')}>
+				<Trans
+					i18nKey="entry.tv.typeCode"
+					ns="leftovers"
+					values={{ who }}
+					components={{ who: <span className="font-medium text-foreground" /> }}
+				/>
 			</Heading>
 			<form
 				onSubmit={(e) => {
@@ -306,7 +313,7 @@ function SignedIn({
 			>
 				<div>
 					<Label htmlFor="tv-code" className="mb-1 text-muted-foreground">
-						Code
+						{t('entry.tv.code')}
 					</Label>
 					<Input
 						id="tv-code"
@@ -326,7 +333,7 @@ function SignedIn({
 				</div>
 				{error && <FormError error={error} />}
 				<Button type="submit" size="lg" disabled={loading || code.length < 9} className="w-full">
-					{loading ? <Spinner /> : 'Continue'}
+					{loading ? <Spinner /> : t('entry.tv.continue')}
 				</Button>
 			</form>
 		</Shell>

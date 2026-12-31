@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import { useWorkspace } from '@/lib/workspace-context'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
@@ -142,7 +142,7 @@ function PropertyDetailPage() {
 						type="text"
 						value={name}
 						onChange={(e) => setName(e.target.value)}
-						placeholder={canWrite ? undefined : VIEWER_READ_ONLY_MESSAGE}
+						placeholder={canWrite ? undefined : viewerReadOnlyMessage()}
 						disabled={!canWrite}
 					/>
 				</Section>
@@ -175,7 +175,7 @@ function PropertyDetailPage() {
 							value={enumValues}
 							onChange={(e) => setEnumValues(e.target.value)}
 							placeholder={
-								canWrite ? t('skills.property.optionsPlaceholder') : VIEWER_READ_ONLY_MESSAGE
+								canWrite ? t('skills.property.optionsPlaceholder') : viewerReadOnlyMessage()
 							}
 							disabled={!canWrite}
 						/>

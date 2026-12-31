@@ -2,29 +2,29 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import type { DoneWhen, DoneWhenBlock, DoneWhenChecker, DoneWhenState } from '@/lib/api'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { queryKeys } from '@/lib/query-keys'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /** The tag a line carries: who checks it. A line with no reading behind it is "You". */
 export function checkerTag(checkedBy: DoneWhenChecker): string {
-	if (checkedBy === 'code') return 'Code'
-	if (checkedBy === 'checker') return 'Checker'
-	return 'You'
+	if (checkedBy === 'code') return i18n.t('objects:detail.doneWhen.checker.code')
+	if (checkedBy === 'checker') return i18n.t('objects:detail.doneWhen.checker.checker')
+	return i18n.t('objects:detail.doneWhen.checker.you')
 }
 
-const STATE_LABEL: Record<DoneWhenState, string> = {
-	true: 'True',
-	false: 'False',
-	cannot_tell: 'Cannot tell',
-	not_checked: 'Not checked',
+function stateLabel(state: DoneWhenState): string {
+	return i18n.t(`objects:detail.doneWhen.state.${state}`)
 }
 
 function Tags({ checkedBy, needsYes }: { checkedBy: DoneWhenChecker; needsYes: boolean }) {
+	const { t } = useTranslation('objects')
 	return (
 		<span className="flex shrink-0 items-center gap-1.5 text-[10.5px] font-medium uppercase tracking-wide text-muted-foreground">
 			<span data-done-when-tag>{checkerTag(checkedBy)}</span>
-			{needsYes && <span className="text-warning">Needs your yes</span>}
+			{needsYes && <span className="text-warning">{t('detail.doneWhen.needsYes')}</span>}
 		</span>
 	)
 }
@@ -36,6 +36,7 @@ function Tags({ checkedBy, needsYes }: { checkedBy: DoneWhenChecker; needsYes: b
  * card; the agent redrafts from the reply.
  */
 export function DoneWhenCardLines({ block }: { block: DoneWhenBlock }) {
+	const { t } = useTranslation('objects')
 	return (
 		<div data-done-when-card className="flex flex-col gap-3">
 			{block.questions && block.questions.length > 0 && (
@@ -47,7 +48,7 @@ export function DoneWhenCardLines({ block }: { block: DoneWhenBlock }) {
 			)}
 			<div className="flex flex-col gap-1">
 				<p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-					Done when
+					{t('detail.doneWhen.title')}
 				</p>
 				<ol className="flex flex-col gap-1.5">
 					{block.lines.map((line, index) => (
@@ -83,13 +84,14 @@ export function DoneWhenProgress({
 	objectId: string
 	workspaceId: string
 }) {
+	const { t } = useTranslation('objects')
 	const queryClient = useQueryClient()
 	const canWrite = useCanWrite()
 	const setLine = useMutation({
 		mutationFn: (input: { lineId: string; state: DoneWhenState }) =>
 			api.objects.setDoneWhenLine(objectId, input.lineId, input.state, workspaceId),
 		onError: () => {
-			toast.error('Could not update the line')
+			toast.error(t('detail.doneWhen.lineFailed'))
 		},
 		onSettled: () => {
 			void queryClient.invalidateQueries({ queryKey: queryKeys.objects.detail(objectId) })
@@ -133,7 +135,7 @@ export function DoneWhenProgress({
 						</div>
 						<span className="flex shrink-0 items-center gap-2">
 							{approved && line.state !== 'true' && line.state !== 'not_checked' && (
-								<span className="text-[11px] text-muted-foreground">{STATE_LABEL[line.state]}</span>
+								<span className="text-[11px] text-muted-foreground">{stateLabel(line.state)}</span>
 							)}
 							<Tags checkedBy={line.checked_by} needsYes={line.needs_yes} />
 						</span>

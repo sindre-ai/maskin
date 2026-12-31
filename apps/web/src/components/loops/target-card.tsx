@@ -1,8 +1,10 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { cn } from '@/lib/cn'
 import { formatFigure } from '@/lib/format-number'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
 import type { ActorListItem, LoopSummary } from '@maskin/shared'
+import { useTranslation } from 'react-i18next'
 
 /**
  * A single row inside the loop-detail `<TargetsAndOwners>` section
@@ -19,7 +21,10 @@ import type { ActorListItem, LoopSummary } from '@maskin/shared'
 export type LoopTarget = NonNullable<LoopSummary['targets']>[number]
 
 export interface PaceVerdict {
+	/** The English name of the verdict: an id the code compares against, never shown. */
 	label: 'Above target' | 'On target' | 'Behind pace' | 'Missed'
+	/** The verdict in the language the interface shows. */
+	text: string
 	/** Tailwind classes for the pill background + text. Kept in sync with the
 	 *  amber / green / grey palette v4 uses on `loop-pill.ts`. */
 	pillClass: string
@@ -40,20 +45,25 @@ export function paceVerdict(target: LoopTarget): PaceVerdict {
 	const { actual, target: goal, pace_policy } = target
 	const isMissed = goal > 0 && actual <= 0
 	const ratio = goal !== 0 ? actual / goal : actual > 0 ? 1 : 0
-	const numbers = `${formatFigure(actual)} of ${formatFigure(goal)}`
+	const numbers = i18n.t('agents:flow.figures', {
+		actual: formatFigure(actual),
+		total: formatFigure(goal),
+	})
 
 	if (isMissed) {
 		return {
 			label: 'Missed',
+			text: i18n.t('agents:flow.pace.missed'),
 			pillClass: 'bg-destructive/10 text-destructive',
-			description: `Missed — ${numbers}`,
+			description: i18n.t('agents:flow.pace.missedDescription', { numbers }),
 		}
 	}
 	if (ratio >= 1) {
 		return {
 			label: 'Above target',
+			text: i18n.t('agents:flow.pace.above'),
 			pillClass: 'bg-success/15 text-success',
-			description: `Above target — ${numbers}`,
+			description: i18n.t('agents:flow.pace.aboveDescription', { numbers }),
 		}
 	}
 	// `strict` — anything under target reads "Behind pace". `window` — allow
@@ -64,14 +74,16 @@ export function paceVerdict(target: LoopTarget): PaceVerdict {
 	if (ratio >= onTargetFloor) {
 		return {
 			label: 'On target',
+			text: i18n.t('agents:flow.pace.on'),
 			pillClass: 'bg-success/10 text-success',
-			description: `On target — ${numbers}`,
+			description: i18n.t('agents:flow.pace.onDescription', { numbers }),
 		}
 	}
 	return {
 		label: 'Behind pace',
+		text: i18n.t('agents:flow.pace.behind'),
 		pillClass: 'bg-warning/10 text-warning',
-		description: `Behind pace — ${numbers}`,
+		description: i18n.t('agents:flow.pace.behindDescription', { numbers }),
 	}
 }
 
@@ -111,12 +123,13 @@ export function targetReadDate(
 	if (Number.isNaN(read.getTime())) return null
 	const day = read.toLocaleDateString(uiLocale('en-GB'), { day: 'numeric', month: 'short' })
 	return {
-		text: `Read ${day}`,
+		text: i18n.t('agents:flow.target.read', { day }),
 		stale: now.getTime() - read.getTime() > STALE_READ_DAYS * 24 * 60 * 60 * 1000,
 	}
 }
 
 export function TargetCard({ target, owner }: TargetCardProps) {
+	const { t } = useTranslation('agents')
 	const verdict = paceVerdict(target)
 	const basis = targetBasis(target)
 	const readDate = targetReadDate(target)
@@ -145,18 +158,21 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 							verdict.pillClass,
 						)}
 					>
-						{verdict.label}
+						{verdict.text}
 					</span>
 				</span>
 			</div>
 			<p className="text-[26px] font-bold leading-[1.05] tracking-tight text-foreground">
-				{formatFigure(target.actual)} of {formatFigure(target.target)}
+				{t('flow.figures', {
+					actual: formatFigure(target.actual),
+					total: formatFigure(target.target),
+				})}
 				{target.manual && !readDate && (
 					<span
-						title="Typed in by hand, not counted live. It can be out of date."
+						title={t('flow.target.manualTitle')}
 						className="ml-2 align-middle text-[12px] font-medium tracking-normal text-muted-foreground"
 					>
-						manual
+						{t('flow.target.manual')}
 					</span>
 				)}
 			</p>

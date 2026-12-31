@@ -5,16 +5,28 @@ import type { SpawnedSession } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatDurationMs } from '@/lib/format-duration'
 import { failureText, handoffTitle, statusToPill, threadPill } from '@/lib/handed-off-strip'
+import type { TFunction } from 'i18next'
 import { ChevronDown } from 'lucide-react'
 import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
-const STATE_WORDS = {
-	QUEUED: 'Queued',
-	WORKING: 'Working',
-	DONE: 'Done',
-	FAILED: 'Failed',
-	WAITING: 'Waiting',
-} as const
+function stateWord(
+	t: TFunction,
+	label: 'QUEUED' | 'WORKING' | 'DONE' | 'FAILED' | 'WAITING',
+): string {
+	switch (label) {
+		case 'QUEUED':
+			return t('handoffGroupCard.queued')
+		case 'WORKING':
+			return t('handoffGroupCard.working')
+		case 'DONE':
+			return t('handoffGroupCard.done')
+		case 'FAILED':
+			return t('handoffGroupCard.failed')
+		case 'WAITING':
+			return t('handoffGroupCard.waiting')
+	}
+}
 
 interface HandoffGroupCardProps {
 	sessions: SpawnedSession[]
@@ -28,19 +40,21 @@ interface HandoffGroupCardProps {
  * One handoff is the same card with no header line.
  */
 export function HandoffGroupCard({ sessions, onViewThread }: HandoffGroupCardProps) {
+	const { t } = useTranslation('chats')
 	const visible = sessions.filter((s) => statusToPill(s.status) !== null)
 	if (visible.length === 0) return null
 	const working = visible.filter((s) => statusToPill(s.status) === 'WORKING').length
 	return (
 		<section
 			data-testid="handoff-group-card"
-			aria-label={visible.length === 1 ? 'Handed to 1 agent' : `Handed to ${visible.length} agents`}
+			aria-label={t('handoffGroupCard.handedToAgents', { count: visible.length })}
 			className="min-w-0 overflow-hidden rounded-xl border border-border bg-card"
 		>
 			{visible.length > 1 ? (
 				<p className="eyebrow border-b border-border-subtle px-3 py-2">
-					{`Handed to ${visible.length} agents`}
-					{working > 0 ? ` · ${working} working` : ''}
+					{working > 0
+						? t('handoffGroupCard.handedToAgentsWorking', { count: visible.length, working })
+						: t('handoffGroupCard.handedToAgents', { count: visible.length })}
 				</p>
 			) : null}
 			<ul className="m-0 flex list-none flex-col p-0">
@@ -59,6 +73,7 @@ function HandoffRow({
 	session: SpawnedSession
 	onViewThread: (sessionId: string) => void
 }) {
+	const { t } = useTranslation('chats')
 	const pill = statusToPill(session.status)
 	const display = threadPill(session.status, session.awaiting !== null)
 	const needsYou = display?.label === 'WAITING' || display?.label === 'FAILED'
@@ -75,7 +90,7 @@ function HandoffRow({
 				: null
 	if (!pill || !display) return null
 	const task = handoffTitle(session.actionPrompt, session.actorName)
-	const word = STATE_WORDS[display.label]
+	const word = stateWord(t, display.label)
 	const failed = display.label === 'FAILED'
 	const question = session.awaiting?.question.questions[0]?.question
 
@@ -85,7 +100,11 @@ function HandoffRow({
 				type="button"
 				aria-expanded={open}
 				aria-controls={detailId}
-				aria-label={`${session.actorName}: ${task}, ${word.toLowerCase()}`}
+				aria-label={t('handoffGroupCard.rowLabel', {
+					name: session.actorName,
+					task,
+					state: word.toLowerCase(),
+				})}
 				onClick={() => setToggled(!open)}
 				className="flex min-h-12 w-full items-center gap-2.5 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
 			>
@@ -143,7 +162,7 @@ function HandoffRow({
 							size="sm"
 							onClick={() => onViewThread(session.id)}
 						>
-							View session
+							{t('handoffGroupCard.viewSession')}
 						</Button>
 					</div>
 				</div>
