@@ -18,7 +18,7 @@ test.describe('Settings → Integrations (shelves layout)', () => {
 			await expect(page.getByRole('button', { name: /^Discover/ })).toHaveCount(0)
 			const yours = page.getByRole('region', { name: 'Your integrations' })
 			await expect(yours).toBeVisible()
-			await expect(page.getByRole('region', { name: 'Popular' })).toBeVisible()
+			await expect(page.getByRole('region', { name: 'Popular' })).toHaveCount(0)
 			await expect(page.getByRole('region', { name: 'All integrations' })).toBeVisible()
 
 			// The custom server is a collapsed card; its chevron opens it.
