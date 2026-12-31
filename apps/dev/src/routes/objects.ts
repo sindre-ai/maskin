@@ -2644,7 +2644,7 @@ export async function applyObjectPatch(
 	// An agent cannot change where a decision record came from, so it cannot turn its own record
 	// into a card answer.
 	if (
-		c.get('actorType') === 'agent' &&
+		ctx.actorType === 'agent' &&
 		existing.type === DECISION_TYPE &&
 		body.metadata &&
 		'source' in body.metadata
