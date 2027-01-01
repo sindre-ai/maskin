@@ -5,7 +5,7 @@
 -- New table, empty at deploy, so every answer is the one it is today (the daily cap itself stays
 -- in shadow until a person turns it on). No lock or backfill concern.
 -- Row-level security is on because 0111_enable_rls_public_tables ran before this table existed.
--- Down: drizzle/down/0217_agent_caps_down.sql.
+-- Down: drizzle/down/0218_agent_caps_down.sql.
 CREATE TABLE IF NOT EXISTS "agent_caps" (
 	"workspace_id" uuid NOT NULL REFERENCES "workspaces"("id") ON DELETE CASCADE,
 	"agent_id" uuid NOT NULL REFERENCES "actors"("id") ON DELETE CASCADE,
