@@ -367,7 +367,7 @@ private struct WatchWeakSignal: View {
 					.buttonStyle(.plain)
 			} else {
 				// An opened chat the agent has not answered yet: nothing to retry, but a reply still goes in.
-				WatchDictate(accessibility: "Reply to \(conversation.agentName)", send: conversation.ask) {
+				WatchDictate(accessibility: "Reply to \(conversation.agentName)", send: { conversation.ask($0, bySpeech: true) }) {
 					WatchCapsule(title: "Reply", prominent: true, font: WatchType.action())
 				}
 			}
