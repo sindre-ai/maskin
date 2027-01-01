@@ -36,16 +36,16 @@ struct ComposerFormatBar: View {
 
 	static func label(_ format: MarkdownFormat) -> String {
 		switch format {
-		case .bold: "Bold"
-		case .italic: "Italic"
-		case .strikethrough: "Strikethrough"
-		case .link: "Link"
-		case .bullet: "Bulleted list"
-		case .numbered: "Numbered list"
-		case .quote: "Quote"
-		case .code: "Inline code"
-		case .codeBlock: "Code block"
-		case .heading: "Heading"
+		case .bold: L10n.tr("Bold")
+		case .italic: L10n.tr("Italic")
+		case .strikethrough: L10n.tr("Strikethrough")
+		case .link: L10n.tr("Link")
+		case .bullet: L10n.tr("Bulleted list")
+		case .numbered: L10n.tr("Numbered list")
+		case .quote: L10n.tr("Quote")
+		case .code: L10n.tr("Inline code")
+		case .codeBlock: L10n.tr("Code block")
+		case .heading: L10n.tr("Heading")
 		}
 	}
 

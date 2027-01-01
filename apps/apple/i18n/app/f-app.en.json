@@ -1,0 +1,10 @@
+{
+	"%@, %lld open": {
+		"one": "%@, %lld open",
+		"other": "%@, %lld open"
+	},
+	"%lld open": {
+		"one": "%lld open",
+		"other": "%lld open"
+	}
+}

@@ -56,19 +56,22 @@ public struct ChatProducedItem: Equatable, Identifiable, Sendable {
 	/// The title and the small line under it for the row. What the lookup found wins over what the
 	/// event said (an event often carries no title); a draft says "Draft".
 	public func display(resolved: LinkedItem?) -> (title: String, kindLabel: String) {
-		let fallbackTitle = Self.clean(title) ?? (isFile ? "Untitled file" : "Untitled \(entityType)")
-		let fallbackLabel = isFile ? (Self.clean(mimeType) ?? "File") : entityType.capitalized
+		// English keeps the type as the server names it; Danish says it in words.
+		let typeWord = UILanguageState.current == .en ? entityType : L10n.tr(entityType.capitalized)
+		let fallbackTitle =
+			Self.clean(title) ?? (isFile ? L10n.tr("Untitled file") : L10n.tr("Untitled {{type}}", ["type": typeWord]))
+		let fallbackLabel = isFile ? (Self.clean(mimeType) ?? L10n.tr("File")) : L10n.tr(entityType.capitalized)
 		switch resolved {
 		case .object(let object)?:
 			return (Self.clean(object.title) ?? fallbackTitle, object.kindLabel)
 		case .draft(let object, _)?:
-			return (Self.clean(object.title) ?? fallbackTitle, "Draft")
+			return (Self.clean(object.title) ?? fallbackTitle, L10n.tr("Draft"))
 		case .file(let file)?:
 			return (Self.clean(file.name) ?? fallbackTitle, Self.clean(file.mimeType) ?? fallbackLabel)
 		case .plain(let reference)?:
 			return (Self.clean(reference.title) ?? fallbackTitle, reference.kindLabel)
 		case .deleted?:
-			return (fallbackTitle, "Deleted")
+			return (fallbackTitle, L10n.tr("Deleted"))
 		default:
 			return (fallbackTitle, fallbackLabel)
 		}

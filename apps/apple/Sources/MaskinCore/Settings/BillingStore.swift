@@ -23,7 +23,7 @@ public final class BillingStore {
 			usage = try await api.usage()
 			phase = .loaded
 		} catch {
-			let message = (error as? SettingsError)?.message ?? "Couldn't load your plan."
+			let message = (error as? SettingsError)?.message ?? L10n.tr("Couldn't load your plan.")
 			if usage == nil { phase = .failed(message) }
 		}
 	}

@@ -4,8 +4,10 @@ import Foundation
 /// reader's own message: the real agent answers, nothing here pretends to.
 public enum ForYouQuickQuestions {
 	public static func chips(for card: ForYouCard) -> [String] {
-		if card.decision != nil { return ["Explain it simply", "What if I wait?", "Who\u{2019}s involved?"] }
-		return ["Summarise this", "What do you need from me?", "Explain this simply"]
+		if card.decision != nil {
+			return [L10n.tr("Explain it simply"), L10n.tr("What if I wait?"), L10n.tr("Who\u{2019}s involved?")]
+		}
+		return [L10n.tr("Summarise this"), L10n.tr("What do you need from me?"), L10n.tr("Explain this simply")]
 	}
 }
 
@@ -242,12 +244,12 @@ public final class ChiefOfStaffDesk {
 
 	private static func notice(for error: any Error, agent: ForYouActor?) -> String {
 		if error is ChiefOfStaffThreads.NoChiefOfStaff {
-			return "This workspace has no Chief of Staff to message."
+			return L10n.tr("This workspace has no Chief of Staff to message.")
 		}
 		if error is AgentThreads.AgentNotFound {
-			return "\(agent?.name ?? "That agent") is no longer in this workspace."
+			return L10n.tr("{{name}} is no longer in this workspace.", ["name": agent?.name ?? L10n.tr("That agent")])
 		}
-		return "Couldn't open the conversation. \(ChatStore.message(error))"
+		return L10n.tr("Couldn't open the conversation. {{reason}}", ["reason": ChatStore.message(error)])
 	}
 
 	private func open(

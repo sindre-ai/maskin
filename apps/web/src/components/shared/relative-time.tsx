@@ -1,4 +1,6 @@
 import { startOfDay } from '@/lib/conversation-groups'
+import i18n from '@/lib/i18n'
+import { uiLocale } from '@/lib/ui-language'
 import { useEffect, useState } from 'react'
 
 // Compact form — the mockup's list rows carry a 30px right-aligned age column
@@ -11,11 +13,11 @@ export function formatCompact(date: Date, dayLimit: number): string {
 	const hours = Math.floor(minutes / 60)
 	const days = Math.floor(hours / 24)
 
-	if (minutes < 1) return 'now'
-	if (minutes < 60) return `${minutes}m`
-	if (hours < 24) return `${hours}h`
-	if (days < dayLimit) return `${days}d`
-	return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+	if (minutes < 1) return i18n.t('shared.time.now', { ns: 'leftovers' })
+	if (minutes < 60) return i18n.t('shared.time.minutesShort', { ns: 'leftovers', count: minutes })
+	if (hours < 24) return i18n.t('shared.time.hoursShort', { ns: 'leftovers', count: hours })
+	if (days < dayLimit) return i18n.t('shared.time.daysShort', { ns: 'leftovers', count: days })
+	return date.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' })
 }
 
 // Clock form — a chat surface is read as a timeline, so v2 stamps both the
@@ -25,7 +27,7 @@ export function formatCompact(date: Date, dayLimit: number): string {
 // the weekday (and beyond a week, the date) carries the same job.
 function formatClock(date: Date): string {
 	const now = new Date()
-	const time = date.toLocaleTimeString(undefined, {
+	const time = date.toLocaleTimeString(uiLocale(), {
 		hour: '2-digit',
 		minute: '2-digit',
 		hour12: false,
@@ -33,9 +35,9 @@ function formatClock(date: Date): string {
 	const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000)
 	if (days <= 0) return time
 	if (days <= 6) {
-		return `${date.toLocaleDateString(undefined, { weekday: 'short' }).toUpperCase()} ${time}`
+		return `${date.toLocaleDateString(uiLocale(), { weekday: 'short' }).toUpperCase()} ${time}`
 	}
-	return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toUpperCase()
+	return date.toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' }).toUpperCase()
 }
 
 export function formatRelative(date: Date): string {
@@ -46,12 +48,12 @@ export function formatRelative(date: Date): string {
 	const hours = Math.floor(minutes / 60)
 	const days = Math.floor(hours / 24)
 
-	if (seconds < 10) return 'now'
-	if (seconds < 60) return `${seconds}s ago`
-	if (minutes < 60) return `${minutes}m ago`
-	if (hours < 24) return `${hours}h ago`
-	if (days < 30) return `${days}d ago`
-	return date.toLocaleDateString()
+	if (seconds < 10) return i18n.t('shared.time.now', { ns: 'leftovers' })
+	if (seconds < 60) return i18n.t('shared.time.secondsAgo', { ns: 'leftovers', count: seconds })
+	if (minutes < 60) return i18n.t('shared.time.minutesAgo', { ns: 'leftovers', count: minutes })
+	if (hours < 24) return i18n.t('shared.time.hoursAgo', { ns: 'leftovers', count: hours })
+	if (days < 30) return i18n.t('shared.time.daysAgo', { ns: 'leftovers', count: days })
+	return date.toLocaleDateString(uiLocale())
 }
 
 export function RelativeTime({
@@ -83,7 +85,7 @@ export function RelativeTime({
 	if (!date) return null
 
 	return (
-		<time className={className} dateTime={date} title={new Date(date).toLocaleString()}>
+		<time className={className} dateTime={date} title={new Date(date).toLocaleString(uiLocale())}>
 			{format === 'clock'
 				? formatClock(new Date(date))
 				: format === 'compact'

@@ -20,10 +20,12 @@ import {
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useCreateInvite } from '@/hooks/use-invites'
 import { ApiError } from '@/lib/api'
-import { formatRetryAfter, inviteRoleLabel, isValidInviteEmail } from '@/lib/invite-format'
+import { inviteRoleLabel, isValidInviteEmail } from '@/lib/invite-format'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { Link } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 // Owner is deliberately absent: ownership moves through transfer-ownership,
@@ -37,23 +39,32 @@ interface InviteError {
 	upgrade?: boolean
 }
 
-function toInviteError(err: unknown, email: string): InviteError {
+/** "about 4 hours" / "about 1 minute" from a Retry-After seconds value, or null when there is none. */
+function retryAfterText(seconds: number | undefined, t: TFunction): string | null {
+	if (!seconds || seconds <= 0) return null
+	const hours = Math.round(seconds / 3600)
+	if (hours >= 1) return t('access.invite.about.hours', { count: hours })
+	const minutes = Math.max(1, Math.round(seconds / 60))
+	return t('access.invite.about.minutes', { count: minutes })
+}
+
+function toInviteError(err: unknown, email: string, t: TFunction): InviteError {
 	if (err instanceof ApiError) {
 		if (err.status === 409) {
-			return { message: `${email} is already a member of this workspace.` }
+			return { message: t('access.invite.alreadyMember', { email }) }
 		}
 		if (err.status === 429) {
-			const wait = formatRetryAfter(err.retryAfter)
+			const wait = retryAfterText(err.retryAfter, t)
 			return {
-				message: `Invite limit reached. 20 invites per day max.${wait ? ` Try again in ${wait}.` : ' Try again later.'}`,
+				message: wait ? t('access.invite.limitWait', { wait }) : t('access.invite.limitLater'),
 			}
 		}
 		if (err.status === 403 && err.code === 'SEAT_CAP_EXCEEDED') {
-			return { message: 'Your plan is at capacity.', upgrade: true }
+			return { message: t('access.invite.atCapacity'), upgrade: true }
 		}
 		return { message: err.message }
 	}
-	return { message: err instanceof Error ? err.message : 'Failed to send invite' }
+	return { message: err instanceof Error ? err.message : t('access.invite.failed') }
 }
 
 export function InviteMemberDialog({
@@ -67,6 +78,7 @@ export function InviteMemberDialog({
 	workspaceId: string
 	workspaceName: string
 }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const createInvite = useCreateInvite(workspaceId)
 	const [email, setEmail] = useState('')
@@ -100,11 +112,11 @@ export function InviteMemberDialog({
 		setError(null)
 		try {
 			const result = await createInvite.mutateAsync({ email: trimmed, role })
-			toast.success(`Invite sent to ${result.invite.email}.`)
+			toast.success(t('access.invite.sent', { email: result.invite.email }))
 			reset()
 			onOpenChange(false)
 		} catch (err) {
-			setError(toInviteError(err, trimmed))
+			setError(toInviteError(err, trimmed, t))
 		}
 	}
 
@@ -112,9 +124,14 @@ export function InviteMemberDialog({
 		<ResponsiveDialog open={open} onOpenChange={handleOpenChange}>
 			<ResponsiveDialogContent>
 				<ResponsiveDialogHeader>
-					<ResponsiveDialogTitle>Invite member</ResponsiveDialogTitle>
+					<ResponsiveDialogTitle>{t('access.members.invite')}</ResponsiveDialogTitle>
 					<ResponsiveDialogDescription>
-						They'll join <span className="font-medium text-foreground">{workspaceName}</span>.
+						<Trans
+							t={t}
+							i18nKey="access.invite.willJoin"
+							values={{ workspace: workspaceName }}
+							components={{ name: <span className="font-medium text-foreground" /> }}
+						/>
 					</ResponsiveDialogDescription>
 				</ResponsiveDialogHeader>
 				<form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -123,7 +140,7 @@ export function InviteMemberDialog({
 							htmlFor="invite-email"
 							className="mb-1 text-[13px] font-semibold text-foreground"
 						>
-							Email address
+							{t('access.invite.email')}
 						</Label>
 						<Input
 							id="invite-email"
@@ -134,7 +151,7 @@ export function InviteMemberDialog({
 								setError(null)
 							}}
 							onBlur={() => setTouched(true)}
-							placeholder="colleague@company.com"
+							placeholder={t('access.invite.emailPlaceholder')}
 							autoComplete="off"
 							autoFocus
 							disabled={createInvite.isPending}
@@ -143,13 +160,13 @@ export function InviteMemberDialog({
 						/>
 						{emailInvalid && (
 							<div id="invite-email-error">
-								<FormError error="Enter a valid email address." />
+								<FormError error={t('access.invite.emailInvalid')} />
 							</div>
 						)}
 					</div>
 					<div>
 						<Label htmlFor="invite-role" className="mb-1 text-[13px] font-semibold text-foreground">
-							Role
+							{t('access.invite.role')}
 						</Label>
 						<Select
 							value={role}
@@ -159,21 +176,19 @@ export function InviteMemberDialog({
 							<SelectTrigger
 								id="invite-role"
 								className="w-full"
-								aria-label="Role for the new member"
+								aria-label={t('access.invite.roleForNew')}
 							>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
 								{INVITE_ROLES.map((r) => (
 									<SelectItem key={r} value={r}>
-										{inviteRoleLabel(r)}
+										{t(`access.inviteRole.${r}`, { defaultValue: inviteRoleLabel(r) })}
 									</SelectItem>
 								))}
 							</SelectContent>
 						</Select>
-						<p className="mt-1 text-xs text-muted-foreground">
-							Members can create and edit. Viewers can only read.
-						</p>
+						<p className="mt-1 text-xs text-muted-foreground">{t('access.invite.roleHelp')}</p>
 					</div>
 					{error && (
 						<div role="alert">
@@ -186,7 +201,7 @@ export function InviteMemberDialog({
 										className="underline"
 										onClick={() => handleOpenChange(false)}
 									>
-										Upgrade to add more.
+										{t('access.invite.upgrade')}
 									</Link>
 								</p>
 							)}
@@ -200,14 +215,14 @@ export function InviteMemberDialog({
 							onClick={() => handleOpenChange(false)}
 							disabled={createInvite.isPending}
 						>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<Button
 							type="submit"
 							className={PILL_BUTTON}
 							disabled={!isValidInviteEmail(trimmed) || createInvite.isPending || !canWrite}
 						>
-							{createInvite.isPending ? 'Sending…' : 'Send invite'}
+							{createInvite.isPending ? t('access.invite.sending') : t('access.invite.send')}
 						</Button>
 					</ResponsiveDialogFooter>
 				</form>

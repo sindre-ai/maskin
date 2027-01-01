@@ -44,10 +44,10 @@ public final class SkillsStore {
 
 	public static func validate(name: String, content: String, isNew: Bool) -> String? {
 		if isNew && !isValidName(name) {
-			return "Use lowercase letters, numbers and hyphens for the name."
+			return L10n.tr("Use lowercase letters, numbers and hyphens for the name.")
 		}
-		if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Add some content." }
-		if content.utf8.count > maxContentBytes { return "That skill is too long." }
+		if content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return L10n.tr("Add some content.") }
+		if content.utf8.count > maxContentBytes { return L10n.tr("That skill is too long.") }
 		return nil
 	}
 
@@ -57,7 +57,7 @@ public final class SkillsStore {
 			skills = try await api.list(workspaceId: workspaceId).sorted(by: Self.order)
 			phase = .loaded
 		} catch {
-			let message = (error as? SettingsError)?.message ?? "Couldn't load skills."
+			let message = (error as? SettingsError)?.message ?? L10n.tr("Couldn't load skills.")
 			if skills.isEmpty { phase = .failed(message) } else { actionError = message }
 		}
 	}
@@ -69,7 +69,7 @@ public final class SkillsStore {
 	/// The markdown body of a skill, for the editor.
 	public func content(of skill: WorkspaceSkill) async throws -> String {
 		do { return try await api.content(workspaceId: workspaceId, name: skill.name) }
-		catch { throw SettingsError((error as? SettingsError)?.message ?? "Couldn't open that skill.") }
+		catch { throw SettingsError((error as? SettingsError)?.message ?? L10n.tr("Couldn't open that skill.")) }
 	}
 
 	@discardableResult
@@ -89,7 +89,7 @@ public final class SkillsStore {
 			return false
 		}
 		if isNew, skills.contains(where: { $0.name == name }) {
-			actionError = "A skill with that name already exists."
+			actionError = L10n.tr("A skill with that name already exists.")
 			return false
 		}
 		isSaving = true
@@ -108,7 +108,7 @@ public final class SkillsStore {
 			await load()
 			return true
 		} catch {
-			actionError = (error as? SettingsError)?.message ?? "Couldn't save the skill."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't save the skill.")
 			return false
 		}
 	}
@@ -128,7 +128,7 @@ public final class SkillsStore {
 			return true
 		} catch {
 			skills = previous
-			actionError = (error as? SettingsError)?.message ?? "Couldn't delete \(skill.name)."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't delete {{name}}.", ["name": skill.name])
 			return false
 		}
 	}

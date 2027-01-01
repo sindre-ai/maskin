@@ -23,7 +23,7 @@ final class AuthScreenModel {
 	enum Mode: Equatable, CaseIterable, Sendable {
 		case signIn, createAccount
 
-		var title: String { self == .signIn ? "Sign in" : "Create account" }
+		var title: String { self == .signIn ? L10n.tr("Sign in") : L10n.tr("Create account") }
 	}
 
 	enum Field: Hashable, Sendable { case name, organization, role, email, password, confirmPassword }
@@ -138,7 +138,7 @@ final class AuthScreenModel {
 	private func applyServerErrors(_ error: SignUpError?) {
 		switch error {
 		case .emailTaken?:
-			serverFieldErrors = [.email: "Email already exists."]
+			serverFieldErrors = [.email: L10n.tr("Email already exists.")]
 		case .invalid(let fields)?:
 			serverFieldErrors = Dictionary(
 				uniqueKeysWithValues: fields.compactMap { key, message in

@@ -17,12 +17,12 @@ public enum LiveReceiptKind: String, Equatable, Sendable {
 	/// The mono label over the row text.
 	public var label: String {
 		switch self {
-		case .createdBet: "CREATED BET"
-		case .createdTask: "CREATED TASK"
-		case .openedTask: "OPENED TASK"
-		case .movedToReview: "MOVED TO REVIEW"
-		case .decided: "DECIDED"
-		case .other: "UPDATE"
+		case .createdBet: L10n.tr("CREATED BET")
+		case .createdTask: L10n.tr("CREATED TASK")
+		case .openedTask: L10n.tr("OPENED TASK")
+		case .movedToReview: L10n.tr("MOVED TO REVIEW")
+		case .decided: L10n.tr("DECIDED")
+		case .other: L10n.tr("UPDATE")
 		}
 	}
 
@@ -88,8 +88,8 @@ public struct LiveReceiptEvent: Equatable, Sendable, Identifiable {
 	public var label: String {
 		switch outcome {
 		case .ran: kind.label
-		case .failed: "FAILED"
-		case .notDone: "NOT DONE"
+		case .failed: L10n.tr("FAILED")
+		case .notDone: L10n.tr("NOT DONE")
 		}
 	}
 }
@@ -199,7 +199,7 @@ public enum LiveReceipt {
 					created: (meta["created"]?.arrayValue ?? []).compactMap { item in
 						let type = item["type"]?.stringValue ?? ""
 						// The server sends an empty title when the object had none.
-						let title = item["title"]?.stringValue.flatMap(nonEmpty) ?? (type.isEmpty ? "Untitled" : "New \(type)")
+						let title = item["title"]?.stringValue.flatMap(nonEmpty) ?? (type.isEmpty ? L10n.tr("Untitled") : L10n.tr("New {{type}}", ["type": UILanguageState.current == .en ? type : L10n.tr(type.capitalized).lowercased()]))
 						return LiveCreatedObject(
 							type: type, title: title,
 							objectID: item["object_id"]?.stringValue.flatMap(nonEmpty))

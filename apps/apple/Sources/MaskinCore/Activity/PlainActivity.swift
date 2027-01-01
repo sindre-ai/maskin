@@ -5,15 +5,17 @@ import Foundation
 /// `plain-activity` and the card spec (Copy). A step row names its tool beside the sentence, and the
 /// state line says "Using <tool>" for a tool with no plain line (spec "Four fixes", 2 Dec).
 public enum PlainActivity {
-	public static let working = "Working"
-	public static let thinking = "Thinking"
-	public static let waitingForAnswer = "Waiting for your answer"
-	public static let couldNotStart = "The session could not be started."
-	public static let sendAnother = "Send another message to continue."
+	// Computed, not stored: the wording follows a language switch.
+	public static var working: String { L10n.tr("Working") }
+	public static var thinking: String { L10n.tr("Thinking") }
+	public static var waitingForAnswer: String { L10n.tr("Waiting for your answer") }
+	public static var couldNotStart: String { L10n.tr("The session could not be started.") }
+	public static var sendAnother: String { L10n.tr("Send another message to continue.") }
 
 	// MARK: - State line
 
-	/// Tools whose plain name can't be guessed from the verb in front of them.
+	/// Tools whose plain name can't be guessed from the verb in front of them. The lines are English
+	/// catalog keys; `line(for:)` looks them up when shown.
 	private static let toolLines: [String: String] = [
 		"post_conversation_message": "Writing a reply",
 		"get_comments": "Reading comments",
@@ -58,14 +60,15 @@ public enum PlainActivity {
 
 	private static func line(for step: ActivityStep) -> String? {
 		switch step.kind {
-		case .text: return "Writing a reply"
+		case .text: return L10n.tr("Writing a reply")
 		case .error: return working
 		case .thinking: return nil
 		case .toolUse:
 			guard let tool = step.tool else { return working }
 			if tool.lowercased() == "bash" || tool.lowercased() == "bashoutput" { return nil }
-			if let exact = toolLines[tool] { return exact }
-			return verbLines.first { tool.hasPrefix($0.prefix) }?.line ?? "Using \(toolName(tool))"
+			if let exact = toolLines[tool] { return L10n.tr(exact) }
+			if let verb = verbLines.first(where: { tool.hasPrefix($0.prefix) }) { return L10n.tr(verb.line) }
+			return L10n.tr("Using {{tool}}", ["tool": toolName(tool)])
 		}
 	}
 
@@ -80,6 +83,11 @@ public enum PlainActivity {
 
 	/// One sentence for a step in the Steps list.
 	public static func sentence(for step: ActivityStep) -> String {
+		L10n.tr(englishSentence(for: step))
+	}
+
+	/// The sentence in English, which is the catalog key and what `symbol(for:)` tells apart.
+	private static func englishSentence(for step: ActivityStep) -> String {
 		switch step.kind {
 		case .thinking: return "Thought"
 		case .text: return "Wrote a reply"
@@ -116,8 +124,8 @@ public enum PlainActivity {
 	/// The sentence of a Steps row, now that the tool's own name stands beside it: a step with no
 	/// plain sentence reads "Used" (the name says the rest), never "Used a tool".
 	public static func rowSentence(for step: ActivityStep) -> String {
-		let plain = sentence(for: step)
-		return plain == "Used a tool" && step.tool != nil ? "Used" : plain
+		let plain = englishSentence(for: step)
+		return L10n.tr(plain == "Used a tool" && step.tool != nil ? "Used" : plain)
 	}
 
 	/// What a Steps row reads aloud: "Looked things up, list_objects, done".
@@ -141,7 +149,7 @@ public enum PlainActivity {
 
 	/// The SF Symbol drawn beside a step's sentence.
 	public static func symbol(for step: ActivityStep) -> String {
-		switch sentence(for: step) {
+		switch englishSentence(for: step) {
 		case "Thought": return "ellipsis.bubble"
 		case "Wrote a reply": return "text.bubble"
 		case "Asked you a question": return "questionmark.bubble"
@@ -169,18 +177,29 @@ public enum PlainActivity {
 	public static func finishedSpoken(
 		steps: [ActivityStep], duration: TimeInterval? = nil, expanded: Bool
 	) -> String {
-		let state = expanded ? "expanded" : "collapsed"
 		let summary = summary(for: steps)
-		guard let duration, duration >= 1 else { return "\(summary), \(state)" }
+		guard let duration, duration >= 1 else {
+			return expanded
+				? L10n.tr("{{summary}}, expanded", ["summary": summary])
+				: L10n.tr("{{summary}}, collapsed", ["summary": summary])
+		}
 		let seconds = Int(duration.rounded())
 		let time: String
 		if seconds < 60 {
-			time = "\(seconds) \(seconds == 1 ? "second" : "seconds")"
+			time = spokenSeconds(seconds)
 		} else {
 			let m = seconds / 60, r = seconds % 60
-			time = "\(m) \(m == 1 ? "minute" : "minutes")" + (r > 0 ? " \(r) \(r == 1 ? "second" : "seconds")" : "")
+			let minutes =
+				m == 1 ? L10n.tr("1 minute") : L10n.tr("{{count}} minutes", ["count": String(m)])
+			time = r > 0 ? "\(minutes) \(spokenSeconds(r))" : minutes
 		}
-		return "\(summary), \(time), \(state)"
+		return expanded
+			? L10n.tr("{{summary}}, {{time}}, expanded", ["summary": summary, "time": time])
+			: L10n.tr("{{summary}}, {{time}}, collapsed", ["summary": summary, "time": time])
+	}
+
+	private static func spokenSeconds(_ n: Int) -> String {
+		n == 1 ? L10n.tr("1 second") : L10n.tr("{{count}} seconds", ["count": String(n)])
 	}
 
 	/// What the tool steps of a turn add up to, in plain words, counted from the tools that really ran
@@ -196,22 +215,26 @@ public enum PlainActivity {
 		let parts = SummaryKind.allCases.compactMap { kind -> String? in
 			guard let n = counts[kind], n > 0 else { return nil }
 			switch kind {
-			case .lookup: return n == 1 ? "looked something up" : "looked up \(n) things"
-			case .read: return n == 1 ? "read a file" : "read \(n) files"
-			case .edit: return n == 1 ? "edited a file" : "edited \(n) files"
-			case .save: return n == 1 ? "saved a change" : "saved \(n) changes"
-			case .web: return "searched the web"
-			case .run: return n == 1 ? "ran a command" : "ran \(n) commands"
-			case .other: return n == 1 ? "used a tool" : "used \(n) tools"
+			case .lookup:
+				return n == 1 ? L10n.tr("looked something up") : L10n.tr("looked up {{count}} things", ["count": String(n)])
+			case .read: return n == 1 ? L10n.tr("read a file") : L10n.tr("read {{count}} files", ["count": String(n)])
+			case .edit:
+				return n == 1 ? L10n.tr("edited a file") : L10n.tr("edited {{count}} files", ["count": String(n)])
+			case .save:
+				return n == 1 ? L10n.tr("saved a change") : L10n.tr("saved {{count}} changes", ["count": String(n)])
+			case .web: return L10n.tr("searched the web")
+			case .run:
+				return n == 1 ? L10n.tr("ran a command") : L10n.tr("ran {{count}} commands", ["count": String(n)])
+			case .other: return n == 1 ? L10n.tr("used a tool") : L10n.tr("used {{count}} tools", ["count": String(n)])
 			}
 		}
 		switch parts.count {
-		case 0: return "Worked"
+		case 0: return L10n.tr("Worked")
 		case 1: return parts[0].capitalizedFirst
 		case 2: return "\(parts[0].capitalizedFirst), \(parts[1])"
 		default:
 			let total = counts.values.reduce(0, +)
-			return "Used \(total) tools"
+			return L10n.tr("Used {{count}} tools", ["count": String(total)])
 		}
 	}
 
@@ -256,9 +279,9 @@ public enum PlainActivity {
 	}
 
 	/// The Steps toggle on a failed card: "Steps · 3".
-	public static func stepsLabel(stepCount: Int) -> String { "Steps · \(stepCount)" }
+	public static func stepsLabel(stepCount: Int) -> String { L10n.tr("Steps · {{count}}", ["count": String(stepCount)]) }
 
-	public static func failedLine(agent: String) -> String { "\(agent) couldn’t finish." }
+	public static func failedLine(agent: String) -> String { L10n.tr("{{agent}} couldn’t finish.", ["agent": agent]) }
 
 	/// Why a turn failed: the failure record's first line, else the fixed sentence.
 	public static func failedReason(_ turn: ActivityTurn) -> String {
@@ -267,7 +290,7 @@ public enum PlainActivity {
 		return line.isEmpty ? couldNotStart : line
 	}
 
-	public static func stoppedLine(agent: String) -> String { "You stopped \(agent)." }
+	public static func stoppedLine(agent: String) -> String { L10n.tr("You stopped {{agent}}.", ["agent": agent]) }
 }
 
 extension String {

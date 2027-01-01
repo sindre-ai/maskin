@@ -153,21 +153,23 @@ public struct IntegrationAccessRequest: Equatable, Sendable {
 	/// The one line a card shows once allowed: "Allowed Gmail for Chief of Staff." Without the agent's
 	/// name (a card whose author is unknown) it says "this agent".
 	public func allowedLine(agentName: String?) -> String {
-		"Allowed \(displayName) for \(Self.who(agentName))."
+		L10n.tr("Allowed {{name}} for {{agent}}.", ["name": displayName, "agent": Self.who(agentName)])
 	}
 
 	/// The line once allowed in this chat only: "Allowed Calendar for Chief of Staff in this chat for 8 hours."
 	public func chatAllowedLine(agentName: String?) -> String {
-		"Allowed \(displayName) for \(Self.who(agentName)) in this chat for \(chatLift?.hours ?? 0) hours."
+		L10n.tr(
+			"Allowed {{name}} for {{agent}} in this chat for {{hours}} hours.",
+			["name": displayName, "agent": Self.who(agentName), "hours": String(chatLift?.hours ?? 0)])
 	}
 
 	public func declinedLine(agentName: String?) -> String {
-		"Declined \(displayName) for \(Self.who(agentName))."
+		L10n.tr("Declined {{name}} for {{agent}}.", ["name": displayName, "agent": Self.who(agentName)])
 	}
 
 	static func who(_ agentName: String?) -> String {
 		let trimmed = agentName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		return trimmed.isEmpty ? "this agent" : trimmed
+		return trimmed.isEmpty ? L10n.tr("this agent") : trimmed
 	}
 
 	/// What the person says back after an Allow, worded as the web does. `changed` is false when the
@@ -277,7 +279,7 @@ public struct APIIntegrationAccessSource: IntegrationAccessing {
 			let body = try ok.body.json
 			return IntegrationAccessResult(changed: body.changed, relaunched: body.relaunch == .stopped)
 		case .forbidden:
-			throw KeychainAccessError("Only the person who connected this or a workspace admin can allow it.")
+			throw KeychainAccessError(L10n.tr("Only the person who connected this or a workspace admin can allow it."))
 		// The server says why (a custom tool server asked for read access, the session is gone, the
 		// connection is no longer active), as the web's card does; "try again" would never work.
 		case .badRequest(let bad):
@@ -287,7 +289,7 @@ public struct APIIntegrationAccessSource: IntegrationAccessing {
 		case .conflict(let conflict):
 			throw KeychainAccessError(Self.refusal((try? conflict.body.json)?.error.message))
 		default:
-			throw KeychainAccessError("Couldn't allow it. Try again.")
+			throw KeychainAccessError(L10n.tr("Couldn't allow it. Try again."))
 		}
 	}
 
@@ -342,7 +344,7 @@ public struct APIIntegrationAccessSource: IntegrationAccessing {
 	}
 
 	static func refusal(_ serverMessage: String?) -> String {
-		serverMessage.map { "Couldn't allow: \($0)" } ?? "Couldn't allow it. Try again."
+		serverMessage.map { L10n.tr("Couldn't allow: {{reason}}", ["reason": $0]) } ?? L10n.tr("Couldn't allow it. Try again.")
 	}
 }
 

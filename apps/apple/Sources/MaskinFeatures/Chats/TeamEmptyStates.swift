@@ -11,12 +11,14 @@ struct TeamEmptyState: View {
 	let action: () -> Void
 
 	/// First messages for a workspace with no conversations yet; they go to the Chief of Staff.
-	static let suggestions = ["What should I focus on today?", "Help me set up my first agent"]
+	static var suggestions: [String] {
+		[L10n.tr("What should I focus on today?"), L10n.tr("Help me set up my first agent")]
+	}
 
 	var body: some View {
 		EmptyState(symbol: symbol, title: empty.title, message: empty.message, style: .circled) {
 			VStack(spacing: MaskinSpace.s5) {
-				Button(empty.action, action: action).buttonStyle(InkPillButtonStyle())
+				Button(L10n.tr(empty.action), action: action).buttonStyle(InkPillButtonStyle())
 				if empty == .nothing {
 					ForEach(Self.suggestions, id: \.self) { text in
 						Button(text) { onSuggestion(text) }

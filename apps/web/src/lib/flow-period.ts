@@ -1,4 +1,8 @@
+import i18n from '@/lib/i18n'
 import type { LoopTargetPeriodUnit } from '@maskin/shared'
+
+const tp = (key: string, options: Record<string, unknown> = {}) =>
+	i18n.t(`leftovers:mergechat.period.${key}`, options)
 
 /**
  * The period a flow page shows its numbers for: Targets on the Overview and every custom view
@@ -31,15 +35,33 @@ export const DEFAULT_PERIOD_ID: PeriodId = 'last_7_days'
 export const MAX_CUSTOM_DAYS = 366
 
 export const PERIOD_LABELS: Record<PeriodId, string> = {
-	today: 'Today',
-	yesterday: 'Yesterday',
-	this_week: 'This week',
-	last_week: 'Last week',
-	last_7_days: 'Last 7 days',
-	this_month: 'This month',
-	last_month: 'Last month',
-	last_30_days: 'Last 30 days',
-	custom: 'Custom range',
+	get today() {
+		return tp('label.today')
+	},
+	get yesterday() {
+		return tp('label.yesterday')
+	},
+	get this_week() {
+		return tp('label.this_week')
+	},
+	get last_week() {
+		return tp('label.last_week')
+	},
+	get last_7_days() {
+		return tp('label.last_7_days')
+	},
+	get this_month() {
+		return tp('label.this_month')
+	},
+	get last_month() {
+		return tp('label.last_month')
+	},
+	get last_30_days() {
+		return tp('label.last_30_days')
+	},
+	get custom() {
+		return tp('label.custom')
+	},
 }
 
 /** What a person has chosen. `from` and `to` (YYYY-MM-DD) only matter for a custom range. */
@@ -118,9 +140,9 @@ export function customRangeProblem(
 	to: string,
 	now: Date = new Date(),
 ): string | null {
-	if (!isDay(from) || !isDay(to) || from > to) return 'Pick a first and a last day.'
-	if (to > todayIn(now)) return 'Pick days up to today.'
-	if (daysBetween(from, to) > MAX_CUSTOM_DAYS) return `Pick ${MAX_CUSTOM_DAYS} days or fewer.`
+	if (!isDay(from) || !isDay(to) || from > to) return tp('pickFirstLast')
+	if (to > todayIn(now)) return tp('pickUpToToday')
+	if (daysBetween(from, to) > MAX_CUSTOM_DAYS) return tp('pickFewer', { max: MAX_CUSTOM_DAYS })
 	return null
 }
 
@@ -167,12 +189,10 @@ export function samePeriod(a: FlowPeriod, b: FlowPeriod): boolean {
 	return a.id === b.id && (a.id !== 'custom' || (a.from === b.from && a.to === b.to))
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
 function part(day: string) {
 	return {
 		y: day.slice(0, 4),
-		m: MONTHS[Number(day.slice(5, 7)) - 1] ?? '',
+		m: tp(`month.${Number(day.slice(5, 7))}`),
 		d: Number(day.slice(8)),
 	}
 }
@@ -181,10 +201,12 @@ function part(day: string) {
 export function formatRange({ from, to }: DayRange): string {
 	const a = part(from)
 	const b = part(to)
-	if (from === to) return `${b.d} ${b.m}`
-	if (a.y !== b.y) return `${a.d} ${a.m} ${a.y} to ${b.d} ${b.m} ${b.y}`
-	if (a.m === b.m) return `${a.d} to ${b.d} ${b.m}`
-	return `${a.d} ${a.m} to ${b.d} ${b.m}`
+	const dm = (p: typeof a) => tp('dayMonth', { d: p.d, m: p.m })
+	const dmy = (p: typeof a) => tp('dayMonthYear', { d: p.d, m: p.m, y: p.y })
+	if (from === to) return dm(b)
+	if (a.y !== b.y) return tp('rangeTo', { a: dmy(a), b: dmy(b) })
+	if (a.m === b.m) return tp('rangeTo', { a: tp('dayOnly', { d: a.d }), b: dm(b) })
+	return tp('rangeTo', { a: dm(a), b: dm(b) })
 }
 
 /** A target counted per day, week or month is on pace only when the period is that same span. */

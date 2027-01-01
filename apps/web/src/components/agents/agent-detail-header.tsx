@@ -22,6 +22,7 @@ import { ACTOR_DESCRIPTION_MAX_LENGTH, ACTOR_INITIALS_MAX_LENGTH } from '@maskin
 import { Link } from '@tanstack/react-router'
 import { Camera } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export function AgentDetailHeader({
@@ -37,6 +38,7 @@ export function AgentDetailHeader({
 	 *  "Works in", which moves to Setup. */
 	setupLine?: React.ReactNode
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const updateActor = useUpdateActor(workspaceId)
 	const { data: members } = useWorkspaceMembers(workspaceId)
@@ -51,12 +53,17 @@ export function AgentDetailHeader({
 	const canEditOwns = canWrite && !isManaged
 	const showOwns = !!outcome || canEditOwns
 
-	const save = (data: { name?: string; description?: string; initials?: string }, label: string) =>
+	const save = (
+		data: { name?: string; description?: string; initials?: string },
+		field: 'name' | 'outcome' | 'initials',
+	) =>
 		updateActor.mutate(
 			{ id: agent.id, data },
 			{
 				onError: (err) =>
-					toast.error(errorSentence(err, `Couldn't save ${label} for ${agent.name}`)),
+					toast.error(
+						errorSentence(err, t(`agentDetail.saveFailed.${field}`, { name: agent.name })),
+					),
 			},
 		)
 
@@ -87,10 +94,10 @@ export function AgentDetailHeader({
 					>
 						<EditableField
 							value={agent.name}
-							label="Agent name"
+							label={t('agentDetail.fieldName')}
 							readOnly={isManaged}
 							onSave={(next) => {
-								if (next) save({ name: next }, 'the name')
+								if (next) save({ name: next }, 'name')
 							}}
 							inputClassName="text-2xl font-bold tracking-tight sm:text-3xl"
 						/>
@@ -105,22 +112,26 @@ export function AgentDetailHeader({
 						onChange={(next) =>
 							updateActor.mutate(
 								{ id: agent.id, data: { edit_locked: next } },
-								{ onError: () => toast.error(`Couldn't change the lock for ${agent.name}`) },
+								{
+									onError: () => toast.error(t('agentDetail.lockFailed', { name: agent.name })),
+								},
 							)
 						}
 					/>
 				</div>
 				{showOwns && (
 					<p className="flex items-baseline gap-1.5 text-[15px] text-muted-foreground">
-						{outcome && <span className="shrink-0 text-muted-foreground">Owns</span>}
+						{outcome && (
+							<span className="shrink-0 text-muted-foreground">{t('agentDetail.owns')}</span>
+						)}
 						<EditableField
 							value={agent.description ?? ''}
-							displayValue={outcome || 'Add what this agent owns'}
-							label="Outcome"
+							displayValue={outcome || t('agentDetail.addOwns')}
+							label={t('agentDetail.fieldOutcome')}
 							readOnly={isManaged}
 							maxLength={ACTOR_DESCRIPTION_MAX_LENGTH}
-							placeholder="What does this agent own?"
-							onSave={(next) => save({ description: next }, 'the outcome')}
+							placeholder={t('agentDetail.outcomePlaceholder')}
+							onSave={(next) => save({ description: next }, 'outcome')}
 							fill
 							className={cn(
 								'w-full rounded-none text-[15px]',
@@ -133,14 +144,17 @@ export function AgentDetailHeader({
 				)}
 				{canChangeAvatar && !isManaged && (
 					<p className="flex items-baseline gap-1.5 text-[13px] text-muted-foreground">
-						<span className="shrink-0">Initials</span>
+						<span className="shrink-0">{t('agentDetail.fieldInitials')}</span>
 						<EditableField
 							value={agent.initials ?? ''}
-							displayValue={agent.initials ?? `Automatic (${getActorInitials(agent.name)})`}
-							label="Initials"
+							displayValue={
+								agent.initials ??
+								t('agentDetail.initialsAuto', { initials: getActorInitials(agent.name) })
+							}
+							label={t('agentDetail.fieldInitials')}
 							maxLength={ACTOR_INITIALS_MAX_LENGTH}
-							placeholder="Up to 3 letters"
-							onSave={(next) => save({ initials: next }, 'the initials')}
+							placeholder={t('agentDetail.initialsPlaceholder')}
+							onSave={(next) => save({ initials: next }, 'initials')}
 							className={agent.initials ? 'text-foreground' : 'text-muted-foreground'}
 							inputClassName="w-24 text-[13px]"
 						/>
@@ -156,22 +170,23 @@ export function AgentDetailHeader({
 
 /** "Works in": the flows this agent runs, A to Z. Nothing is drawn when it runs in none. */
 export function AgentWorksIn({ agent }: { agent: ActorResponse }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const { data: loops } = useLoops(workspaceId)
 	const flows = useMemo(
 		() =>
 			(loops ?? [])
 				.filter((loop) => loop.agentIds.includes(agent.id))
-				.map((loop) => ({ id: loop.id, name: loop.name?.trim() || 'Untitled flow' }))
+				.map((loop) => ({ id: loop.id, name: loop.name?.trim() || t('agentDetail.untitledFlow') }))
 				.sort((a, b) =>
 					a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }),
 				),
-		[loops, agent.id],
+		[loops, agent.id, t],
 	)
 	if (flows.length === 0) return null
 	return (
 		<div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
-			<span>Works in</span>
+			<span>{t('agentDetail.worksIn')}</span>
 			{flows.map((flow) => (
 				<Link
 					key={flow.id}
@@ -191,6 +206,7 @@ export function AgentWorksIn({ agent }: { agent: ActorResponse }) {
  * the person page both draw it; the caller decides whether the viewer may change the picture.
  */
 export function AvatarUploadButton({ actorId, name }: { actorId: string; name: string }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const uploadAvatar = useUploadActorAvatar(workspaceId)
 	const avatarInputRef = useRef<HTMLInputElement>(null)
@@ -201,7 +217,7 @@ export function AvatarUploadButton({ actorId, name }: { actorId: string; name: s
 				type="button"
 				onClick={() => avatarInputRef.current?.click()}
 				disabled={uploadAvatar.isPending}
-				aria-label={`Change profile picture for ${name}`}
+				aria-label={t('agentDetail.changePicture', { name })}
 				className="absolute inset-0 flex items-start justify-end rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed"
 			>
 				<span className="-mr-1 -mt-1 flex size-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-sm">
@@ -218,12 +234,12 @@ export function AvatarUploadButton({ actorId, name }: { actorId: string; name: s
 					e.target.value = ''
 					if (!file) return
 					if (file.type !== 'image/png' && file.type !== 'image/jpeg') {
-						toast.error('Only PNG or JPG images are supported.')
+						toast.error(t('agentAvatar.onlyImages'))
 						return
 					}
 					uploadAvatar.mutate(
 						{ id: actorId, file },
-						{ onError: (err) => toast.error(err.message || "Couldn't upload the picture") },
+						{ onError: (err) => toast.error(err.message || t('agentDetail.uploadPictureFailed')) },
 					)
 				}}
 			/>
@@ -261,6 +277,7 @@ export function EditableField({
 	/** Takes the rest of the row, so a border on the button runs the full width. */
 	fill?: boolean
 }) {
+	const { t } = useTranslation('agents')
 	const [editing, setEditing] = useState(false)
 	const [draft, setDraft] = useState(value)
 	const canWrite = useCanWrite()
@@ -300,7 +317,7 @@ export function EditableField({
 		<ViewerTooltip className={fill ? 'flex min-w-0 flex-1' : 'inline-flex min-w-0 max-w-full'}>
 			<button
 				type="button"
-				aria-label={`Edit ${label.toLowerCase()}`}
+				aria-label={t('agentDetail.editField', { label: label.toLowerCase() })}
 				disabled={!canWrite}
 				onClick={() => {
 					setDraft(value)

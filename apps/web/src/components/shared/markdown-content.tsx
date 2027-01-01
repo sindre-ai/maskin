@@ -47,6 +47,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { Components } from 'react-markdown'
 
 // Dynamic-imported so Tiptap never bundles into a read-only route — read paths
@@ -109,6 +110,7 @@ function FileViewerImage({
 	alt?: string
 	title?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const { data, isError } = useFile(workspaceId, fileId)
 	if (
 		isError ||
@@ -118,7 +120,7 @@ function FileViewerImage({
 		// to a link so the URL is still reachable rather than a silent broken img.
 		return (
 			<a href={`/${workspaceId}/files/${fileId}`} title={title}>
-				{alt || 'file'}
+				{alt || t('shared.markdown.file')}
 			</a>
 		)
 	}
@@ -614,6 +616,9 @@ export function MarkdownContent({
 export const READ_ONLY_DESCRIPTION_BANNER =
 	"This description is read-only here. Editing it could change parts you didn't touch."
 
+// The English wording of both banners is kept here for the tests; what is drawn comes from the
+// leftovers wording (shared.markdown.readOnlyBanner, shared.markdown.refusedBanner).
+
 // Same wording as the file editor's refused-rewrite banner, for a description.
 export const REFUSED_DESCRIPTION_BANNER =
 	"Part of this description can't be written back without losing something, so that part was left as it was. Your other changes are saved."
@@ -644,6 +649,7 @@ function EditorAdapter({
 	/** Set where the links in the text draw as chips, except the one the cursor touches. */
 	linkChipsWorkspaceId?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const { host: linkChips, layer: linkChipLayer } = useEditorLinkChips(linkChipsWorkspaceId)
 	const [readOnly, setReadOnly] = useState(false)
 	const [rewriteRefused, setRewriteRefused] = useState(false)
@@ -712,12 +718,12 @@ function EditorAdapter({
 		<>
 			{readOnly && surface === 'description' && (
 				<EditorBanner tone="info" className="mb-3">
-					{READ_ONLY_DESCRIPTION_BANNER}
+					{t('shared.markdown.readOnlyBanner')}
 				</EditorBanner>
 			)}
 			{rewriteRefused && surface === 'description' && (
-				<EditorBanner tone="danger" heading="Couldn't save your changes" className="mb-3">
-					{REFUSED_DESCRIPTION_BANNER}
+				<EditorBanner tone="danger" heading={t('shared.markdown.refusedHeading')} className="mb-3">
+					{t('shared.markdown.refusedBanner')}
 				</EditorBanner>
 			)}
 			<Suspense

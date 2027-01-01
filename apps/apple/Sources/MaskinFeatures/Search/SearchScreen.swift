@@ -149,7 +149,7 @@ private struct SearchScreenContent: View {
 	/// Hands the query to a new chat (the same draft route the flow and agent builders use); the
 	/// person picks Chief of Staff there.
 	private func askChiefOfStaff(_ query: String) {
-		runtime?.buildInChat("Can you look into “\(query)”? ")
+		runtime?.buildInChat(L10n.tr("Can you look into “{{query}}”?", ["query": query]) + " ")
 	}
 
 	/// A new chat, or a flow set up with the Chief of Staff, starting from what was typed.
@@ -157,7 +157,7 @@ private struct SearchScreenContent: View {
 		switch kind {
 		case .item: onNewItem?(query)
 		case .chat: runtime?.requestNewConversation()
-		case .flow: runtime?.buildInChat("I'd like a new flow about “\(query)”. ")
+		case .flow: runtime?.buildInChat(L10n.tr("I'd like a new flow about “{{query}}”.", ["query": query]) + " ")
 		}
 	}
 

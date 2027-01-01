@@ -13,6 +13,7 @@ import { usePlanUsage } from '@/hooks/use-plan-usage'
 import { planPeriodLabel } from '@/lib/plan-usage'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/billing')({
 	component: BillingPage,
@@ -31,6 +32,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/billing')({
  * The Daily budget setting sits directly under the usage banner.
  */
 function BillingPage() {
+	const { t } = useTranslation('area')
 	const { workspace, workspaceId } = useWorkspace()
 	const usage = useWorkspaceModelUsage(workspaceId)
 	// The percent view counts from the billing period start, not the calendar month.
@@ -48,7 +50,7 @@ function BillingPage() {
 
 	return (
 		<div className="flex max-w-[940px] flex-col gap-6">
-			<SettingsPageTitle title="Billing" subtitle={subtitle} />
+			<SettingsPageTitle title={t('billing.page.title')} subtitle={subtitle} />
 			<div className="-mt-1 px-2">
 				<BillingUsageSummary usage={usage} workspaceId={workspaceId} />
 			</div>

@@ -9,10 +9,10 @@ public enum AgentStatus: String, Sendable, CaseIterable, Codable {
 	/// that gets it there is "Disable agent", never "Pause".
 	public var label: String {
 		switch self {
-		case .running: "Working"
-		case .paused: "Disabled"
-		case .idle: "Idle"
-		case .failed: "Failed"
+		case .running: L10n.tr("Working")
+		case .paused: L10n.tr("Disabled")
+		case .idle: L10n.tr("Idle")
+		case .failed: L10n.tr("Failed")
 		}
 	}
 
@@ -156,7 +156,7 @@ public struct AgentSummary: Identifiable, Hashable, Sendable, Codable {
 	static func role(from description: String?) -> String {
 		let line = description?.split(whereSeparator: \.isNewline).first
 			.map { $0.trimmingCharacters(in: .whitespaces) }
-		return (line?.isEmpty == false ? line : nil) ?? "Agent"
+		return (line?.isEmpty == false ? line : nil) ?? L10n.tr("Agent")
 	}
 
 	public var status: AgentStatus {
@@ -269,8 +269,10 @@ public struct AgentProfile: Identifiable, Hashable, Sendable {
 
 	/// "7 skills · 8 tools": what the Setup row on the overview carries.
 	public var setupSummary: String {
-		let skills = "\(self.skills.count) \(self.skills.count == 1 ? "skill" : "skills")"
-		let tools = "\(self.tools.count) \(self.tools.count == 1 ? "tool" : "tools")"
+		let skills = L10n.tr(
+			self.skills.count == 1 ? "{{count}} skill" : "{{count}} skills", ["count": String(self.skills.count)])
+		let tools = L10n.tr(
+			self.tools.count == 1 ? "{{count}} tool" : "{{count}} tools", ["count": String(self.tools.count)])
 		return "\(skills) · \(tools)"
 	}
 }

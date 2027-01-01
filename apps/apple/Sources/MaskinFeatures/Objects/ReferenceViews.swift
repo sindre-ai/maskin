@@ -12,7 +12,7 @@ struct ReferenceSuggestions: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
 			if results.isEmpty {
-				Text(isSearching ? "Searching…" : "No object by that name")
+				Text(isSearching ? L10n.tr("Searching…") : L10n.tr("No object by that name"))
 					.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 					.padding(MaskinSpace.s8)
 			} else {

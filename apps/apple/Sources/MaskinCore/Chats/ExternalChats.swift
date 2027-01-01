@@ -17,10 +17,12 @@ public enum ExternalChatSide: String, Sendable, Codable, Hashable {
 
 /// The words of the External pill and the notice line. Same words as the web.
 public enum ExternalChatCopy {
-	public static let pill = "External"
+	public static var pill: String { L10n.tr("External") }
 	/// The fixed line at the top of the customer's copy.
-	public static let notice = "People from Maskin in this chat can read it, and nothing else in your workspace."
-	public static let empty = "No chats with people outside this workspace yet."
+	public static var notice: String {
+		L10n.tr("People from Maskin in this chat can read it, and nothing else in your workspace.")
+	}
+	public static var empty: String { L10n.tr("No chats with people outside this workspace yet.") }
 }
 
 extension ConversationSummary {

@@ -3,6 +3,7 @@ import { Switch } from '@/components/ui/switch'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { Lock } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The Lock switch on an agent or a trigger. While it is on, an agent cannot change the item: a
@@ -21,6 +22,7 @@ export function EditLockToggle({
 	/** What is being locked, for the accessible name: "agent" or "trigger". */
 	itemLabel: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const enabled = useFeatureFlag('item-lock')
 	const canWrite = useCanWrite()
 	if (!enabled) return null
@@ -29,15 +31,15 @@ export function EditLockToggle({
 		<ViewerTooltip>
 			<div
 				className="inline-flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground"
-				title="While Lock is on, an agent cannot change this. A person still can."
+				title={t('mergechat.lock.hint')}
 			>
 				<Lock size={13} aria-hidden />
-				<span aria-hidden>Lock</span>
+				<span aria-hidden>{t('mergechat.lock.label')}</span>
 				<Switch
 					checked={locked}
 					disabled={!canWrite || pending}
 					onCheckedChange={onChange}
-					aria-label={`Lock this ${itemLabel} against agent changes`}
+					aria-label={t('mergechat.lock.aria', { item: itemLabel })}
 					className="h-5 w-9 [&>span]:h-4 [&>span]:w-4 [&>span]:data-[state=checked]:translate-x-4"
 				/>
 			</div>

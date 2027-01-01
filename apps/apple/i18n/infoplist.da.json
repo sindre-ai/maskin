@@ -1,0 +1,7 @@
+{
+	"NSCameraUsageDescription": "Maskin bruger kameraet, så du kan tage et billede eller scanne et dokument og vedhæfte det til en besked.",
+	"NSFaceIDUsageDescription": "Maskin bruger Face ID til at låse appen op, når du har slået applås til.",
+	"NSMicrophoneUsageDescription": "Maskin bruger mikrofonen, så du kan tale beskeder ind og snakke med dine agenter i et live-opkald.",
+	"NSPhotoLibraryAddUsageDescription": "Maskin gemmer de billeder og videoer, du vælger, i dit fotobibliotek.",
+	"NSSpeechRecognitionUsageDescription": "Maskin omsætter din tale til beskedtekst."
+}

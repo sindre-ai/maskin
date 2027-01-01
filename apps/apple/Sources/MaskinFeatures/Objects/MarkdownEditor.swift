@@ -8,7 +8,7 @@ import SwiftUI
 /// selection from iOS 18; before that it acts at the end of the text.
 struct MarkdownEditor: View {
 	@Binding var text: String
-	var placeholder = "Write something…"
+	var placeholder = L10n.tr("Write something…")
 
 	private enum Mode: String, CaseIterable { case write = "Write", preview = "Preview" }
 	@State private var mode: Mode = .write
@@ -16,7 +16,7 @@ struct MarkdownEditor: View {
 	var body: some View {
 		VStack(spacing: MaskinSpace.s5) {
 			Picker("Mode", selection: $mode) {
-				ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+				ForEach(Mode.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
 			}
 			.pickerStyle(.segmented)
 			switch mode {
@@ -55,7 +55,7 @@ private struct FormatBar: View {
 		}
 	}
 
-	private func button(_ format: MarkdownFormat, _ symbol: String, _ label: String) -> some View {
+	private func button(_ format: MarkdownFormat, _ symbol: String, _ label: LocalizedStringKey) -> some View {
 		Button {
 			MaskinHaptics.play(.selection)
 			apply(format)

@@ -83,7 +83,7 @@ public struct APIFilesRemote: FilesRemote {
 			method: "GET", path: "api/files",
 			query: [URLQueryItem(name: "ids", value: id), URLQueryItem(name: "limit", value: "1")])
 		guard let row = try Self.decode([SummaryDTO].self, from: data).first else {
-			throw FileError("This file doesn't exist or you don't have access.", isNotFound: true)
+			throw FileError(L10n.tr("This file doesn't exist or you don't have access."), isNotFound: true)
 		}
 		return row.tags ?? []
 	}
@@ -107,10 +107,10 @@ public struct APIFilesRemote: FilesRemote {
 		let data = try await send(
 			method: "POST", path: path, body: try JSONEncoder().encode(body),
 			statusMessages: [
-				400: "That isn't a valid tag name.",
-				403: "You don't have permission to change tags.",
-				404: "No file carries this tag any more.",
-				409: "That name is already a tag. Merge into it instead.",
+				400: L10n.tr("That isn't a valid tag name."),
+				403: L10n.tr("You don't have permission to change tags."),
+				404: L10n.tr("No file carries this tag any more."),
+				409: L10n.tr("That name is already a tag. Merge into it instead."),
 			])
 		let result = try Self.decode(TagChangeDTO.self, from: data)
 		return FileTagChange(from: result.from, to: result.to, filesChanged: result.files_changed)
@@ -147,7 +147,7 @@ public struct APIFilesRemote: FilesRemote {
 		method: String, path: String, query: [URLQueryItem] = [], body: Data? = nil,
 		idempotencyKey: String? = nil, statusMessages: [Int: String] = [:]
 	) async throws -> Data {
-		guard let raw else { throw FileError("Tags aren't available here.") }
+		guard let raw else { throw FileError(L10n.tr("Tags aren't available here.")) }
 		let request = await makeRequest(
 			method: method, path: path, query: query, body: body, idempotencyKey: idempotencyKey,
 			transport: raw)
@@ -164,8 +164,8 @@ public struct APIFilesRemote: FilesRemote {
 		case 200..<300: return data
 		case _ where statusMessages[status] != nil:
 			throw FileError(statusMessages[status] ?? "", isNotFound: status == 404)
-		case 404: throw FileError("This file doesn't exist or you don't have access.", isNotFound: true)
-		default: throw FileError("The server couldn't update tags.")
+		case 404: throw FileError(L10n.tr("This file doesn't exist or you don't have access."), isNotFound: true)
+		default: throw FileError(L10n.tr("The server couldn't update tags."))
 		}
 	}
 
@@ -173,7 +173,7 @@ public struct APIFilesRemote: FilesRemote {
 		do {
 			return try JSONDecoder().decode(type, from: data)
 		} catch {
-			throw FileError("Maskin sent a reply this version can't read.")
+			throw FileError(L10n.tr("Maskin sent a reply this version can't read."))
 		}
 	}
 
@@ -186,7 +186,7 @@ public struct APIFilesRemote: FilesRemote {
 						q: query.isEmpty ? nil : query, limit: min(limit, ServerLimits.maxPageSize),
 						offset: offset),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspace)))
-			guard case .ok(let ok) = output else { throw FileError("The server couldn't list files.") }
+			guard case .ok(let ok) = output else { throw FileError(L10n.tr("The server couldn't list files.")) }
 			return try Self.convert(ok.body.json, as: [SummaryDTO].self).map(\.model)
 		} catch {
 			if let error = error as? FileError { throw error }
@@ -202,7 +202,7 @@ public struct APIFilesRemote: FilesRemote {
 				.init(
 					query: .init(kind: .briefing, limit: min(limit, ServerLimits.maxPageSize)),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspace)))
-			guard case .ok(let ok) = output else { throw FileError("The server couldn't list briefings.") }
+			guard case .ok(let ok) = output else { throw FileError(L10n.tr("The server couldn't list briefings.")) }
 			return try Self.convert(ok.body.json, as: [SummaryDTO].self).map(\.model)
 		} catch {
 			if let error = error as? FileError { throw error }
@@ -226,7 +226,7 @@ public struct APIFilesRemote: FilesRemote {
 					.init(
 						query: .init(ids: chunk.joined(separator: ","), limit: chunk.count),
 						headers: .init(x_hyphen_workspace_hyphen_id: workspace)))
-				guard case .ok(let ok) = output else { throw FileError("The server couldn't list files.") }
+				guard case .ok(let ok) = output else { throw FileError(L10n.tr("The server couldn't list files.")) }
 				found += try Self.convert(ok.body.json, as: [SummaryDTO].self).map(\.model)
 			} catch {
 				if let error = error as? FileError { throw error }
@@ -252,9 +252,9 @@ public struct APIFilesRemote: FilesRemote {
 			case .ok(let ok):
 				return try Self.convert(ok.body.json.annotations ?? [], as: [AnnotationDTO].self).map(\.model)
 			case .notFound:
-				throw FileError("This file doesn't exist or you don't have access.", isNotFound: true)
+				throw FileError(L10n.tr("This file doesn't exist or you don't have access."), isNotFound: true)
 			default:
-				throw FileError("The server couldn't save your comment.")
+				throw FileError(L10n.tr("The server couldn't save your comment."))
 			}
 		} catch {
 			if let error = error as? FileError { throw error }
@@ -283,9 +283,9 @@ public struct APIFilesRemote: FilesRemote {
 				}
 				return detail
 			case .notFound:
-				throw FileError("This file doesn't exist or you don't have access.", isNotFound: true)
+				throw FileError(L10n.tr("This file doesn't exist or you don't have access."), isNotFound: true)
 			default:
-				throw FileError("The server couldn't load this file.")
+				throw FileError(L10n.tr("The server couldn't load this file."))
 			}
 		} catch {
 			if let error = error as? FileError { throw error }
@@ -311,7 +311,7 @@ public struct APIFilesRemote: FilesRemote {
 		let bytes: Data
 		if json.encoding == .base64 {
 			guard let decoded = Data(base64Encoded: json.content) else {
-				throw FileError("This file's contents couldn't be read.")
+				throw FileError(L10n.tr("This file's contents couldn't be read."))
 			}
 			bytes = decoded
 		} else {

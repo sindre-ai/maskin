@@ -49,7 +49,7 @@ private struct PageSearchModifier: ViewModifier {
 									ListSearchPillView(pill: pill) { filters.remove(pill) }
 								}
 							}
-							TextField(prompt, text: $text)
+							TextField(L10n.tr(prompt), text: $text)
 								.focused($focused)
 								.font(MaskinTypeface.sans(MaskinFontSize.t17, relativeTo: .body))
 								.submitLabel(.search)

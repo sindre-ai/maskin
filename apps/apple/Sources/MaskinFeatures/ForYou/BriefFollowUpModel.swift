@@ -38,7 +38,7 @@ final class BriefFollowUpModel {
 		let body = question.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !body.isEmpty, !isOpening else { return }
 		guard let desk else {
-			notice = "This workspace has no Chief of Staff to message."
+			notice = L10n.tr("This workspace has no Chief of Staff to message.")
 			return
 		}
 		isOpening = true
@@ -63,9 +63,9 @@ final class BriefFollowUpModel {
 		} catch is NotSent {
 			// `send` already set the reason.
 		} catch is ChiefOfStaffThreads.NoChiefOfStaff {
-			notice = "This workspace has no Chief of Staff to message."
+			notice = L10n.tr("This workspace has no Chief of Staff to message.")
 		} catch {
-			notice = "Couldn't open the conversation. \(error.localizedDescription)"
+			notice = L10n.tr("Couldn't open the conversation. {{reason}}", ["reason": error.localizedDescription])
 		}
 	}
 

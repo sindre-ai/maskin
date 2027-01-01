@@ -1,5 +1,8 @@
 import type { ObjectResponse } from '@/lib/api'
 import { type BetStatusResult, type BetStatusState, rowWorkState } from '@/lib/bet-status'
+import i18n from '@/lib/i18n'
+
+const tf = (key: string) => i18n.t(`leftovers:mergechat.workFilter.${key}`)
 
 /** The five work states, in the order the chips read. The enum value stays "progressing" for working. */
 export const WORK_STATE_ORDER: BetStatusState[] = [
@@ -12,11 +15,21 @@ export const WORK_STATE_ORDER: BetStatusState[] = [
 
 /** The chip words (design spec, Copy: filter chips). */
 export const WORK_STATE_CHIP_LABEL: Record<BetStatusState, string> = {
-	progressing: 'Working',
-	waiting_on_human: 'Waiting on a person',
-	stalled: 'Stalled',
-	idle: 'Idle',
-	done: 'Done',
+	get progressing() {
+		return tf('chip.progressing')
+	},
+	get waiting_on_human() {
+		return tf('chip.waiting_on_human')
+	},
+	get stalled() {
+		return tf('chip.stalled')
+	},
+	get idle() {
+		return tf('chip.idle')
+	},
+	get done() {
+		return tf('chip.done')
+	},
 }
 
 export type WorkStateCounts = Record<BetStatusState, number>
@@ -81,18 +94,17 @@ export function workStateEmptyCopy(
 	switch (state) {
 		case 'stalled':
 			return {
-				title: 'No stalled work here',
-				description:
-					'Nothing has gone quiet. Every claimed task has an update in the last 24 hours.',
+				title: tf('empty.stalled.title'),
+				description: tf('empty.stalled.description'),
 				onClear,
 			}
 		case 'progressing':
-			return { title: 'Nothing is being worked on here', onClear }
+			return { title: tf('empty.working'), onClear }
 		case 'waiting_on_human':
-			return { title: 'Nothing is waiting on a person here', onClear }
+			return { title: tf('empty.waiting'), onClear }
 		case 'idle':
-			return { title: 'No idle work here', onClear }
+			return { title: tf('empty.idle'), onClear }
 		case 'done':
-			return { title: 'Nothing is done here yet', onClear }
+			return { title: tf('empty.done'), onClear }
 	}
 }

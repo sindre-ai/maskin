@@ -5,6 +5,8 @@
  * one button to the flow. Run lines read the way the summary email reads them. It says only that
  * runs finished: no result, no success claim, no AI call.
  */
+import type { UiLanguage } from '@maskin/shared'
+import { t } from '../lib/i18n/translate'
 import { button, clipAtWord as clip, headline, renderEmail, tickList } from './email-layout'
 
 /** Most run lines in one mail; the rest become "and N more". */
@@ -25,6 +27,8 @@ export interface FlowActivityEmailInput {
 	buttonUrl: string
 	/** Signed stop link that switches off Flow activity email only. */
 	stopUrl: string
+	/** The reader's saved language; English when left out. */
+	language?: UiLanguage
 }
 
 export interface FlowActivityEmail {
@@ -34,35 +38,44 @@ export interface FlowActivityEmail {
 	headers: Record<string, string>
 }
 
-export function flowRunLine(run: FlowActivityRun): string {
+export function flowRunLine(run: FlowActivityRun, language: UiLanguage = 'en'): string {
 	return run.objectTitle
-		? `${run.agentName} finished '${clip(run.objectTitle, 60)}'`
-		: `${run.agentName} finished a task`
+		? t(language, 'flowActivity.runFinished', {
+				agent: run.agentName,
+				title: clip(run.objectTitle, 60),
+			})
+		: t(language, 'flowActivity.runFinishedTask', { agent: run.agentName })
 }
 
 export function buildFlowActivityEmail(input: FlowActivityEmailInput): FlowActivityEmail {
 	const { flowName, runs, runCount, buttonUrl, stopUrl } = input
+	const language = input.language ?? 'en'
 	const name = clip(flowName, 60)
-	const subject = runCount === 1 ? `${name}: 1 run finished` : `${name}: ${runCount} runs finished`
-	const lines = runs.slice(0, MAX_FLOW_ACTIVITY_RUNS).map(flowRunLine)
+	const subject = t(language, 'flowActivity.subject', { name, count: runCount })
+	const lines = runs.slice(0, MAX_FLOW_ACTIVITY_RUNS).map((run) => flowRunLine(run, language))
 	const more = runCount - lines.length
-	if (more > 0) lines.push(`and ${more} more`)
+	if (more > 0) lines.push(t(language, 'flowActivity.more', { count: more }))
 
 	const text = [
 		subject,
 		'',
 		...lines.map((l) => `- ${l}`),
 		'',
-		`Open the flow: ${buttonUrl}`,
+		`${t(language, 'flowActivity.open')}: ${buttonUrl}`,
 		'',
-		`Stop these emails: ${stopUrl}`,
+		`${t(language, 'layout.stop')}: ${stopUrl}`,
 	].join('\n')
 
 	const html = renderEmail({
 		// The first run line says something the subject does not.
 		preheader: lines[0] ?? subject,
-		blocks: [headline(subject), tickList(lines), button(buttonUrl, 'Open the flow')],
+		blocks: [
+			headline(subject),
+			tickList(lines),
+			button(buttonUrl, t(language, 'flowActivity.open')),
+		],
 		stopUrl,
+		language,
 	})
 
 	return {

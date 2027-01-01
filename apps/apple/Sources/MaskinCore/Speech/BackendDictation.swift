@@ -41,9 +41,11 @@ public enum DictationFallback: Equatable, Sendable {
 	case timeLimit
 
 	/// The server answered for a phrase but found no words in it.
-	public static let emptyAnswerNote = "The server heard no words in the last phrase."
+	public static var emptyAnswerNote: String { L10n.tr("The server heard no words in the last phrase.") }
 	/// Done was pressed and nothing had been sent: no phrase ever sounded like speech.
-	public static let nothingSentNote = "No speech was picked up, so nothing was sent. Try speaking closer to the microphone."
+	public static var nothingSentNote: String {
+		L10n.tr("No speech was picked up, so nothing was sent. Try speaking closer to the microphone.")
+	}
 
 	public static func failed(_ error: Error) -> DictationFallback {
 		if error is TranscriptionTimeout { return .requestTimedOut }
@@ -55,7 +57,7 @@ public enum DictationFallback: Equatable, Sendable {
 	}
 
 	public var note: String {
-		"Dictating on the phone (\(reason))"
+		L10n.tr("Dictating on the phone ({{reason}})", ["reason": reason])
 	}
 
 	public var detail: String {
@@ -71,18 +73,18 @@ public enum DictationFallback: Equatable, Sendable {
 
 	private var reason: String {
 		switch self {
-		case .serviceMissing: return "the app isn't connected to the server"
-		case .microphoneStart: return "the microphone didn't start"
-		case .engineChanged: return "the audio changed"
-		case .requestTimedOut: return "the server took too long"
-		case .timeLimit: return "the server's time limit for one dictation was reached"
+		case .serviceMissing: return L10n.tr("the app isn't connected to the server")
+		case .microphoneStart: return L10n.tr("the microphone didn't start")
+		case .engineChanged: return L10n.tr("the audio changed")
+		case .requestTimedOut: return L10n.tr("the server took too long")
+		case .timeLimit: return L10n.tr("the server's time limit for one dictation was reached")
 		case .request(let status, _):
-			guard let status else { return "no answer from the server" }
+			guard let status else { return L10n.tr("no answer from the server") }
 			switch status {
-			case 429: return "the speech service is busy, \(status)"
-			case 400, 413: return "the recording was refused, \(status)"
-			case 500, 502, 503, 504: return "the speech service isn't answering, \(status)"
-			default: return "the server answered \(status)"
+			case 429: return L10n.tr("the speech service is busy, {{status}}", ["status": String(status)])
+			case 400, 413: return L10n.tr("the recording was refused, {{status}}", ["status": String(status)])
+			case 500, 502, 503, 504: return L10n.tr("the speech service isn't answering, {{status}}", ["status": String(status)])
+			default: return L10n.tr("the server answered {{status}}", ["status": String(status)])
 			}
 		}
 	}

@@ -17,14 +17,16 @@ import { clearAuth, getStoredActor } from '@/lib/auth'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useNavigate } from '@tanstack/react-router'
 import { ChevronDown } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 export function NavUser() {
+	const { t } = useTranslation('leftovers')
 	const { workspace, workspaceId } = useWorkspace()
 	const navigate = useNavigate()
 	const { isMobile, setOpenMobile } = useSidebar()
 	const actor = getStoredActor()
 
-	const displayName = actor?.name ?? 'User'
+	const displayName = actor?.name ?? t('entry.navUser.user')
 	const displayEmail = actor?.email ?? ''
 	const initial = displayName.charAt(0).toUpperCase()
 
@@ -55,7 +57,7 @@ export function NavUser() {
 							// collides with the switcher's "Switch workspace, currently …"
 							// and a screen reader hears the person twice with no clue which
 							// row does what. The prefix says what the control is first.
-							aria-label={`Your account, ${displayName}`}
+							aria-label={t('entry.navUser.account', { name: displayName })}
 							className="h-11 rounded-[9px] px-2.5 py-2 data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
 						>
 							<span className="relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-subtle text-[10px] font-bold text-brand-subtle-foreground">
@@ -99,10 +101,10 @@ export function NavUser() {
 						{/* No icons: v2's profile menu is a plain word list, and the only
 						    rule it separates is the destructive one at the bottom. */}
 						<DropdownMenuItem onClick={goToProfile} className="text-[12.5px]">
-							Your profile
+							{t('entry.navUser.profile')}
 						</DropdownMenuItem>
 						<DropdownMenuItem onClick={goToSettings} className="text-[12.5px]">
-							Settings
+							{t('entry.navUser.settings')}
 						</DropdownMenuItem>
 						<DropdownMenuSeparator />
 						<DropdownMenuItem
@@ -112,7 +114,7 @@ export function NavUser() {
 							}}
 							className="text-[12.5px]"
 						>
-							Sign out
+							{t('entry.navUser.signOut')}
 						</DropdownMenuItem>
 					</DropdownMenuContent>
 				</DropdownMenu>

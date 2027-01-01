@@ -12,11 +12,13 @@ import { useTriggerSummaries } from '@/hooks/use-triggers'
 import { deriveAgentWorkload, describeQueue, describeStepAge } from '@/lib/agent-detail'
 import type { ActorResponse, SessionResponse } from '@/lib/api'
 import { formatDurationCoarse } from '@/lib/format-duration'
+import i18n from '@/lib/i18n'
 import { backgroundTitle, buildBackgroundThreads } from '@/lib/session-thread'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { ExternalLink } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** Queued rows shown before "Show all N queued". */
 const QUEUED_PREVIEW = 5
@@ -27,7 +29,7 @@ const RECENT_BEFORE_NAV = 5
 
 /** What a session is called: its trigger's name, else the first line of its prompt. */
 function sessionTitle(session: SessionResponse | undefined, triggerNames: Map<string, string>) {
-	if (!session) return 'Run'
+	if (!session) return i18n.t('agents:agentOverview.run')
 	return backgroundTitle(
 		session.triggerId ? triggerNames.get(session.triggerId) : undefined,
 		session.actionPrompt ?? '',
@@ -42,6 +44,7 @@ function RunSubject({
 	session: SessionResponse | undefined
 	triggerNames: Map<string, string>
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const objectId = session?.initiatedFromObjectId ?? null
 	const { data: object } = useObject(objectId ?? '', { enabled: !!objectId })
@@ -67,7 +70,7 @@ function RunSubject({
 			<span className="min-w-0 truncate">{sessionTitle(session, triggerNames)}</span>
 			{!objectId && (
 				<span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">
-					{session?.triggerId ? 'Trigger' : 'Run'}
+					{session?.triggerId ? t('agentOverview.trigger') : t('agentOverview.run')}
 				</span>
 			)}
 		</span>
@@ -88,6 +91,7 @@ function NowRow({
 	triggerNames: Map<string, string>
 	onWatch: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const stop = useStopSession(workspaceId)
 	const canWrite = useCanWrite()
@@ -100,12 +104,12 @@ function NowRow({
 				<span aria-hidden className="mt-2 size-2 shrink-0 animate-pulse rounded-full bg-success" />
 				<div className="flex min-w-0 flex-col gap-0.5">
 					<span className="flex min-w-0 gap-1.5 text-base font-semibold text-foreground">
-						<span className="shrink-0">Working on</span>
+						<span className="shrink-0">{t('agentOverview.workingOn')}</span>
 						<RunSubject session={session} triggerNames={triggerNames} />
 					</span>
 					<span className="text-[13px] text-muted-foreground">
-						{duration ? `Running for ${duration}` : 'Running'}
-						{stepAge && ` · last step ${stepAge}`}
+						{duration ? t('agentOverview.runningFor', { duration }) : t('agentOverview.running')}
+						{stepAge && ` · ${t('agentOverview.lastStep', { age: stepAge })}`}
 					</span>
 				</div>
 			</div>
@@ -116,7 +120,7 @@ function NowRow({
 					className="h-[30px] px-3 text-sm font-semibold text-brand hover:bg-transparent hover:text-brand-hover"
 					onClick={onWatch}
 				>
-					Watch
+					{t('agentOverview.watch')}
 				</Button>
 				<ViewerTooltip>
 					<Button
@@ -126,7 +130,7 @@ function NowRow({
 						onClick={() => stop.mutate(activeId)}
 						disabled={stop.isPending || !canWrite}
 					>
-						{stop.isPending ? 'Stopping…' : 'Stop'}
+						{stop.isPending ? t('agentOverview.stopping') : t('agentOverview.stop')}
 					</Button>
 				</ViewerTooltip>
 			</div>
@@ -144,6 +148,7 @@ function WaitingRow({
 	triggerNames: Map<string, string>
 	onAnswer: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const stepAge = describeStepAge(session.updatedAt)
 	return (
 		<div
@@ -154,12 +159,13 @@ function WaitingRow({
 				<span aria-hidden className="mt-2 size-2 shrink-0 rounded-full bg-warning" />
 				<div className="flex min-w-0 flex-col gap-0.5">
 					<span className="flex min-w-0 gap-1.5 text-base font-semibold text-warning">
-						<span className="shrink-0">Waiting on you in</span>
+						<span className="shrink-0">{t('agentOverview.waitingOnYouIn')}</span>
 						<RunSubject session={session} triggerNames={triggerNames} />
 					</span>
 					<span className="text-[13px] text-muted-foreground">
-						Asked <RelativeTime date={session.updatedAt ?? session.createdAt} />
-						{stepAge && ` · last step ${stepAge}`}
+						{t('agentOverview.asked')}{' '}
+						<RelativeTime date={session.updatedAt ?? session.createdAt} />
+						{stepAge && ` · ${t('agentOverview.lastStep', { age: stepAge })}`}
 					</span>
 				</div>
 			</div>
@@ -169,7 +175,7 @@ function WaitingRow({
 					className="h-[30px] rounded-full px-4 text-[13px] font-semibold"
 					onClick={onAnswer}
 				>
-					Answer
+					{t('agentOverview.answer')}
 				</Button>
 			</div>
 		</div>
@@ -197,6 +203,7 @@ export function AgentOverview({
 	/** The phone's list of the other tabs, drawn after the first Recent rows. */
 	sectionsList: React.ReactNode
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const {
 		data: active,
@@ -208,7 +215,7 @@ export function AgentOverview({
 	const [showAllQueued, setShowAllQueued] = useState(false)
 
 	const triggerNames = useMemo(
-		() => new Map((triggers ?? []).map((t) => [t.id, t.name])),
+		() => new Map((triggers ?? []).map((trigger) => [trigger.id, trigger.name])),
 		[triggers],
 	)
 	const byId = useMemo(() => new Map((history ?? []).map((s) => [s.id, s])), [history])
@@ -217,7 +224,7 @@ export function AgentOverview({
 	const waiting = useMemo(
 		() =>
 			buildBackgroundThreads(history ?? [], agent.name).find(
-				(t) => t.status === 'waiting_for_input',
+				(thread) => thread.status === 'waiting_for_input',
 			),
 		[history, agent.name],
 	)
@@ -230,17 +237,17 @@ export function AgentOverview({
 	return (
 		<div className="flex flex-col gap-6">
 			<section
-				aria-label={`What ${agent.name} is doing`}
+				aria-label={t('agentOverview.doingAria', { name: agent.name })}
 				className="flex flex-col gap-3 px-1 leading-tight"
 			>
 				{activePending ? (
-					<output className="flex flex-col gap-2" aria-label="Loading what the agent is doing">
+					<output className="flex flex-col gap-2" aria-label={t('agentOverview.loadingAria')}>
 						<Skeleton className="h-5 w-64" />
 						<Skeleton className="h-4 w-40" />
 					</output>
 				) : activeError ? (
 					<p role="alert" className="text-[15px] text-muted-foreground">
-						Couldn’t load what {agent.name} is doing.
+						{t('agentOverview.loadFailed', { name: agent.name })}
 					</p>
 				) : (
 					<>
@@ -263,14 +270,16 @@ export function AgentOverview({
 						)}
 						{idle && (
 							<p className="text-base font-semibold text-foreground">
-								{workload.queued.length > 0 ? 'Nothing running yet' : 'Idle'}
+								{workload.queued.length > 0
+									? t('agentOverview.nothingRunning')
+									: t('agentOverview.idle')}
 							</p>
 						)}
 						<p className="text-[13px] text-muted-foreground">
 							{describeQueue(workload.queued.length)}
 							{oldestQueued?.createdAt && workload.queued.length > 0 && (
 								<>
-									{' · oldest '}
+									{` · ${t('agentOverview.oldest')} `}
 									<RelativeTime date={oldestQueued.createdAt} compact />
 								</>
 							)}
@@ -281,7 +290,7 @@ export function AgentOverview({
 
 			{workload.queued.length > 0 && (
 				<section aria-labelledby="agent-queued-heading" className="flex flex-col gap-2.5">
-					<AgentSectionHeading id="agent-queued-heading" title="Queued" />
+					<AgentSectionHeading id="agent-queued-heading" title={t('agentOverview.queued')} />
 					<ol className="flex flex-col border-t border-border">
 						{queuedShown.map((row, index) => {
 							const session = byId.get(row.id)
@@ -299,7 +308,8 @@ export function AgentOverview({
 										</span>
 										{session?.createdAt && (
 											<span className="text-[13px] text-muted-foreground">
-												Waiting <RelativeTime date={session.createdAt} compact />
+												{t('agentOverview.waiting')}{' '}
+												<RelativeTime date={session.createdAt} compact />
 											</span>
 										)}
 									</span>
@@ -307,7 +317,9 @@ export function AgentOverview({
 										<Link
 											to="/$workspaceId/objects/$objectId"
 											params={{ workspaceId, objectId: session.initiatedFromObjectId }}
-											aria-label={`Open the item behind ${sessionTitle(session, triggerNames)}`}
+											aria-label={t('agentOverview.openItemBehind', {
+												title: sessionTitle(session, triggerNames),
+											})}
 											className="shrink-0 rounded-sm p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 										>
 											<ExternalLink size={14} aria-hidden />
@@ -325,7 +337,9 @@ export function AgentOverview({
 							aria-expanded={showAllQueued}
 							onClick={() => setShowAllQueued((v) => !v)}
 						>
-							{showAllQueued ? 'Show fewer queued' : `Show all ${workload.queued.length} queued`}
+							{showAllQueued
+								? t('agentOverview.showFewer')
+								: t('agentOverview.showAll', { count: workload.queued.length })}
 						</Button>
 					)}
 				</section>

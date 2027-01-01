@@ -20,6 +20,10 @@
  * Every link carries surface=email and a block name. The app copies the marker onto the
  * card-answer event, so a card answered from the mail counts as "from the mail".
  */
+import type { UiLanguage } from '@maskin/shared'
+import { formatDayMonth, formatDayMonthTime, formatWeekdayDayMonth } from '../lib/i18n/format'
+import { toolPhrase } from '../lib/i18n/tool-phrase'
+import { t } from '../lib/i18n/translate'
 import { autoActionsHtml, autoActionsText, briefingBlockParts } from './briefing-blocks-text'
 import type { DigestData, DigestMentions, DigestQuestion, DigestSection } from './digest-email-data'
 import {
@@ -81,6 +85,8 @@ export interface SummaryEmailInput {
 	feedbackNoUrl?: string | null
 	/** Only for someone who switched picks on, never in steps 1 to 3. Absent leaves the block out. */
 	pick?: PickBlock | null
+	/** The reader's saved language; English when left out. */
+	language?: UiLanguage
 }
 
 export interface SummaryEmail {
@@ -90,10 +96,6 @@ export interface SummaryEmail {
 	headers: Record<string, string>
 }
 
-const GETTING_STARTED_LINE = 'Chats from your Chief of Staff. Your answers set up your first jobs.'
-const SECURITY_TITLE = 'A security item needs you'
-const SECURITY_BUTTON = 'Open the security item'
-
 /**
  * The subject. With a security card: "{workspace}: security first, {n} new" or "..., nothing new".
  * With none and something new: "{workspace}: {n} new". With none and nothing new: "{workspace}:
@@ -102,103 +104,85 @@ const SECURITY_BUTTON = 'Open the security item'
  * where the name would be said (ASSUMED wording, the spec only draws the security one). The
  * "nothing waits" subject names the workspace the Last 24 hours block was read from.
  */
-export function digestSubject(digest: DigestData): string {
+export function digestSubject(digest: DigestData, language: UiLanguage = 'en'): string {
 	const sections = digest.sections
 	const one = sections.length === 1 ? sections[0] : undefined
 	const who = one ? one.workspaceName : (digest.movedAnchor?.workspaceName ?? 'Maskin')
-	const where = one ? '' : `, ${sections.length} workspaces`
+	const where = one ? '' : `, ${t(language, 'brief.workspacesCount', { count: sections.length })}`
 	if (digest.securityCount > 0) {
 		return digest.freshCount > 0
-			? `${who}: security first, ${digest.freshCount} new${where}`
-			: `${who}: security first, nothing new${where}`
+			? t(language, 'brief.subject.securityNew', { who, count: digest.freshCount, where })
+			: t(language, 'brief.subject.securityNone', { who, where })
 	}
-	if (digest.freshCount > 0) return `${who}: ${digest.freshCount} new${where}`
+	if (digest.freshCount > 0)
+		return t(language, 'brief.subject.fresh', { who, count: digest.freshCount, where })
 	if (digest.waitingCount > 0) {
-		return digest.waitingCount === 1
-			? `${who}: 1 question waits on you${where}`
-			: `${who}: ${digest.waitingCount} questions wait on you${where}`
+		return t(language, 'brief.subject.waiting', { who, count: digest.waitingCount, where })
 	}
-	return `${who}: nothing waits on you`
-}
-
-function parts(
-	at: Date,
-	timezone: string,
-	options: Intl.DateTimeFormatOptions,
-): Record<string, string> {
-	const format = (tz: string) =>
-		Object.fromEntries(
-			new Intl.DateTimeFormat('en-GB', { ...options, timeZone: tz, hourCycle: 'h23' })
-				.formatToParts(at)
-				.map((p) => [p.type, p.value]),
-		) as Record<string, string>
-	try {
-		return format(timezone)
-	} catch {
-		return format('UTC')
-	}
+	return t(language, 'brief.subject.none', { who })
 }
 
 /** "22 Dec 17:03", the row's creation time in the person's time zone. */
-export function postedLabel(at: Date, timezone: string): string {
-	const p = parts(at, timezone, {
-		day: 'numeric',
-		month: 'short',
-		hour: '2-digit',
-		minute: '2-digit',
-	})
-	return `${p.day} ${p.month} ${p.hour}:${p.minute}`
+export function postedLabel(at: Date, timezone: string, language: UiLanguage = 'en'): string {
+	return formatDayMonthTime(language, at, timezone)
 }
 
 /** "Thu 24 Dec" for the line on top. */
-export function dayLabel(at: Date, timezone: string): string {
-	const p = parts(at, timezone, { weekday: 'short', day: 'numeric', month: 'short' })
-	return `${p.weekday} ${p.day} ${p.month}`
+export function dayLabel(at: Date, timezone: string, language: UiLanguage = 'en'): string {
+	return formatWeekdayDayMonth(language, at, timezone)
 }
 
 /** "22 Dec", the day a security card started waiting. */
-function shortDay(at: Date, timezone: string): string {
-	const p = parts(at, timezone, { day: 'numeric', month: 'short' })
-	return `${p.day} ${p.month}`
+function shortDay(at: Date, timezone: string, language: UiLanguage): string {
+	return formatDayMonth(language, at, timezone)
 }
 
 /** The mentions line: "Approve 2 calendar changes · 37 other mentions", or "5 mentions". */
-export function mentionsText(m: DigestMentions): string {
-	// plainToolName words are plural ("calendar changes"); a count of one takes the singular.
-	const bits = m.approvals.map(
-		(a) => `Approve ${a.count} ${a.count === 1 ? a.what.replace(/s$/, '') : a.what}`,
+export function mentionsText(m: DigestMentions, language: UiLanguage = 'en'): string {
+	const bits = m.approvals.map((a) =>
+		t(language, 'brief.approve', {
+			count: a.count,
+			what: toolPhrase(language, a.what, a.count),
+		}),
 	)
 	if (m.other > 0) {
-		const noun = m.other === 1 ? 'mention' : 'mentions'
-		bits.push(m.approvals.length > 0 ? `${m.other} other ${noun}` : `${m.other} ${noun}`)
+		bits.push(
+			t(language, m.approvals.length > 0 ? 'brief.otherMention' : 'brief.mention', {
+				count: m.other,
+			}),
+		)
 	}
 	return bits.join(' · ')
 }
 
 /** The grey line under an ask: "Prospector, posted 22 Dec 17:03" for a chat, "Posted 22 Dec 17:03" for a card. */
-function askedLine(q: DigestQuestion, timezone: string): string {
-	const when = postedLabel(q.at, timezone)
-	return q.askedBy ? `${q.askedBy}, posted ${when}` : `Posted ${when}`
+function askedLine(q: DigestQuestion, timezone: string, language: UiLanguage): string {
+	const when = postedLabel(q.at, timezone, language)
+	return q.askedBy
+		? t(language, 'brief.postedBy', { agent: q.askedBy, when })
+		: t(language, 'brief.posted', { when })
 }
 
-function sameText(row: DigestSection['same'][number]): string {
-	return `Same as yesterday: ${row.title} (${row.days} ${row.days === 1 ? 'day' : 'days'})`
+function sameText(row: DigestSection['same'][number], language: UiLanguage): string {
+	return t(language, 'brief.same', { title: row.title, count: row.days })
 }
 
-function moreText(n: number, workspaceName: string): string {
-	return `${n} more waiting in ${workspaceName}`
+function moreText(n: number, workspaceName: string, language: UiLanguage): string {
+	return t(language, 'brief.more', { count: n, workspace: workspaceName })
 }
 
-function securityLine(section: DigestSection, timezone: string): { label: string; title: string } {
-	const since = section.securitySince
-		? ` · waiting since ${shortDay(section.securitySince, timezone)}`
-		: ''
+function securityLine(
+	section: DigestSection,
+	timezone: string,
+	language: UiLanguage,
+): { label: string; title: string } {
 	return {
-		label: `Security${since}`,
-		title:
-			section.securityCount === 1
-				? SECURITY_TITLE
-				: `${section.securityCount} security items need you`,
+		label: section.securitySince
+			? t(language, 'brief.securitySince', {
+					day: shortDay(section.securitySince, timezone, language),
+				})
+			: t(language, 'brief.security'),
+		title: t(language, 'brief.securityTitle', { count: section.securityCount }),
 	}
 }
 
@@ -211,7 +195,8 @@ function autoActionsMoreUrl(
 
 export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 	const { digest, appUrl, timezone, now, stopUrl, pick } = input
-	const subject = digestSubject(digest)
+	const language = input.language ?? 'en'
+	const subject = digestSubject(digest, language)
 	const sections = digest.sections
 	const multi = sections.length > 1
 	const pickDescription = pick ? clip(pick.description, 140) : ''
@@ -222,28 +207,37 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 	const anchor: { workspaceId: string; workspaceName: string } | undefined =
 		sections[0] ?? digest.movedAnchor ?? undefined
 	const opens = sections.length > 0 ? sections : anchor ? [anchor] : []
-	const topLabel = multi ? 'Maskin' : `Maskin for ${anchor?.workspaceName ?? ''}`
-	const when = `${dayLabel(now, timezone)}, ${input.sendTime}`
+	const topLabel = multi
+		? 'Maskin'
+		: t(language, 'brief.topFor', { workspace: anchor?.workspaceName ?? '' })
+	const when = `${dayLabel(now, timezone, language)}, ${input.sendTime}`
 	const weekly = input.rhythm === 'weekly'
 
 	const buttonsOf = (q: DigestQuestion, block: string) =>
 		q.answers.length > 0
 			? q.answers.map((a) => ({ url: link(q.path, block, a.id), label: a.label }))
-			: [{ url: link(q.path, block), label: q.kind === 'chat' ? 'Reply' : 'Review' }]
+			: [
+					{
+						url: link(q.path, block),
+						label: t(language, q.kind === 'chat' ? 'digest.reply' : 'digest.review'),
+					},
+				]
 	const securityUrl = (s: DigestSection) => link(s.securityPath ?? `/${s.workspaceId}`, 'security')
+	const securityButton = (s: DigestSection) =>
+		t(language, 'brief.securityButton', { count: s.securityCount })
 
 	// ── Plain text, every block in the same order ──
 	const textQuestion = (q: DigestQuestion, s: DigestSection, block: string) => [
-		`- ${s.workspaceName}: ${q.title} (${askedLine(q, timezone)})`,
+		`- ${s.workspaceName}: ${q.title} (${askedLine(q, timezone, language)})`,
 		...buttonsOf(q, block).map((b) => `  ${b.label}: ${b.url}`),
 	]
 	const textSection = (s: DigestSection): string[] => {
-		const sec = securityLine(s, timezone)
+		const sec = securityLine(s, timezone, language)
 		const cards = multi ? [...s.gettingStarted, ...s.fresh, ...s.waiting] : null
 		return [
 			...(multi ? ['', s.workspaceName] : []),
 			...(s.securityCount > 0
-				? ['', sec.label, sec.title, `${SECURITY_BUTTON}: ${securityUrl(s)}`]
+				? ['', sec.label, sec.title, `${securityButton(s)}: ${securityUrl(s)}`]
 				: []),
 			...(cards
 				? cards.flatMap((q) => ['', ...textQuestion(q, s, 'waiting')])
@@ -251,34 +245,48 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 						...(s.gettingStarted.length > 0
 							? [
 									'',
-									'Getting started',
-									GETTING_STARTED_LINE,
+									t(language, 'brief.gettingStarted'),
+									t(language, 'brief.gettingStartedLine'),
 									...s.gettingStarted.flatMap((q) => textQuestion(q, s, 'waiting')),
 								]
 							: []),
 						...(s.fresh.length > 0
-							? ['', 'New since yesterday', ...s.fresh.flatMap((q) => textQuestion(q, s, 'new'))]
+							? [
+									'',
+									t(language, 'brief.newSince'),
+									...s.fresh.flatMap((q) => textQuestion(q, s, 'new')),
+								]
 							: []),
 						...(s.waiting.length > 0
-							? ['', 'Waiting on you', ...s.waiting.flatMap((q) => textQuestion(q, s, 'waiting'))]
+							? [
+									'',
+									t(language, 'brief.waitingOnYou'),
+									...s.waiting.flatMap((q) => textQuestion(q, s, 'waiting')),
+								]
 							: []),
 					]),
-			...(s.same.length > 0 ? ['', ...s.same.map(sameText)] : []),
+			...(s.same.length > 0 ? ['', ...s.same.map((row) => sameText(row, language))] : []),
 			...(s.more > 0
-				? ['', `${moreText(s.more, s.workspaceName)}: ${homeUrl(s.workspaceId, 'more')}`]
+				? ['', `${moreText(s.more, s.workspaceName, language)}: ${homeUrl(s.workspaceId, 'more')}`]
 				: []),
-			...(s.mentions ? ['', mentionsText(s.mentions)] : []),
+			...(s.mentions ? ['', mentionsText(s.mentions, language)] : []),
 		]
 	}
 	const openUrl = (s: { workspaceId: string }) => homeUrl(s.workspaceId, 'summary')
-	const reason = multi ? `${sections.length} workspaces` : (anchor?.workspaceName ?? 'Maskin')
+	const reason = multi
+		? t(language, 'brief.workspacesCount', { count: sections.length })
+		: (anchor?.workspaceName ?? 'Maskin')
 	const because =
 		digest.securityCount > 0
-			? 'a security item needs you'
+			? t(language, 'brief.because.security')
 			: digest.waitingCount > 0
-				? 'questions wait on you'
-				: 'something moved'
-	const footerNote = `${weekly ? 'You get this once a week, at' : 'You get this at'} ${input.sendTime} because ${because} in ${reason}.`
+				? t(language, 'brief.because.waiting')
+				: t(language, 'brief.because.moved')
+	const footerNote = t(language, weekly ? 'brief.footerWeekly' : 'brief.footerDaily', {
+		time: input.sendTime,
+		because,
+		reason,
+	})
 	const settingsUrl = anchor
 		? link(`/${anchor.workspaceId}/settings/notifications`, 'footer')
 		: appUrl
@@ -286,6 +294,7 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 	const briefing = briefingBlockParts(digest.briefing ?? { lastDay: null, goals: [] }, {
 		timezone,
 		urlFor: (path) => link(path, 'goals'),
+		language,
 	})
 
 	// Done on their own: owners and admins only (the loader leaves it null for anyone else). The
@@ -294,6 +303,7 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		timezone,
 		urlFor: (path: string) => link(path, 'auto-actions'),
 		moreUrl: autoActionsMoreUrl(digest, homeUrl),
+		language,
 	}
 	const autoActionsTextLines = autoActionsText(digest.autoActions, autoActionArgs)
 	const autoActionsBlocks = autoActionsHtml(digest.autoActions, autoActionArgs)
@@ -307,31 +317,32 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		...(autoActionsTextLines.length > 0 ? ['', ...autoActionsTextLines] : []),
 		...(briefing.goals.text.length > 0 ? ['', ...briefing.goals.text] : []),
 		...(digest.hiddenSections > 0
-			? [
-					'',
-					`${digest.hiddenSections} more ${digest.hiddenSections === 1 ? 'workspace has' : 'workspaces have'} something for you.`,
-				]
+			? ['', t(language, 'brief.hiddenWorkspaces', { count: digest.hiddenSections })]
 			: []),
 		'',
-		...opens.map((s) => `Open ${s.workspaceName}: ${openUrl(s)}`),
+		...opens.map(
+			(s) => `${t(language, 'brief.open', { workspace: s.workspaceName })}: ${openUrl(s)}`,
+		),
 		...(pick
 			? [
 					'',
-					'Marketplace pick',
+					t(language, 'digest.pickHeading'),
 					`- ${pick.name}: ${pickDescription}`,
-					`- Why you see this: ${pick.why}`,
-					'- Setup and cost are on its Marketplace page.',
-					`See the flow: ${pick.url}`,
-					`Not useful: ${pick.dismissUrl}`,
+					`- ${t(language, 'digest.pickWhyLine', { why: pick.why })}`,
+					`- ${t(language, 'digest.pickCost')}`,
+					`${t(language, 'digest.pickSee')}: ${pick.url}`,
+					`${t(language, 'digest.pickDismiss')}: ${pick.dismissUrl}`,
 				]
 			: []),
 		'',
 		footerNote,
 		...(input.feedbackYesUrl && input.feedbackNoUrl
-			? [`Was this useful? Yes: ${input.feedbackYesUrl} No: ${input.feedbackNoUrl}`]
+			? [
+					`${t(language, 'brief.wasUseful')} ${t(language, 'brief.yes')}: ${input.feedbackYesUrl} ${t(language, 'brief.no')}: ${input.feedbackNoUrl}`,
+				]
 			: []),
-		`Change when: ${settingsUrl}`,
-		`Stop these emails: ${stopUrl}`,
+		`${t(language, 'brief.changeWhen')}: ${settingsUrl}`,
+		`${t(language, 'layout.stop')}: ${stopUrl}`,
 	].join('\n')
 
 	// ── HTML ──
@@ -339,11 +350,11 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		questionCard({
 			workspace: s.workspaceName,
 			title: q.title,
-			posted: askedLine(q, timezone),
+			posted: askedLine(q, timezone, language),
 			buttons: buttonsOf(q, block),
 		})
 	const htmlSection = (s: DigestSection): string[] => {
-		const sec = securityLine(s, timezone)
+		const sec = securityLine(s, timezone, language)
 		return [
 			...(multi ? [blockTitle(s.workspaceName)] : []),
 			...(s.securityCount > 0
@@ -351,9 +362,9 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 						securityCard({
 							label: sec.label,
 							title: sec.title,
-							line: `Details are in ${s.workspaceName}, not in this email.`,
+							line: t(language, 'brief.securityDetails', { workspace: s.workspaceName }),
 							url: securityUrl(s),
-							buttonLabel: s.securityCount === 1 ? SECURITY_BUTTON : 'Open the security items',
+							buttonLabel: securityButton(s),
 						}),
 					]
 				: []),
@@ -366,29 +377,34 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 				: [
 						...(s.gettingStarted.length > 0
 							? [
-									blockTitle('Getting started'),
-									greyLine(GETTING_STARTED_LINE, 0),
+									blockTitle(t(language, 'brief.gettingStarted')),
+									greyLine(t(language, 'brief.gettingStartedLine'), 0),
 									...s.gettingStarted.map((q) => htmlQuestion(q, s, 'waiting')),
 								]
 							: []),
 						...(s.fresh.length > 0
 							? [
-									blockTitle('New since yesterday'),
+									blockTitle(t(language, 'brief.newSince')),
 									...s.fresh.map((q) => htmlQuestion(q, s, 'new')),
 								]
 							: []),
 						...(s.waiting.length > 0
 							? [
-									blockTitle('Waiting on you'),
+									blockTitle(t(language, 'brief.waitingOnYou')),
 									...s.waiting.map((q) => htmlQuestion(q, s, 'waiting')),
 								]
 							: []),
 					]),
-			...s.same.map((row, i) => greyLine(sameText(row), i === 0 ? 16 : 4)),
+			...s.same.map((row, i) => greyLine(sameText(row, language), i === 0 ? 16 : 4)),
 			...(s.more > 0
-				? [moreWaitingLink(homeUrl(s.workspaceId, 'more'), moreText(s.more, s.workspaceName))]
+				? [
+						moreWaitingLink(
+							homeUrl(s.workspaceId, 'more'),
+							moreText(s.more, s.workspaceName, language),
+						),
+					]
 				: []),
-			...(s.mentions ? [greyLine(mentionsText(s.mentions), s.more > 0 ? 0 : 12)] : []),
+			...(s.mentions ? [greyLine(mentionsText(s.mentions, language), s.more > 0 ? 0 : 12)] : []),
 		]
 	}
 	const blocks = [
@@ -399,31 +415,34 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		...autoActionsBlocks,
 		...briefing.goals.html,
 		...(digest.hiddenSections > 0
+			? [greyLine(t(language, 'brief.hiddenWorkspaces', { count: digest.hiddenSections }), 16)]
+			: []),
+		...(anchor
 			? [
-					greyLine(
-						`${digest.hiddenSections} more ${digest.hiddenSections === 1 ? 'workspace has' : 'workspaces have'} something for you.`,
-						16,
+					brandButton(
+						openUrl(anchor),
+						t(language, 'brief.open', { workspace: anchor.workspaceName }),
+						24,
 					),
 				]
 			: []),
-		...(anchor ? [brandButton(openUrl(anchor), `Open ${anchor.workspaceName}`, 24)] : []),
 		...opens
 			.slice(1)
 			.map(
 				(s) =>
-					`<p style="margin: 4px 0 0;">${brandLink(openUrl(s), `Open ${s.workspaceName}`)}</p>`,
+					`<p style="margin: 4px 0 0;">${brandLink(openUrl(s), t(language, 'brief.open', { workspace: s.workspaceName }))}</p>`,
 			),
 		...(pick
 			? [
-					sectionHeading('Marketplace pick'),
+					sectionHeading(t(language, 'digest.pickHeading')),
 					softBox([
 						`${pick.name}: ${pickDescription}`,
-						`Why you see this: ${pick.why}`,
-						'Setup and cost are on its Marketplace page.',
+						t(language, 'digest.pickWhyLine', { why: pick.why }),
+						t(language, 'digest.pickCost'),
 					]),
 					linkRow([
-						{ url: pick.url, label: 'See the flow' },
-						{ url: pick.dismissUrl, label: 'Not useful' },
+						{ url: pick.url, label: t(language, 'digest.pickSee') },
+						{ url: pick.dismissUrl, label: t(language, 'digest.pickDismiss') },
 					]),
 				]
 			: []),
@@ -432,19 +451,20 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 		?.title
 	const preheader =
 		digest.securityCount > 0
-			? `${SECURITY_TITLE}${firstTitle ? `, ${firstTitle}` : ''}`
-			: (firstTitle ?? 'See what moved in Maskin.')
+			? `${t(language, 'brief.securityTitle', { count: 1 })}${firstTitle ? `, ${firstTitle}` : ''}`
+			: (firstTitle ?? t(language, 'brief.preheaderEmpty'))
 	const html = renderEmail({
 		preheader,
+		language,
 		blocks,
 		footerHtml: [
 			`${escapeHtml(footerNote)}<br>`,
 			input.feedbackYesUrl && input.feedbackNoUrl
-				? feedbackLine(input.feedbackYesUrl, input.feedbackNoUrl)
+				? feedbackLine(input.feedbackYesUrl, input.feedbackNoUrl, language)
 				: '',
 			footerLinks([
-				{ url: settingsUrl, label: 'Change when' },
-				{ url: stopUrl, label: 'Stop these emails' },
+				{ url: settingsUrl, label: t(language, 'brief.changeWhen') },
+				{ url: stopUrl, label: t(language, 'layout.stop') },
 			]),
 		].join(''),
 	})

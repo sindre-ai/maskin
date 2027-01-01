@@ -5,7 +5,33 @@ public enum ListSearchKind: String, Sendable, CaseIterable {
 	case chats, items, flows, agents
 
 	/// The field's placeholder: "Search chats".
-	public var placeholder: String { "Search \(plural)" }
+	public var placeholder: String {
+		switch self {
+		case .chats: L10n.tr("Search chats")
+		case .items: L10n.tr("Search items")
+		case .flows: L10n.tr("Search flows")
+		case .agents: L10n.tr("Search agents")
+		}
+	}
+
+	/// The kind's name for people to read: "chats", "items", "flows", "agents".
+	var shownPlural: String {
+		switch self {
+		case .chats: L10n.tr("chats")
+		case .items: L10n.tr("items")
+		case .flows: L10n.tr("flows")
+		case .agents: L10n.tr("agents")
+		}
+	}
+
+	var shownSingular: String {
+		switch self {
+		case .chats: L10n.tr("chat")
+		case .items: L10n.tr("item")
+		case .flows: L10n.tr("flow")
+		case .agents: L10n.tr("agent")
+		}
+	}
 
 	/// "chats", "items", "flows", "agents".
 	public var plural: String { rawValue }
@@ -123,7 +149,9 @@ public enum ListSearchMenu {
 			}
 			let line: String? =
 				hits.isEmpty && !needle.isEmpty
-				? "Nothing in \(section.title.lowercased()) starts with \u{201C}@\(needle)\u{201D}." : nil
+				? L10n.tr(
+					"Nothing in {{section}} starts with \u{201C}@{{needle}}\u{201D}.",
+					["section": section.title.lowercased(), "needle": needle]) : nil
 			out.append(ListSearchMenuSection(id: section.id, title: section.title, options: hits, emptyLine: line))
 		}
 		return out
@@ -144,31 +172,39 @@ public enum ListSearchMenu {
 public enum ListSearchCopy {
 	/// "5 chats" with nothing typed, "2 of 6 items" with words or pills.
 	public static func countLine(kind: ListSearchKind, shown: Int, total: Int, narrowed: Bool) -> String {
-		if !narrowed { return "\(shown) \(noun(kind, shown))" }
-		return "\(shown) of \(total) \(noun(kind, total))"
+		if !narrowed { return L10n.tr("{{shown}} {{noun}}", ["shown": String(shown), "noun": noun(kind, shown)]) }
+		return L10n.tr(
+			"{{shown}} of {{total}} {{noun}}",
+			["shown": String(shown), "total": String(total), "noun": noun(kind, total)])
 	}
 
 	/// "chat" for one, "chats" for the rest.
 	private static func noun(_ kind: ListSearchKind, _ count: Int) -> String {
-		count == 1 ? String(kind.plural.dropLast()) : kind.plural
+		count == 1 ? kind.shownSingular : kind.shownPlural
 	}
 
 	/// "No chats match “xy”", or "No chats match these filters" when only pills are on.
 	public static func emptyTitle(kind: ListSearchKind, words: String) -> String {
 		let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
 		return typed.isEmpty
-			? "No \(kind.plural) match these filters" : "No \(kind.plural) match \u{201C}\(typed)\u{201D}"
+			? L10n.tr("No {{kind}} match these filters", ["kind": kind.shownPlural])
+			: L10n.tr("No {{kind}} match \u{201C}{{words}}\u{201D}", ["kind": kind.shownPlural, "words": typed])
 	}
 
-	public static let emptyMessage =
-		"Check the spelling, use fewer words or clear the filters. Search everything looks in chats, flows, items and people."
+	public static var emptyMessage: String {
+		L10n.tr(
+			"Check the spelling, use fewer words or clear the filters. Search everything looks in chats, flows, items and people.")
+	}
 
-	public static let handoffSubtitle = "Chats, flows, items and people, with the filters of the Search page"
+	public static var handoffSubtitle: String {
+		L10n.tr("Chats, flows, items and people, with the filters of the Search page")
+	}
 
 	/// "Search everything for “words”", or "Search everything" with pills alone.
 	public static func handoffTitle(words: String) -> String {
 		let typed = words.trimmingCharacters(in: .whitespacesAndNewlines)
-		return typed.isEmpty ? "Search everything" : "Search everything for \u{201C}\(typed)\u{201D}"
+		return typed.isEmpty
+			? L10n.tr("Search everything") : L10n.tr("Search everything for \u{201C}{{words}}\u{201D}", ["words": typed])
 	}
 
 }
@@ -176,9 +212,12 @@ public enum ListSearchCopy {
 /// The Chats list's pills as the filter words the server search reads (`is:`, `team:`, `with:`).
 public enum ChatListSearchQuery {
 	/// The values the Show section offers: the chips plus Archived.
-	public static let showValues: [(String, String)] = [
-		("unread", "Unread"), ("working", "Working"), ("later", "Later"), ("archived", "Archived"),
-	]
+	public static var showValues: [(String, String)] {
+		[
+			("unread", L10n.tr("Unread")), ("working", L10n.tr("Working")), ("later", L10n.tr("Later")),
+			("archived", L10n.tr("Archived")),
+		]
+	}
 
 	/// The operator word for one pill: `is:unread`, `team:"Sales"`, `with:"Ada"`.
 	public static func operatorWord(for pill: ListSearchPill) -> String? {

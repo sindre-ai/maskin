@@ -21,7 +21,9 @@ struct AppLockView: View {
 	nonisolated static func subtitle(_ biometry: String?, _ workspace: String?) -> String {
 		let name = workspace?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 		let target = name.isEmpty ? "Maskin" : name
-		return biometry.map { "Use \($0) to open \(target)." } ?? "Enter your passcode to open \(target)."
+		return biometry.map {
+			L10n.tr("Use {{biometry}} to open {{workspace}}.", ["biometry": $0, "workspace": target])
+		} ?? L10n.tr("Enter your passcode to open {{workspace}}.", ["workspace": target])
 	}
 
 	var body: some View {
@@ -32,14 +34,21 @@ struct AppLockView: View {
 					.maskinText(.largeTitle)
 					.foregroundStyle(MaskinColor.ink)
 					.accessibilityAddTraits(.isHeader)
-				Text(lastAttemptFailed ? "Couldn't unlock. Try again." : Self.subtitle(biometryName, workspaceName))
-					.maskinText(.body)
-					.foregroundStyle(MaskinColor.ink4)
-					.multilineTextAlignment(.center)
-				Button(biometryName.map { "Unlock with \($0)" } ?? "Unlock with passcode", action: onUnlock)
-					.buttonStyle(PrimaryActionButtonStyle())
-					.disabled(isAuthenticating)
-					.frame(maxWidth: 280)
+				Text(
+					lastAttemptFailed
+						? L10n.tr("Couldn't unlock. Try again.") : Self.subtitle(biometryName, workspaceName)
+				)
+				.maskinText(.body)
+				.foregroundStyle(MaskinColor.ink4)
+				.multilineTextAlignment(.center)
+				Button(
+					biometryName.map { L10n.tr("Unlock with {{biometry}}", ["biometry": $0]) }
+						?? L10n.tr("Unlock with passcode"),
+					action: onUnlock
+				)
+				.buttonStyle(PrimaryActionButtonStyle())
+				.disabled(isAuthenticating)
+				.frame(maxWidth: 280)
 			}
 		}
 		.padding(.horizontal, MaskinSpace.s12)

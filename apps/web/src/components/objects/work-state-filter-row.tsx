@@ -5,13 +5,14 @@ import {
 	WORK_STATE_ORDER,
 	type WorkStateCounts,
 } from '@/lib/work-state-filter'
+import { useTranslation } from 'react-i18next'
 
 export type WorkStateScope = 'all' | 'bet' | 'task'
 
-const SCOPES: Array<{ value: WorkStateScope; label: string }> = [
-	{ value: 'all', label: 'All' },
-	{ value: 'bet', label: 'Bets' },
-	{ value: 'task', label: 'Tasks' },
+const SCOPES: Array<{ value: WorkStateScope; labelKey: string }> = [
+	{ value: 'all', labelKey: 'workStateFilter.all' },
+	{ value: 'bet', labelKey: 'workStateFilter.bets' },
+	{ value: 'task', labelKey: 'workStateFilter.tasks' },
 ]
 
 function Chip({
@@ -59,20 +60,25 @@ export function WorkStateFilterRow({
 	onStateChange: (state: BetStatusState | undefined) => void
 	counts: WorkStateCounts | undefined
 }) {
+	const { t } = useTranslation('objects')
 	return (
 		<div className="mb-2 flex flex-none flex-wrap items-center gap-x-4 gap-y-1.5">
 			<fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-1 border-0 p-0">
-				<legend className="sr-only">Item type</legend>
-				{SCOPES.map((s) => (
-					<Chip key={s.value} pressed={scope === s.value} onClick={() => onScopeChange(s.value)}>
-						{s.label}
+				<legend className="sr-only">{t('workStateFilter.itemType')}</legend>
+				{SCOPES.map((scopeOption) => (
+					<Chip
+						key={scopeOption.value}
+						pressed={scope === scopeOption.value}
+						onClick={() => onScopeChange(scopeOption.value)}
+					>
+						{t(scopeOption.labelKey)}
 					</Chip>
 				))}
 			</fieldset>
 			<fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-1 border-0 p-0">
-				<legend className="sr-only">Work state</legend>
+				<legend className="sr-only">{t('workStateFilter.workState')}</legend>
 				<Chip pressed={state === undefined} onClick={() => onStateChange(undefined)}>
-					Any state
+					{t('workStateFilter.anyState')}
 				</Chip>
 				{WORK_STATE_ORDER.map((s) => (
 					<Chip
@@ -84,7 +90,11 @@ export function WorkStateFilterRow({
 						{counts && <span className="tabular-nums text-muted-foreground">{counts[s]}</span>}
 					</Chip>
 				))}
-				{counts && <span className="ml-1 text-xs text-muted-foreground">in this list</span>}
+				{counts && (
+					<span className="ml-1 text-xs text-muted-foreground">
+						{t('workStateFilter.inThisList')}
+					</span>
+				)}
 			</fieldset>
 		</div>
 	)

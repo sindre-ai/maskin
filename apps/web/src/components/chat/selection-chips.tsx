@@ -2,6 +2,7 @@ import type { ChatSelection } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
 import { AtSign, Bell, Box, FileText, X } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export interface SelectionChipsProps {
 	selection: ChatSelection
@@ -37,6 +38,7 @@ export function SelectionChips({
 	readOnly = false,
 	className,
 }: SelectionChipsProps) {
+	const { t } = useTranslation('chats')
 	const hasAgents = selection.agents.length > 0
 	const hasObjects = selection.objects.length > 0
 	const hasNotifications = selection.notifications.length > 0
@@ -46,7 +48,7 @@ export function SelectionChips({
 	return (
 		<ul
 			className={cn('flex list-none flex-wrap items-center gap-1 p-0', className)}
-			aria-label="Selected context"
+			aria-label={t('selectionChips.selectedContext')}
 		>
 			{selection.agents.map((agentId) => {
 				const label = selection.agentNames[agentId]?.trim() || agentId
@@ -57,7 +59,7 @@ export function SelectionChips({
 						icon={<AtSign size={12} aria-hidden />}
 						label={label}
 						onRemove={() => onRemoveAgent(agentId)}
-						removeLabel={`Remove mention ${label}`}
+						removeLabel={t('selectionChips.removeMention', { label })}
 						variant={isSelf ? 'self' : 'default'}
 						readOnly={readOnly}
 					/>
@@ -71,7 +73,7 @@ export function SelectionChips({
 						icon={<Box size={12} aria-hidden />}
 						label={label}
 						onRemove={() => onRemoveObject(object.id)}
-						removeLabel={`Remove ${label}`}
+						removeLabel={t('selectionChips.remove', { label })}
 						readOnly={readOnly}
 					/>
 				)
@@ -84,7 +86,7 @@ export function SelectionChips({
 						icon={<Bell size={12} aria-hidden />}
 						label={label}
 						onRemove={() => onRemoveNotification(notification.id)}
-						removeLabel={`Remove ${label}`}
+						removeLabel={t('selectionChips.remove', { label })}
 						readOnly={readOnly}
 					/>
 				)
@@ -95,7 +97,7 @@ export function SelectionChips({
 					icon={<FileText size={12} aria-hidden />}
 					label={file.name}
 					onRemove={() => onRemoveFile(file.fileId)}
-					removeLabel={`Remove ${file.name}`}
+					removeLabel={t('selectionChips.remove', { label: file.name })}
 					readOnly={readOnly}
 				/>
 			))}

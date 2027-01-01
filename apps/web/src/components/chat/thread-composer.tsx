@@ -17,10 +17,11 @@ import {
 	EMPTY_CHAT_SELECTION,
 	chatSelectionReducer,
 } from '@/lib/chat-selection'
-import { type ComposerCue, NEUTRAL_PLACEHOLDER, deriveComposerCue } from '@/lib/composer-cue'
+import { type ComposerCue, deriveComposerCue, neutralPlaceholder } from '@/lib/composer-cue'
 import { findLastEditableMessage } from '@/lib/last-editable-message'
 import { MESSAGE_MAX_MENTIONS } from '@maskin/shared'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const BOOTING_STATUSES = new Set(['pending', 'starting', 'queued'])
 
@@ -76,6 +77,7 @@ export function ThreadComposer({
 	onEscape,
 	reply,
 }: ThreadComposerProps) {
+	const { t } = useTranslation('chats')
 	const [selection, dispatch] = useReducer(chatSelectionReducer, EMPTY_CHAT_SELECTION)
 	const { hold, undo, isHeld } = useUndoSend(conversationId)
 	// Undo puts the held text back through the composer's own fill request. The parent's
@@ -219,11 +221,11 @@ export function ThreadComposer({
 					})
 				}
 			} catch (err) {
-				setError(err instanceof Error ? err.message : 'Failed to send message')
+				setError(err instanceof Error ? err.message : t('threadComposer.failedToSendMessage'))
 				throw err
 			}
 		},
-		[selection, sendMessage, self?.id, reply, hold, conversationId, workspaceId],
+		[selection, sendMessage, self?.id, reply, hold, conversationId, workspaceId, t],
 	)
 
 	// Name who you are answering (mockup 7850). "Message this conversation"
@@ -236,17 +238,17 @@ export function ThreadComposer({
 		firstMentionName ?? conversation?.participants.find((p) => p.actorId !== self?.id)?.actorName
 	const todaysPlaceholder = reply
 		? firstMentionName
-			? `Reply to ${firstMentionName}…`
-			: 'Reply…'
+			? t('threadComposer.replyToName', { name: firstMentionName })
+			: t('threadComposer.reply')
 		: counterpart
-			? `Reply to ${counterpart}…`
-			: 'Message… @ mention'
+			? t('threadComposer.replyToName', { name: counterpart })
+			: t('threadComposer.messageMention')
 
 	// Group-chat cue (3 or more active participants). While a needed answer is still
 	// loading it is the neutral placeholder; the box itself is never disabled.
 	// In a small chat the cue is null and today's text stays.
 	const cue = useMemo<ComposerCue | null>(() => {
-		if (!conversation) return { placeholder: NEUTRAL_PLACEHOLDER }
+		if (!conversation) return { placeholder: neutralPlaceholder() }
 		const joiningAgents: ConversationParticipantResponse[] = []
 		for (const id of selection.agents) {
 			if (conversation.participants.some((p) => p.actorId === id)) continue
@@ -290,7 +292,9 @@ export function ThreadComposer({
 	}, [onEditLast, reply, messagesQuery.data, self?.id])
 	const placeholder = reply ? todaysPlaceholder : (cue?.placeholder ?? todaysPlaceholder)
 	const recipientLabel = firstMentionName ?? counterpart
-	const expandTitle = recipientLabel ? `Message ${recipientLabel}` : 'Message'
+	const expandTitle = recipientLabel
+		? t('threadComposer.messageName', { name: recipientLabel })
+		: t('threadComposer.message')
 
 	return (
 		<>
@@ -316,7 +320,9 @@ export function ThreadComposer({
 				// The accessible name stays constant while the visible placeholder
 				// names the counterpart — a name that changed with the thread's lead
 				// would make the same control a different control to a screen reader.
-				textareaLabel={reply ? 'Reply in thread' : 'Message this conversation'}
+				textareaLabel={
+					reply ? t('threadComposer.replyInThread') : t('threadComposer.messageThisConversation')
+				}
 				draftKey={reply ? `${conversationId}:reply:${reply.rootId}` : conversationId}
 				fillRequest={fillRequest}
 				fileDrop={fileDrop}

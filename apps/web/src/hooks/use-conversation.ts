@@ -5,6 +5,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from '@tanstack/react-query'
+import i18n from 'i18next'
 import { toast } from 'sonner'
 import { trackSindreMessageSent } from '../lib/analytics'
 import type {
@@ -208,7 +209,7 @@ export function useSendMessage(hookConversationId: string, hookWorkspaceId: stri
 				id: tempId,
 				conversationId: id,
 				actorId: actor?.id ?? '',
-				actorName: actor?.name ?? 'You',
+				actorName: actor?.name ?? i18n.t('chats:useConversation.you'),
 				actorType: 'human',
 				kind: 'message',
 				content: data.content,
@@ -240,7 +241,7 @@ export function useSendMessage(hookConversationId: string, hookWorkspaceId: stri
 		onError: (err, _vars, ctx) => {
 			if (!ctx) return
 			for (const [key, cache] of ctx.snapshots) queryClient.setQueryData(key, cache)
-			toast.error(errorSentence(err, 'Failed to send message'))
+			toast.error(errorSentence(err, i18n.t('chats:useConversation.failedToSendMessage')))
 		},
 		onSuccess: (message, vars, ctx) => {
 			const { id } = targetOf(vars)
@@ -317,7 +318,7 @@ export function useEditMessage(id: string, workspaceId: string) {
 		onError: (err, _vars, ctx) => {
 			if (!ctx) return
 			for (const [key, cache] of ctx.snapshots) queryClient.setQueryData(key, cache)
-			toast.error(errorSentence(err, 'Failed to edit message'))
+			toast.error(errorSentence(err, i18n.t('chats:useConversation.failedToEditMessage')))
 		},
 		onSuccess: (message) => {
 			const snapshots = queryClient.getQueriesData<InfiniteData<MessagesListResponse>>({
@@ -345,11 +346,12 @@ export function useRetryMessage(id: string, workspaceId: string) {
 		mutationFn: ({ messageId, agentId }) =>
 			api.conversations.retryMessage(id, workspaceId, messageId, agentId),
 		onSuccess: () => {
-			toast.success('Asked the agents to respond')
+			toast.success(i18n.t('chats:useConversation.askedAgentsToRespond'))
 		},
 		onError: (error) => {
 			// A viewer's refused retry already got the shared message.
-			if (!isViewerRefusal(error)) toast.error(errorSentence(error, 'Failed to retry'))
+			if (!isViewerRefusal(error))
+				toast.error(errorSentence(error, i18n.t('chats:useConversation.failedToRetry')))
 		},
 	})
 }
@@ -360,7 +362,7 @@ export function useAddConversationParticipants(id: string, workspaceId: string) 
 		mutationFn: (actorIds: string[]) =>
 			api.conversations.addParticipants(id, workspaceId, actorIds),
 		onError: (err) => {
-			toast.error(errorSentence(err, 'Failed to add participants'))
+			toast.error(errorSentence(err, i18n.t('chats:useConversation.failedToAddParticipants')))
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.detail(id) })
@@ -373,7 +375,7 @@ export function useRemoveConversationParticipant(id: string, workspaceId: string
 	return useMutation({
 		mutationFn: (actorId: string) => api.conversations.removeParticipant(id, actorId, workspaceId),
 		onError: (err) => {
-			toast.error(errorSentence(err, 'Failed to remove participant'))
+			toast.error(errorSentence(err, i18n.t('chats:useConversation.failedToRemoveParticipant')))
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.detail(id) })

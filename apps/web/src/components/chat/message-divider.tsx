@@ -1,12 +1,15 @@
 import { cn } from '@/lib/cn'
 import { startOfDay } from '@/lib/conversation-groups'
+import { uiLocale } from '@/lib/ui-language'
+import type { TFunction } from 'i18next'
+import { useTranslation } from 'react-i18next'
 
-function formatDayLabel(date: Date): string {
+function formatDayLabel(date: Date, t: TFunction): string {
 	const now = new Date()
 	const diffDays = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000)
-	if (diffDays === 0) return 'Today'
-	if (diffDays === 1) return 'Yesterday'
-	return date.toLocaleDateString(undefined, {
+	if (diffDays === 0) return t('messageDivider.today')
+	if (diffDays === 1) return t('messageDivider.yesterday')
+	return date.toLocaleDateString(uiLocale(), {
 		month: 'long',
 		day: 'numeric',
 		...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
@@ -24,7 +27,8 @@ export function MessageDivider({
 	label,
 	tone = 'default',
 }: { date?: string | null; label?: string; tone?: 'default' | 'brand' }) {
-	const text = label ?? formatDayLabel(date ? new Date(date) : new Date())
+	const { t } = useTranslation('chats')
+	const text = label ?? formatDayLabel(date ? new Date(date) : new Date(), t)
 	return (
 		<div className="flex items-center gap-2.5 py-2">
 			<div className={cn('h-px flex-1', tone === 'brand' ? 'bg-brand/40' : 'bg-border')} />

@@ -36,7 +36,7 @@ public struct ToolServerDraft: Equatable, Sendable {
 
 	/// The sentence shown beside the form when the key and the URL do not go together.
 	public var keyProblem: String? {
-		keyNeedsHTTPS ? "A key can only be sent to an https address." : nil
+		keyNeedsHTTPS ? L10n.tr("A key can only be sent to an https address.") : nil
 	}
 
 	public var isValid: Bool {
@@ -89,7 +89,7 @@ public final class AddToolServerStore {
 			try await api.add(draft, idempotencyKey: UUID().uuidString)
 			didAdd = true
 		} catch {
-			self.error = (error as? SettingsError)?.message ?? "Couldn't add the tool server."
+			self.error = (error as? SettingsError)?.message ?? L10n.tr("Couldn't add the tool server.")
 		}
 	}
 }
@@ -102,8 +102,8 @@ public struct APIToolServersSource: ToolServersAPI {
 		let (data, status) = try await http.send(
 			"POST", "api/custom-mcp-servers", body: try draft.requestBody(), key: idempotencyKey)
 		guard status == 201 else {
-			if status == 409 { throw SettingsError("A tool server with that name already exists.") }
-			throw SettingsHTTP.error(status: status, data: data, fallback: "Couldn't add the tool server.")
+			if status == 409 { throw SettingsError(L10n.tr("A tool server with that name already exists.")) }
+			throw SettingsHTTP.error(status: status, data: data, fallback: L10n.tr("Couldn't add the tool server."))
 		}
 	}
 }

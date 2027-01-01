@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 import type { FlowPeriod } from '@/lib/flow-period'
 import type { ActorListItem, LoopSummary } from '@maskin/shared'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Loop-detail "TARGETS & OWNERS" section (bet D5). Renders one `<TargetCard>`
@@ -33,15 +34,20 @@ export function TargetsAndOwners({
 	failed?: boolean
 	onRetry?: () => void
 }) {
+	const { t } = useTranslation('agents')
 	if (!loop.targets || loop.targets.length === 0) return null
 
 	const actorById = new Map<string, ActorListItem>((actors ?? []).map((a) => [a.id, a] as const))
-	const showPicker = Boolean(period && onPeriodChange && loop.targets.some((t) => t.windowed))
+	const showPicker = Boolean(
+		period && onPeriodChange && loop.targets.some((target) => target.windowed),
+	)
 
 	return (
-		<section aria-label="Targets and owners">
+		<section aria-label={t('flow.targets.aria')}>
 			<div className="flex items-center justify-between gap-3">
-				<h2 className="px-1 text-[13px] font-semibold text-muted-foreground">Targets</h2>
+				<h2 className="px-1 text-[13px] font-semibold text-muted-foreground">
+					{t('flow.targets.title')}
+				</h2>
 				{showPicker && period && onPeriodChange && (
 					<PeriodPicker value={period} onChange={onPeriodChange} />
 				)}
@@ -51,10 +57,10 @@ export function TargetsAndOwners({
 					role="alert"
 					className="mt-3 flex items-center gap-2 px-1 text-[13px] text-muted-foreground"
 				>
-					Couldn't load numbers for this period.
+					{t('flow.targets.loadFailed')}
 					{onRetry && (
 						<Button variant="outline" size="sm" onClick={onRetry}>
-							Try again
+							{t('flow.targets.tryAgain')}
 						</Button>
 					)}
 				</p>

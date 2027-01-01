@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn'
 import { nextUnreadThread, unreadThreadsOldestFirst } from '@/lib/message-threads'
 import { Check, ChevronDown, MessageSquare } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** How long the ring on a chip stays before it fades (the fade itself is the chip's own 1s). */
 const RING_HOLD_MS = 800
@@ -40,6 +41,7 @@ export function NewRepliesStrip({
 	/** Opens a thread whose chip is not in the loaded part of the chat. */
 	onOpenThread: (rootId: number) => void
 }) {
+	const { t } = useTranslation('leftovers')
 	const { data, isLoading, isError, refetch } = useReplyThreads(workspaceId, { conversationId })
 	const markRead = useMarkThreadRead(conversationId, workspaceId)
 	const lastVisited = useRef<number | null>(null)
@@ -70,7 +72,7 @@ export function NewRepliesStrip({
 				data-testid="new-replies-strip-error"
 				className="mx-[var(--chat-gut)] mb-2 flex items-center gap-2 rounded-lg bg-status-failed-bg px-3 py-1.5 text-[13px] text-status-failed-text"
 			>
-				<span className="min-w-0 flex-1 truncate">Couldn't load threads.</span>
+				<span className="min-w-0 flex-1 truncate">{t('leftovers:mergechat.strip.loadFailed')}</span>
 				<Button
 					type="button"
 					variant="link"
@@ -78,7 +80,7 @@ export function NewRepliesStrip({
 					className="h-auto p-0 text-[13px] font-semibold text-status-failed-text pointer-coarse:min-h-11"
 					onClick={() => refetch()}
 				>
-					Retry
+					{t('leftovers:mergechat.strip.retry')}
 				</Button>
 			</output>
 		)
@@ -93,8 +95,7 @@ export function NewRepliesStrip({
 		repliers.set(actor.actorId, { id: actor.actorId, name: actor.actorName, type: actor.actorType })
 	}
 	const who = [...repliers.values()].slice(0, 3)
-	const text =
-		unread.length === 1 ? '1 thread with new replies' : `${unread.length} threads with new replies`
+	const text = t('leftovers:mergechat.strip.threadsWithNew', { count: unread.length })
 
 	const goNext = () => {
 		const target = nextUnreadThread(unread, lastVisited.current)
@@ -145,22 +146,22 @@ export function NewRepliesStrip({
 				variant="ghost"
 				size="sm"
 				className="h-6 shrink-0 gap-1 px-2 text-[11.5px] font-semibold text-brand-subtle-foreground hover:bg-brand/10 hover:text-brand-subtle-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
-				aria-label="Next thread with new replies"
+				aria-label={t('leftovers:mergechat.strip.nextAria')}
 				onClick={goNext}
 			>
 				<ChevronDown size={14} aria-hidden />
-				<span className="max-sm:sr-only">Next</span>
+				<span className="max-sm:sr-only">{t('leftovers:mergechat.strip.next')}</span>
 			</Button>
 			<Button
 				type="button"
 				variant="ghost"
 				size="sm"
 				className="h-6 shrink-0 gap-1 px-2 text-[11.5px] font-medium text-brand-subtle-foreground hover:bg-brand/10 hover:text-brand-subtle-foreground pointer-coarse:h-11 pointer-coarse:min-w-11"
-				aria-label="Mark all read"
+				aria-label={t('leftovers:mergechat.strip.markAllRead')}
 				onClick={markAll}
 			>
 				<Check size={14} aria-hidden />
-				<span className="max-sm:sr-only">Mark all read</span>
+				<span className="max-sm:sr-only">{t('leftovers:mergechat.strip.markAllRead')}</span>
 			</Button>
 		</output>
 	)

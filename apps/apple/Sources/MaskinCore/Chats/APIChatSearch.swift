@@ -34,9 +34,9 @@ public struct APIChatSearch: ChatSearching {
 			status = (response as? HTTPURLResponse)?.statusCode ?? 0
 		} catch {
 			if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
-			throw ChatsError("Couldn't reach Maskin. Check your connection and try again.")
+			throw ChatsError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
-		guard status == 200 else { throw ChatsError("Couldn't search chats.", status: status) }
+		guard status == 200 else { throw ChatsError(L10n.tr("Couldn't search chats."), status: status) }
 		return try Self.decode(data)
 	}
 
@@ -80,7 +80,7 @@ public struct APIChatSearch: ChatSearching {
 	static func decode(_ data: Data) throws -> [ChatSearchHit] {
 		let response: Response
 		do { response = try JSONDecoder().decode(Response.self, from: data) } catch {
-			throw ChatsError("Maskin sent a reply this version can't read. Update the app and try again.")
+			throw ChatsError(L10n.tr("Maskin sent a reply this version can't read. Update the app and try again."))
 		}
 		return response.results.map { row in
 			ChatSearchHit(

@@ -94,11 +94,11 @@ struct MarketplaceContent: View {
 					FormError(notice).onTapGesture { store.notice = nil }
 				}
 				if !updates.isEmpty {
-					PageGroupLabel(text: "Update available")
+					PageGroupLabel(text: L10n.tr("Update available"))
 					PageCard(rows: updates.map(updateRow))
 				}
 				if !installed.isEmpty {
-					PageGroupLabel(text: "Installed")
+					PageGroupLabel(text: L10n.tr("Installed"))
 					PageCard(rows: installed.map(installedRow))
 				}
 				ForEach(groups) { group in
@@ -151,15 +151,15 @@ struct MarketplaceContent: View {
 		case .idle, .loading:
 			if store.catalog.isEmpty { LoadingSkeleton(rows: 4) }
 		case .failed(let message):
-			EmptyState(symbol: "wifi.exclamationmark", title: "Couldn't load the marketplace", message: message) {
+			EmptyState(symbol: "wifi.exclamationmark", title: L10n.tr("Couldn't load the marketplace"), message: message) {
 				Button("Try again") { Task { await store.load() } }.buttonStyle(.secondaryAction)
 			}
 		case .loaded:
 			if isEmpty {
 				if search.isEmpty {
 					EmptyState(
-						symbol: "square.grid.2x2", title: "Nothing here yet",
-						message: "The marketplace has no flows right now.")
+						symbol: "square.grid.2x2", title: L10n.tr("Nothing here yet"),
+						message: L10n.tr("The marketplace has no flows right now."))
 				} else {
 					ContentUnavailableView.search(text: search)
 				}
@@ -233,7 +233,7 @@ struct InstallBadge: View {
 			HStack(spacing: MaskinSpace.s2) {
 				Image(systemName: row.hasUpdate ? "arrow.up.circle.fill" : "checkmark")
 					.accessibilityHidden(true)
-				Text(row.hasUpdate ? "Update" : "Installed")
+				Text(row.hasUpdate ? L10n.tr("Update") : L10n.tr("Installed"))
 			}
 			.maskinText(.subhead)
 			.foregroundStyle(row.hasUpdate ? MaskinColor.sigInk : MaskinColor.doneFg)

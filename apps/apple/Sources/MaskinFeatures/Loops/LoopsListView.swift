@@ -72,7 +72,7 @@ struct LoopsListView: View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: MaskinSpace.s9) {
 				if !isLive {
-					OfflineBanner(message: "Live updates paused. Reconnecting…")
+					OfflineBanner(message: L10n.tr("Live updates paused. Reconnecting…"))
 				}
 				if let notice = store.notice {
 					FormError(notice).onTapGesture { store.notice = nil }
@@ -101,7 +101,7 @@ struct LoopsListView: View {
 	private func list(_ loops: [LoopSummary]) -> some View {
 		List(selection: $selection) {
 			if !isLive {
-				OfflineBanner(message: "Live updates paused. Reconnecting…")
+				OfflineBanner(message: L10n.tr("Live updates paused. Reconnecting…"))
 					.listRowInsets(EdgeInsets())
 					.listRowBackground(Color.clear)
 					.listRowSeparator(.hidden)
@@ -136,7 +136,7 @@ struct LoopsListView: View {
 						Button {
 							Task { await store.togglePause(loop.id) }
 						} label: {
-							Label(loop.isPaused ? "Resume" : "Pause", systemImage: loop.isPaused ? "play.fill" : "pause.fill")
+							Label(loop.isPaused ? L10n.tr("Resume") : L10n.tr("Pause"), systemImage: loop.isPaused ? "play.fill" : "pause.fill")
 						}
 						.tint(MaskinColor.ink3)
 					}
@@ -157,7 +157,7 @@ struct LoopsListView: View {
 		case .idle, .loading:
 			if store.loops.isEmpty { LoadingSkeleton(rows: 4).padding(MaskinSpace.s9) }
 		case .failed(let message):
-			EmptyState(symbol: "wifi.exclamationmark", title: "Couldn't load flows", message: message) {
+			EmptyState(symbol: "wifi.exclamationmark", title: L10n.tr("Couldn't load flows"), message: message) {
 				Button("Try again") { Task { await store.refresh() } }.buttonStyle(.secondaryAction)
 			}
 		case .loaded:
@@ -169,8 +169,8 @@ struct LoopsListView: View {
 						onSearchEverything: { onSearchEverything(search) })
 				} else if search.isEmpty {
 					EmptyState(
-						symbol: "arrow.triangle.2.circlepath", title: "No flows running",
-						message: "Ask the Chief of Staff to set one up. Nothing runs until you approve it."
+						symbol: "arrow.triangle.2.circlepath", title: L10n.tr("No flows running"),
+						message: L10n.tr("Ask the Chief of Staff to set one up. Nothing runs until you approve it.")
 					) {
 						Button("Build a flow in chat", action: onNew).buttonStyle(.primaryAction)
 					}
@@ -189,7 +189,7 @@ struct FlowTagChips: View {
 		if !tags.isEmpty {
 			ScrollView(.horizontal, showsIndicators: false) {
 				HStack(spacing: MaskinSpace.s4) {
-					AgentFilterChip(label: "All", selected: selection == nil) { selection = nil }
+					AgentFilterChip(label: L10n.tr("All"), selected: selection == nil) { selection = nil }
 					ForEach(tags, id: \.self) { tag in
 						AgentFilterChip(label: tag, selected: selection?.lowercased() == tag.lowercased()) {
 							selection = tag

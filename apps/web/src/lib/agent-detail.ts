@@ -1,5 +1,6 @@
 import { RUNNING_STATUSES, isRunning } from '@/lib/agent-status'
 import type { SessionResponse } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import type { SessionActiveRow } from '@maskin/shared'
 
 /** The tabs of the agent page, in the order they are drawn. `sessions` is retired: it opens Overview. */
@@ -91,15 +92,17 @@ export function describeStepAge(
 	const at = new Date(lastStepAt).getTime()
 	if (!Number.isFinite(at)) return null
 	const seconds = Math.max(0, Math.round((now - at) / 1000))
-	if (seconds < 60) return `${seconds}s ago`
+	if (seconds < 60) return i18n.t('leftovers:mergechat.agentDetail.secondsAgo', { n: seconds })
 	const minutes = Math.floor(seconds / 60)
-	if (minutes < 60) return `${minutes}m ago`
-	return `${Math.floor(minutes / 60)}h ago`
+	if (minutes < 60) return i18n.t('leftovers:mergechat.agentDetail.minutesAgo', { n: minutes })
+	return i18n.t('leftovers:mergechat.agentDetail.hoursAgo', { n: Math.floor(minutes / 60) })
 }
 
 /** "3 queued", or "Nothing queued". */
 export function describeQueue(count: number): string {
-	return count > 0 ? `${count} queued` : 'Nothing queued'
+	return count > 0
+		? i18n.t('leftovers:mergechat.agentDetail.queued', { count })
+		: i18n.t('leftovers:mergechat.agentDetail.nothingQueued')
 }
 
 /** The muted line under the agent's name: "7 skills · 8 tools · Prompt". Numbers wait for their data. */
@@ -108,11 +111,13 @@ export function describeSetupLine(counts: { skills?: number; tools?: number }): 
 	tools: string
 	prompt: string
 } {
-	const part = (n: number | undefined, one: string, many: string) =>
-		n === undefined ? many[0].toUpperCase() + many.slice(1) : `${n} ${n === 1 ? one : many}`
+	const part = (n: number | undefined, kind: 'skills' | 'tools') =>
+		n === undefined
+			? i18n.t(`leftovers:mergechat.agentDetail.${kind}Title`)
+			: i18n.t(`leftovers:mergechat.agentDetail.${kind}Count`, { count: n })
 	return {
-		skills: part(counts.skills, 'skill', 'skills'),
-		tools: part(counts.tools, 'tool', 'tools'),
-		prompt: 'Prompt',
+		skills: part(counts.skills, 'skills'),
+		tools: part(counts.tools, 'tools'),
+		prompt: i18n.t('leftovers:mergechat.agentDetail.prompt'),
 	}
 }

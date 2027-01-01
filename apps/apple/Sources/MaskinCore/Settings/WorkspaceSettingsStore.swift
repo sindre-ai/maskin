@@ -45,7 +45,7 @@ public final class WorkspaceSettingsStore {
 			await refreshWorkspaces()
 			return true
 		} catch {
-			self.error = (error as? SettingsError)?.message ?? "Couldn't rename the workspace."
+			self.error = (error as? SettingsError)?.message ?? L10n.tr("Couldn't rename the workspace.")
 			return false
 		}
 	}
@@ -64,7 +64,7 @@ public final class WorkspaceSettingsStore {
 			selectWorkspace(created.id)
 			return true
 		} catch {
-			self.error = (error as? SettingsError)?.message ?? "Couldn't create the workspace."
+			self.error = (error as? SettingsError)?.message ?? L10n.tr("Couldn't create the workspace.")
 			return false
 		}
 	}

@@ -4,6 +4,7 @@ import { NOTIFICATION_ENTITY } from '@/lib/foryou-feed'
 import { queryKeys } from '@/lib/query-keys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import i18n from '../lib/i18n'
 
 /**
  * Live list of subscribers for an entity. Used by the watchers avatar stack.
@@ -51,7 +52,8 @@ export function useSubscribe(workspaceId: string) {
 		// The button's label is driven by `is_subscribed`, which only moves once
 		// the invalidation above lands — so a failed write leaves it reading the
 		// old state with nothing to say the change didn't take.
-		onError: (err) => toast.error(errorSentence(err, 'Could not subscribe')),
+		onError: (err) =>
+			toast.error(errorSentence(err, i18n.t('leftovers:sweep.toast.subscribeFailed'))),
 	})
 }
 
@@ -75,7 +77,8 @@ export function useUnsubscribe(workspaceId: string) {
 		// The button's label is driven by `is_subscribed`, which only moves once
 		// the invalidation above lands — so a failed write leaves it reading the
 		// old state with nothing to say the change didn't take.
-		onError: (err) => toast.error(errorSentence(err, 'Could not unsubscribe')),
+		onError: (err) =>
+			toast.error(errorSentence(err, i18n.t('leftovers:sweep.toast.unsubscribeFailed'))),
 	})
 }
 

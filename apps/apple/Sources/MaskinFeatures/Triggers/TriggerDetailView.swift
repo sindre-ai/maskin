@@ -25,7 +25,7 @@ struct TriggerDetailView: View {
 					EmptyView()
 				} else if let next = store.nextRun() {
 					// `next` is an absolute instant, so the system formatter shows it in the viewer's zone.
-					Text("Next run \(next.formatted(date: .abbreviated, time: .shortened)) your time")
+					Text(L10n.tr("Next run {{date}} your time", ["date": UIFormat.date(next, date: .abbreviated, time: .shortened)]))
 				} else if !store.trigger.enabled {
 					Text("Off. This trigger won't fire until you turn it on.")
 				}
@@ -42,7 +42,7 @@ struct TriggerDetailView: View {
 								get: { store.edit.schedule ?? CronSchedule() },
 								set: { store.edit.schedule = $0 }))
 					} else {
-						LabeledContent("Schedule", value: store.trigger.cronExpression ?? "Custom")
+						LabeledContent("Schedule", value: store.trigger.cronExpression ?? L10n.tr("Custom"))
 						Text("This schedule uses cron syntax the app can't edit. Change it on the web.")
 							.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 					}
@@ -57,7 +57,7 @@ struct TriggerDetailView: View {
 			Section("Runs") {
 				Picker("Agent", selection: $store.edit.targetActorID) {
 					if !store.directory.agents.contains(where: { $0.id == store.edit.targetActorID }) {
-						Text(store.directory.name(store.edit.targetActorID) ?? "Unknown agent")
+						Text(store.directory.name(store.edit.targetActorID) ?? L10n.tr("Unknown agent"))
 							.tag(store.edit.targetActorID)
 					}
 					ForEach(store.directory.agents) { Text($0.name).tag($0.id) }
@@ -67,7 +67,7 @@ struct TriggerDetailView: View {
 			}
 			if store.trigger.kind == .event {
 				Section("Reads as") {
-					Text("\(store.trigger.summary), run \(store.agentName).")
+					Text(L10n.tr("{{summary}}, run {{agent}}.", ["summary": store.trigger.summary, "agent": store.agentName]))
 						.maskinText(.subhead).foregroundStyle(MaskinColor.ink2)
 				}
 			}

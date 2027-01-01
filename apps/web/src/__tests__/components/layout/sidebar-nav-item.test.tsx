@@ -92,7 +92,7 @@ describe('SidebarNavItem', () => {
 			/>,
 		)
 
-		fireEvent.click(screen.getByText('For You'))
+		fireEvent.click(screen.getByText('For you'))
 
 		expect(setOpenMobile).toHaveBeenCalledWith(false)
 	})

@@ -45,10 +45,11 @@ import {
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
-import { FOR_YOU_KIND } from '@maskin/shared'
+import { FOR_YOU_KIND, type UiLanguage } from '@maskin/shared'
 import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { CHIEF_OF_STAFF_NAME } from '../lib/chief-of-staff'
 import { buildForYouItems } from '../lib/for-you-items'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { type AutoActionsBlock, loadAutoActions } from './briefing-auto-actions-data'
 import { type BriefingBlocks, loadBriefingBlocks } from './briefing-blocks-data'
@@ -188,6 +189,8 @@ export interface LoadDigestInput {
 	lastHeaded?: Record<string, string>
 	/** The person's IANA timezone, for the Monday sample of the auto-actions digest. */
 	timezone?: string | null
+	/** The words the mail's rows are written in. English when left out. */
+	language?: UiLanguage
 }
 
 type Meta = Record<string, unknown>
@@ -225,7 +228,7 @@ export function answersFor(options: ReadonlyArray<{ label: string }> | undefined
 }
 
 /** A stored chat title that says nothing of its own, or may carry personal data. */
-const GENERIC_HAS_QUESTION = /^.{1,80}\s+has a question\.?$/i
+const GENERIC_HAS_QUESTION = /^.{1,80}\s+(?:has a question|har et spørgsmål)\.?$/i
 const HAS_ADDRESS = /\S+@\S+\.\S+/
 const HAS_LINK = /https?:\/\/|www\./i
 // 5 or more digits in a row, also when spaces, dots or dashes sit between them (a phone number).
@@ -239,18 +242,19 @@ const HAS_DIGITS = /\d(?:[\s.-]?\d){4,}/
 export function chatAsk(
 	storedTitle: string | null | undefined,
 	agentName: string | null | undefined,
+	language: UiLanguage = 'en',
 ): { title: string; generic: boolean } {
-	const agent = agentName?.trim() || 'An agent'
-	const t = (storedTitle ?? '').replace(/\s+/g, ' ').trim()
+	const agent = agentName?.trim() || t(language, 'notify.anAgent')
+	const title = (storedTitle ?? '').replace(/\s+/g, ' ').trim()
 	const generic =
-		t === '' ||
-		GENERIC_HAS_QUESTION.test(t) ||
-		HAS_ADDRESS.test(t) ||
-		HAS_LINK.test(t) ||
-		HAS_DIGITS.test(t)
+		title === '' ||
+		GENERIC_HAS_QUESTION.test(title) ||
+		HAS_ADDRESS.test(title) ||
+		HAS_LINK.test(title) ||
+		HAS_DIGITS.test(title)
 	return generic
-		? { title: `${agent} is waiting for your reply`, generic: true }
-		: { title: clip(t, CHAT_TITLE_MAX), generic: false }
+		? { title: t(language, 'brief.agentWaiting', { agent }), generic: true }
+		: { title: clip(title, CHAT_TITLE_MAX), generic: false }
 }
 
 const TOOL_NOUNS: Record<string, string> = {
@@ -313,6 +317,7 @@ export function summariseMentions(rows: MentionRow[]): DigestMentions | null {
 
 export async function loadDigest(db: Database, input: LoadDigestInput): Promise<DigestData> {
 	const { actorId, now } = input
+	const language = input.language ?? 'en'
 	const lastHeaded = input.lastHeaded ?? {}
 	const since = new Date(now.getTime() - input.lookbackMs)
 	const capSince = new Date(now.getTime() - CAP_DAYS * DAY_MS)
@@ -440,14 +445,14 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 		if (!conversationId || chatSeen.has(conversationId)) continue
 		chatSeen.add(conversationId)
 		const list = questionsByWorkspace.get(n.workspaceId) ?? []
-		const ask = chatAsk(chatTitle, sourceName)
+		const ask = chatAsk(chatTitle, sourceName, language)
 		list.push({
 			key: `chat:${conversationId}`,
 			sig: fingerprint(ask.title),
 			workspaceId: n.workspaceId,
 			kind: 'chat',
 			title: ask.title,
-			askedBy: ask.generic ? undefined : sourceName?.trim() || 'An agent',
+			askedBy: ask.generic ? undefined : sourceName?.trim() || t(language, 'notify.anAgent'),
 			fromChief: chatStarter ? (chiefActors.get(n.workspaceId)?.has(chatStarter) ?? false) : false,
 			at: n.createdAt ?? now,
 			path: `/${n.workspaceId}/chats/${conversationId}`,

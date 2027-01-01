@@ -2,9 +2,42 @@ import { FormError } from '@/components/shared/form-error'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { type DriveDisconnectScope, remainingProviders } from '@/lib/drive-disconnect'
-import { DRIVE_DISCONNECT_COPY as COPY } from '@/lib/drive-disconnect-copy'
+import i18n from '@/lib/i18n'
 import { X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+const SERVICE_KEYS: Record<string, string> = {
+	gmail: 'tools.drive.service.gmail',
+	'google-calendar': 'tools.drive.service.calendar',
+	'google-meet': 'tools.drive.service.meet',
+	'google-drive': 'tools.drive.service.drive',
+}
+
+/** "Gmail, Calendar and Meet", in the reader's language. Empty for no services. */
+export function driveServiceList(providers: readonly string[]): string {
+	const labels = providers.map((p) => (SERVICE_KEYS[p] ? i18n.t(`area:${SERVICE_KEYS[p]}`) : p))
+	if (labels.length <= 1) return labels.join('')
+	return i18n.t('area:tools.drive.service.list_and', {
+		items: labels.slice(0, -1).join(', '),
+		last: labels[labels.length - 1],
+	})
+}
+
+/** The line shown after a disconnect: what was removed, then what is still connected. */
+export function driveDisconnectCallout(
+	scope: DriveDisconnectScope,
+	name: string,
+	remaining: readonly string[],
+): string {
+	const lead = i18n.t(`area:tools.drive.callout.${scope}`, { name })
+	if (remaining.length === 0) return lead
+	const rest = i18n.t('area:tools.drive.callout.still_connected', {
+		count: remaining.length,
+		services: driveServiceList(remaining),
+	})
+	return `${lead} ${rest}`
+}
 
 /** The Disconnect Drive modal: a native dialog (focus trap and Escape come from
  *  showModal), three radios in a radiogroup with Drive only preselected, a primary
@@ -27,6 +60,7 @@ export function DisconnectDriveModal({
 	onCancel: () => void
 	onConfirm: (scope: DriveDisconnectScope) => void
 }) {
+	const { t } = useTranslation('area')
 	const dialogRef = useRef<HTMLDialogElement | null>(null)
 	const [scope, setScope] = useState<DriveDisconnectScope>('drive')
 	const titleId = useId()
@@ -41,19 +75,19 @@ export function DisconnectDriveModal({
 	const options: { value: DriveDisconnectScope; label: string; hint: string; chip?: string }[] = [
 		{
 			value: 'drive',
-			label: COPY.options.drive.label,
-			hint: COPY.options.drive.hint(name),
+			label: t('tools.drive.disconnect.option_drive'),
+			hint: t('tools.drive.disconnect.option_drive_hint', { name }),
 		},
 		{
 			value: 'drive-meet',
-			label: COPY.options['drive-meet'].label,
-			hint: COPY.options['drive-meet'].hint,
-			chip: COPY.options['drive-meet'].chip,
+			label: t('tools.drive.disconnect.option_drive_meet'),
+			hint: t('tools.drive.disconnect.option_drive_meet_hint'),
+			chip: t('tools.drive.disconnect.option_drive_meet_chip'),
 		},
 		{
 			value: 'google',
-			label: COPY.options.google.label(name),
-			hint: COPY.options.google.hint(name),
+			label: t('tools.drive.disconnect.option_google', { name }),
+			hint: t('tools.drive.disconnect.option_google_hint', { name }),
 		},
 	]
 
@@ -78,24 +112,24 @@ export function DisconnectDriveModal({
 			<div className="space-y-4 p-6">
 				<div className="flex items-start justify-between gap-4">
 					<h3 id={titleId} className="text-lg font-semibold text-foreground">
-						{COPY.title(name)}
+						{t('tools.drive.disconnect.title', { name })}
 					</h3>
 					<button
 						type="button"
 						onClick={onCancel}
 						disabled={pending}
 						className="text-muted-foreground hover:text-foreground"
-						aria-label="Close"
+						aria-label={t('shared:action.close')}
 					>
 						<X className="h-4 w-4" aria-hidden="true" />
 					</button>
 				</div>
 				<p id={bodyId} className="text-sm text-muted-foreground">
-					{COPY.body(name, connected)}
+					{t('tools.drive.disconnect.body', { name, services: driveServiceList(connected) })}
 				</p>
 				<fieldset role="radiogroup" aria-labelledby={groupId} className="space-y-2">
 					<legend id={groupId} className="sr-only">
-						Choose how much to disconnect
+						{t('tools.drive.disconnect.legend')}
 					</legend>
 					{options.map((option) => (
 						<label
@@ -124,26 +158,30 @@ export function DisconnectDriveModal({
 					))}
 				</fieldset>
 				<p className="text-xs text-muted-foreground" data-testid="disconnect-maskin-only-note">
-					{COPY.note}
+					{t('tools.drive.disconnect.note')}
 				</p>
 				<div
 					className="rounded-md border border-border bg-bg-surface p-3 text-xs text-muted-foreground"
 					data-testid="disconnect-stays-callout"
 				>
-					{COPY.stays(remainingProviders(connected, scope))}
+					{remainingProviders(connected, scope).length > 0
+						? t('tools.drive.disconnect.stays', {
+								services: driveServiceList(remainingProviders(connected, scope)),
+							})
+						: t('tools.drive.disconnect.stays_none')}
 				</div>
 				{failed && (
 					<div role="alert">
-						<FormError error={COPY.error} />
+						<FormError error={t('tools.drive.disconnect.error')} />
 					</div>
 				)}
 				<div className="flex justify-end gap-2">
 					<Button variant="ghost" onClick={onCancel} disabled={pending}>
-						{COPY.cancel}
+						{t('shared:action.cancel')}
 					</Button>
 					<Button variant="destructive" onClick={() => onConfirm(scope)} disabled={pending}>
 						{pending && <Spinner aria-hidden="true" />}
-						<span aria-live="polite">{COPY.confirm[scope]}</span>
+						<span aria-live="polite">{t(`tools.drive.disconnect.confirm_${scope}`)}</span>
 					</Button>
 				</div>
 			</div>

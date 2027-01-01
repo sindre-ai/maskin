@@ -8,6 +8,7 @@ import { queryKeys } from '@/lib/query-keys'
 import { formatAge } from '@/lib/work-state'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /** The asked state lasts 24 hours, then the button is available again. */
@@ -42,6 +43,7 @@ export function AskForUpdateButton({
 	stalledMs: number | null
 	showHelper?: boolean
 }) {
+	const { t } = useTranslation('objects')
 	const queryClient = useQueryClient()
 	const { data: actors } = useActors(workspaceId)
 	const { data: events } = useEntityEvents(workspaceId, object.id)
@@ -76,7 +78,9 @@ export function AskForUpdateButton({
 		return (
 			<span className="flex min-w-0 shrink items-center gap-2 text-[12px] text-muted-foreground">
 				<span className="shrink-0 font-semibold text-foreground">
-					{ago < 60_000 ? 'Asked just now' : `Asked ${formatAge(ago)} ago`}
+					{ago < 60_000
+						? t('askForUpdate.askedNow')
+						: t('askForUpdate.askedAgo', { age: formatAge(ago) })}
 				</span>
 				<span className="hidden min-w-0 truncate md:inline">{asked.text}</span>
 			</span>
@@ -94,7 +98,7 @@ export function AskForUpdateButton({
 				queryClient.invalidateQueries({ queryKey: queryKeys.events.byEntity(object.id) })
 				queryClient.invalidateQueries({ queryKey: queryKeys.objects.graph(object.id) })
 				trackAskForUpdateSent({ object_type: object.type })
-				toast.success(`Comment posted, ${driver.name} is mentioned`)
+				toast.success(t('askForUpdate.posted', { name: driver.name }))
 			},
 		})
 	}
@@ -103,7 +107,7 @@ export function AskForUpdateButton({
 		<span className="flex shrink-0 items-center gap-2">
 			{post.isError && (
 				<span role="alert" className="text-[12px] text-error">
-					Couldn't post the comment.
+					{t('askForUpdate.postFailed')}
 				</span>
 			)}
 			<Button
@@ -111,10 +115,10 @@ export function AskForUpdateButton({
 				variant="outline"
 				onClick={send}
 				disabled={post.isPending}
-				title={`Posts a comment on this ${kind} that mentions the driver`}
+				title={t(`askForUpdate.helper.${kind}`)}
 				className="h-7 shrink-0 rounded-lg px-3 text-[12px] font-semibold"
 			>
-				{post.isError ? 'Try again' : 'Ask for an update'}
+				{post.isError ? t('askForUpdate.tryAgain') : t('askForUpdate.ask')}
 			</Button>
 		</span>
 	)
@@ -122,9 +126,7 @@ export function AskForUpdateButton({
 	return (
 		<div className="space-y-1">
 			{button}
-			<p className="text-[11px] text-muted-foreground">
-				Posts a comment on this {kind} that mentions the driver.
-			</p>
+			<p className="text-[11px] text-muted-foreground">{t(`askForUpdate.helper.${kind}`)}</p>
 		</div>
 	)
 }

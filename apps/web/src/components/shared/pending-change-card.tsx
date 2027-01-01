@@ -4,47 +4,24 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { usePendingChange, useResolvePendingChange } from '@/hooks/use-pending-item-changes'
 import { ApiError, type PendingItemChange, type PendingItemKind } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { diffLines } from '@/lib/line-diff'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Lock } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
-const FIELD_LABELS: Record<string, string> = {
-	name: 'Name',
-	email: 'Email',
-	description: 'Outcome',
-	system_prompt: 'Instructions',
-	tools: 'Tools',
-	memory: 'Memory',
-	llm_provider: 'Provider',
-	llm_config: 'Model settings',
-	default_workspace_id: 'Default workspace',
-	mailbox: 'Mailbox',
-	tags: 'Tags',
-	starter_prompts: 'Starter prompts',
-	initials: 'Initials',
-	type: 'Type',
-	config: 'Settings',
-	action_prompt: 'Prompt',
-	target_actor_id: 'Agent to start',
-	enabled: 'On or off',
-	clear_auto_paused: 'Resume after Slack pause',
-	// An item or a flow.
-	title: 'Title',
-	content: 'Text',
-	status: 'Status',
-	driver: 'Owner',
-}
 
 function fieldLabel(field: string): string {
 	// A field of an item's metadata arrives as metadata.<name>.
 	const name = field.startsWith('metadata.') ? field.slice('metadata.'.length) : field
-	return FIELD_LABELS[name] ?? name.replace(/_/g, ' ')
+	const key = `leftovers:mergechat.change.field.${name}`
+	return i18n.exists(key) ? i18n.t(key) : name.replace(/_/g, ' ')
 }
 
 /** A stored value as text: a string as it is, anything else as indented JSON, empty as a dash. */
 function showValue(value: unknown): string {
-	if (value === null || value === undefined || value === '') return 'Nothing set'
+	if (value === null || value === undefined || value === '')
+		return i18n.t('leftovers:mergechat.change.nothingSet')
 	if (typeof value === 'string') return value
 	return JSON.stringify(value, null, 2)
 }
@@ -90,6 +67,7 @@ export function PendingChangeCard({
 	id: string
 	locked: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const { workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const { data: change, isError } = usePendingChange(workspaceId, kind, id)
@@ -101,7 +79,7 @@ export function PendingChangeCard({
 		return (
 			<p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
 				<Lock size={12} aria-hidden />
-				Locked. No change is waiting for approval.
+				{t('mergechat.change.locked')}
 			</p>
 		)
 	}
@@ -111,28 +89,39 @@ export function PendingChangeCard({
 			{ id: change.id, decision },
 			{
 				onSuccess: () =>
-					toast.success(decision === 'approve' ? 'Change applied' : 'Change rejected'),
+					toast.success(
+						decision === 'approve' ? t('mergechat.change.applied') : t('mergechat.change.rejected'),
+					),
 				onError: (err) =>
 					toast.error(
 						err instanceof ApiError
 							? err.message
-							: `Couldn't ${decision === 'approve' ? 'approve' : 'reject'} the change`,
+							: decision === 'approve'
+								? t('mergechat.change.approveFailed')
+								: t('mergechat.change.rejectFailed'),
 					),
 			},
 		)
 
 	return (
 		<section
-			aria-label="Change waiting for approval"
+			aria-label={t('mergechat.change.ariaSection')}
 			className="flex flex-col gap-3 rounded-lg border border-brand/40 bg-card p-4"
 		>
 			<header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
 				<div className="flex flex-col gap-0.5">
-					<h2 className="text-[15px] font-semibold text-foreground">Change waiting for approval</h2>
+					<h2 className="text-[15px] font-semibold text-foreground">
+						{t('mergechat.change.heading')}
+					</h2>
 					<p className="text-[13px] text-muted-foreground">
-						{change.proposed_by_name ?? 'An agent'} asked for this
-						{change.proposed_at ? ` on ${describeWhen(change.proposed_at)}` : ''}. Approving applies
-						it once.
+						{change.proposed_at
+							? t('mergechat.change.askedForOn', {
+									who: change.proposed_by_name ?? t('mergechat.change.anAgent'),
+									when: describeWhen(change.proposed_at),
+								})
+							: t('mergechat.change.askedFor', {
+									who: change.proposed_by_name ?? t('mergechat.change.anAgent'),
+								})}
 					</p>
 				</div>
 				<div className="flex items-center gap-2">
@@ -143,7 +132,7 @@ export function PendingChangeCard({
 							disabled={!canWrite || resolve.isPending}
 							onClick={() => act('reject')}
 						>
-							Reject
+							{t('mergechat.change.reject')}
 						</Button>
 					</ViewerTooltip>
 					<ViewerTooltip>
@@ -152,7 +141,7 @@ export function PendingChangeCard({
 							disabled={!canWrite || resolve.isPending}
 							onClick={() => act('approve')}
 						>
-							Approve
+							{t('mergechat.change.approve')}
 						</Button>
 					</ViewerTooltip>
 				</div>
@@ -164,6 +153,7 @@ export function PendingChangeCard({
 
 /** A long text as a line difference: removed lines, added lines, unchanged runs folded. */
 function TextDiff({ before, after }: { before: string; after: string }) {
+	const { t } = useTranslation('leftovers')
 	const lines = diffLines(before, after)
 	return (
 		<pre className="max-h-96 overflow-auto rounded-md border border-border-subtle bg-muted/30 py-1 text-[12.5px]">
@@ -173,7 +163,7 @@ function TextDiff({ before, after }: { before: string; after: string }) {
 				if (line.kind === 'fold') {
 					return (
 						<div key={key} className="px-2 py-0.5 text-center text-muted-foreground">
-							{line.count} unchanged {line.count === 1 ? 'line' : 'lines'}
+							{t('mergechat.change.unchanged', { count: line.count })}
 						</div>
 					)
 				}
@@ -191,7 +181,11 @@ function TextDiff({ before, after }: { before: string; after: string }) {
 							{line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : ' '}
 						</span>
 						<span className="sr-only">
-							{line.kind === 'add' ? 'Added: ' : line.kind === 'remove' ? 'Removed: ' : ''}
+							{line.kind === 'add'
+								? t('mergechat.change.added')
+								: line.kind === 'remove'
+									? t('mergechat.change.removed')
+									: ''}
 						</span>
 						{line.text}
 					</div>
@@ -202,14 +196,11 @@ function TextDiff({ before, after }: { before: string; after: string }) {
 }
 
 function PendingChangeFields({ change }: { change: PendingItemChange }) {
+	const { t } = useTranslation('leftovers')
 	const isReset = change.operation === 'reset'
 	return (
 		<div className="flex flex-col gap-3">
-			{isReset && (
-				<p className="text-[13px] text-foreground">
-					Put this agent back to its factory settings. These fields change:
-				</p>
-			)}
+			{isReset && <p className="text-[13px] text-foreground">{t('mergechat.change.resetIntro')}</p>}
 			{change.changes.map((c) => (
 				<div key={c.field} className="flex flex-col gap-1.5">
 					<div className="text-[13px] font-semibold text-foreground">{fieldLabel(c.field)}</div>
@@ -220,8 +211,10 @@ function PendingChangeFields({ change }: { change: PendingItemChange }) {
 						<TextDiff before={c.old} after={c.new} />
 					) : (
 						<div className="flex flex-col gap-2 sm:flex-row">
-							<ValueBox label="Now" value={c.old} tone="old" />
-							{!isReset && <ValueBox label="Asked for" value={c.new} tone="new" />}
+							<ValueBox label={t('mergechat.change.now')} value={c.old} tone="old" />
+							{!isReset && (
+								<ValueBox label={t('mergechat.change.askedForLabel')} value={c.new} tone="new" />
+							)}
 						</div>
 					)}
 				</div>

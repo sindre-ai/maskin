@@ -34,11 +34,11 @@ public enum ChatListFilter: String, CaseIterable, Sendable, Identifiable {
 
 	public var label: String {
 		switch self {
-		case .all: "All"
-		case .direct: "Direct"
-		case .unread: "Unread"
-		case .working: "Working"
-		case .later: "Later"
+		case .all: L10n.tr("All")
+		case .direct: L10n.tr("Direct")
+		case .unread: L10n.tr("Unread")
+		case .working: L10n.tr("Working")
+		case .later: L10n.tr("Later")
 		}
 	}
 
@@ -57,11 +57,11 @@ public enum ChatListFilter: String, CaseIterable, Sendable, Identifiable {
 	/// What the list shows when this pill has no chats. Verbatim from the addendum.
 	public var emptyText: String {
 		switch self {
-		case .all: "No chats yet. Start one with an agent."
-		case .direct: "No direct chats yet."
-		case .unread: "You are all caught up."
-		case .working: "No agent is working right now."
-		case .later: "Nothing is on Later. Move a chat here to hide it until it gets a new message."
+		case .all: L10n.tr("No chats yet. Start one with an agent.")
+		case .direct: L10n.tr("No direct chats yet.")
+		case .unread: L10n.tr("You are all caught up.")
+		case .working: L10n.tr("No agent is working right now.")
+		case .later: L10n.tr("Nothing is on Later. Move a chat here to hide it until it gets a new message.")
 		}
 	}
 }
@@ -74,12 +74,12 @@ public enum ChatListGroupBy: String, CaseIterable, Sendable, Identifiable {
 
 	public var label: String {
 		switch self {
-		case .date: "Date"
-		case .status: "Status"
-		case .agent: "Agent"
-		case .tag: "Tag"
-		case .type: "Type"
-		case .none: "None"
+		case .date: L10n.tr("Date")
+		case .status: L10n.tr("Status")
+		case .agent: L10n.tr("Agent")
+		case .tag: L10n.tr("Tag")
+		case .type: L10n.tr("Type")
+		case .none: L10n.tr("None")
 		}
 	}
 }
@@ -87,13 +87,13 @@ public enum ChatListGroupBy: String, CaseIterable, Sendable, Identifiable {
 /// Every string the list and its toasts say that the addendum fixes. Kept in one place so the copy
 /// is checked against the spec in one test.
 public enum ChatListCopy {
-	public static let archived = "Archived"
-	public static let movedToLater = "Moved to Later. A new message brings it back."
-	public static let retrying = "Retrying"
-	public static let undo = "Undo"
-	public static let retry = "Retry"
-	public static let listFailed = "Chats did not load."
-	public static let noMatches = "No chats match. Try fewer words or remove an operator."
+	public static var archived: String { L10n.tr("Archived") }
+	public static var movedToLater: String { L10n.tr("Moved to Later. A new message brings it back.") }
+	public static var retrying: String { L10n.tr("Retrying") }
+	public static var undo: String { L10n.tr("Undo") }
+	public static var retry: String { L10n.tr("Retry") }
+	public static var listFailed: String { L10n.tr("Chats did not load.") }
+	public static var noMatches: String { L10n.tr("No chats match. Try fewer words or remove an operator.") }
 	/// How long an Archive or Later toast offers Undo.
 	public static let undoSeconds = 6
 }
@@ -137,10 +137,10 @@ public enum ChatListLayout {
 			let rest = shown.filter { !$0.pinned }
 			func dayOf(_ c: ConversationSummary) -> Date? { c.activityDate.map { calendar.startOfDay(for: $0) } }
 			var result = [
-				group("pinned", "Pinned", .pinned, shown.filter(\.pinned)),
-				group("today", "Today", .today, rest.filter { (dayOf($0) ?? .distantPast) >= today }),
+				group("pinned", L10n.tr("Pinned"), .pinned, shown.filter(\.pinned)),
+				group("today", L10n.tr("Today"), .today, rest.filter { (dayOf($0) ?? .distantPast) >= today }),
 				group(
-					"yesterday", "Yesterday", .yesterday,
+					"yesterday", L10n.tr("Yesterday"), .yesterday,
 					rest.filter { c in dayOf(c).map { $0 >= yesterday && $0 < today } ?? false }),
 			].compactMap { $0 }
 			// Older days, newest first (`shown` is already newest first), a chat with no date last.
@@ -155,7 +155,7 @@ public enum ChatListLayout {
 				let label = dayLabel(day, now: now, calendar: calendar)
 				if let g = group("day:\(Int(day.timeIntervalSince1970))", label, .earlier, byDay[day] ?? []) { result.append(g) }
 			}
-			if let g = group("earlier", "Earlier", .earlier, rest.filter { dayOf($0) == nil }) { result.append(g) }
+			if let g = group("earlier", L10n.tr("Earlier"), .earlier, rest.filter { dayOf($0) == nil }) { result.append(g) }
 			return result
 		case .status:
 			let rest = shown.filter { !$0.pinned }
@@ -163,24 +163,24 @@ public enum ChatListLayout {
 			let unread = rest.filter { $0.working.isEmpty && $0.isUnread }
 			let earlier = rest.filter { $0.working.isEmpty && !$0.isUnread }
 			return [
-				group("pinned", "Pinned", .pinned, shown.filter(\.pinned)),
-				group("working", "Working", .working, working),
-				group("unread", "Unread", .unread, unread),
-				group("earlier", "Earlier", .earlier, earlier),
+				group("pinned", L10n.tr("Pinned"), .pinned, shown.filter(\.pinned)),
+				group("working", L10n.tr("Working"), .working, working),
+				group("unread", L10n.tr("Unread"), .unread, unread),
+				group("earlier", L10n.tr("Earlier"), .earlier, earlier),
 			].compactMap { $0 }
 		case .agent:
-			return named(shown, section: .agent, none: "No agent") { c in
+			return named(shown, section: .agent, none: L10n.tr("No agent")) { c in
 				let others = c.others(excluding: currentActorID)
 				return (others.first { $0.kind == .agent } ?? others.first)?.name
 			}
 		case .tag:
-			return named(shown, section: .tag, none: "No tag") { $0.tags.first }
+			return named(shown, section: .tag, none: L10n.tr("No tag")) { $0.tags.first }
 		case .type:
 			func kind(_ c: ConversationSummary) -> Int { c.isDirect ? 0 : c.isGroupChat(excluding: currentActorID) ? 2 : 1 }
 			return [
-				group("direct", "Direct", .typeDirect, shown.filter { kind($0) == 0 }),
-				group("topic", "Topic", .typeTopic, shown.filter { kind($0) == 1 }),
-				group("group", "Group", .typeGroup, shown.filter { kind($0) == 2 }),
+				group("direct", L10n.tr("Direct"), .typeDirect, shown.filter { kind($0) == 0 }),
+				group("topic", L10n.tr("Topic"), .typeTopic, shown.filter { kind($0) == 1 }),
+				group("group", L10n.tr("Group"), .typeGroup, shown.filter { kind($0) == 2 }),
 			].compactMap { $0 }
 		}
 	}
@@ -293,8 +293,8 @@ public enum ChatWorkingLine {
 	/// What follows name `index` of `total`: nothing after the last, " and" before it, a comma otherwise.
 	public static func joiner(after index: Int, of total: Int) -> String {
 		if index >= total - 1 { return "" }
-		return index == total - 2 ? " and" : ","
+		return index == total - 2 ? " " + L10n.tr("and") : ","
 	}
 
-	public static func verb(for total: Int) -> String { total == 1 ? "is working" : "are working" }
+	public static func verb(for total: Int) -> String { total == 1 ? L10n.tr("is working") : L10n.tr("are working") }
 }

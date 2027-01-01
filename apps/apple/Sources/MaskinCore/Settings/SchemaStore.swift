@@ -32,7 +32,7 @@ public final class SchemaStore {
 			schema = try await api.load()
 			phase = .loaded
 		} catch {
-			let message = (error as? SettingsError)?.message ?? "Couldn't load object types."
+			let message = (error as? SettingsError)?.message ?? L10n.tr("Couldn't load object types.")
 			if phase == .loaded { actionError = message } else { phase = .failed(message) }
 		}
 	}
@@ -61,11 +61,11 @@ public final class SchemaStore {
 		with draft: PropertyDefinition, on type: String, replacing original: String? = nil
 	) -> String? {
 		let name = Self.normalizedName(draft.name)
-		if name.isEmpty { return "Give the property a name." }
+		if name.isEmpty { return L10n.tr("Give the property a name.") }
 		if properties(of: type).contains(where: { $0.name == name && $0.name != original }) {
-			return "This type already has a property with that name."
+			return L10n.tr("This type already has a property with that name.")
 		}
-		if draft.kind == .enum && draft.values.isEmpty { return "Add at least one choice." }
+		if draft.kind == .enum && draft.values.isEmpty { return L10n.tr("Add at least one choice.") }
 		return nil
 	}
 
@@ -118,7 +118,7 @@ public final class SchemaStore {
 		let status = Self.normalizedName(raw)
 		guard canEdit, Self.isValidStatus(status) else { return false }
 		if statuses(of: type).contains(where: { $0.caseInsensitiveCompare(status) == .orderedSame }) {
-			actionError = "That status already exists."
+			actionError = L10n.tr("That status already exists.")
 			return false
 		}
 		var next = schema
@@ -130,7 +130,7 @@ public final class SchemaStore {
 	@discardableResult
 	public func removeStatus(_ status: String, from type: String) async -> Bool {
 		guard canEdit, statuses(of: type).count > 1 else {
-			if canEdit { actionError = "An object type needs at least one status." }
+			if canEdit { actionError = L10n.tr("An object type needs at least one status.") }
 			return false
 		}
 		var next = schema
@@ -183,7 +183,7 @@ public final class SchemaStore {
 			return true
 		} catch {
 			schema = previous
-			actionError = (error as? SettingsError)?.message ?? "Couldn't save that change."
+			actionError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't save that change.")
 			return false
 		}
 	}

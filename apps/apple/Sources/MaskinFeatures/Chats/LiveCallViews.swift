@@ -58,7 +58,7 @@ private struct MuteButton: View {
 				.background(session.voice.isMuted ? MaskinSurface.inverse : MaskinSurface.fillStrong, in: Circle())
 		}
 		.buttonStyle(.maskinPressed(.shrink))
-		.accessibilityLabel(session.voice.isMuted ? "Unmute" : "Mute")
+		.accessibilityLabel(session.voice.isMuted ? L10n.tr("Unmute") : L10n.tr("Mute"))
 	}
 }
 
@@ -162,10 +162,14 @@ struct LiveCallEmptyState: View {
 				.maskinSymbol(MaskinFontSize.t24, weight: .light)
 				.foregroundStyle(MaskinColor.ink4)
 				.accessibilityHidden(true)
-			Text(session.voice.isMuted ? "You're muted" : "Say something to \(session.lead.name)")
+			Text(
+					session.voice.isMuted
+						? L10n.tr("You're muted") : L10n.tr("Say something to {{name}}", ["name": session.lead.name]))
 				.maskinText(.headline).foregroundStyle(MaskinColor.ink)
 				.multilineTextAlignment(.center)
-			Text(session.voice.isMuted ? "Tap Mic to talk." : "What you say and what comes back appears here.")
+			Text(
+					session.voice.isMuted
+						? L10n.tr("Tap Mic to talk.") : L10n.tr("What you say and what comes back appears here."))
 				.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 				.multilineTextAlignment(.center)
 		}

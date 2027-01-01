@@ -16,7 +16,7 @@ struct FreshnessLine: View {
 				if let label = freshness.label(now: context.date) {
 					HStack(spacing: MaskinSpace.s3) {
 						if !isOnline { Image(systemName: "wifi.slash").accessibilityHidden(true) }
-						Text(isOnline ? label : "\(label) · Offline")
+						Text(isOnline ? label : L10n.tr("{{label}} · Offline", ["label": label]))
 					}
 					.maskinText(.caption)
 					.foregroundStyle(MaskinColor.ink3)

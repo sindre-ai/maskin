@@ -24,7 +24,7 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 				.init(
 					query: .init(limit: pageSize, offset: offset),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-			guard case .ok(let ok) = output else { throw AgentsError("Couldn't load agents.") }
+			guard case .ok(let ok) = output else { throw AgentsError(L10n.tr("Couldn't load agents.")) }
 			let rows = try ok.body.json
 			all += rows.filter { $0._type == "agent" }.map { row in
 				AgentSummary(
@@ -67,7 +67,7 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 				createdAt: ChatDates.parse(row.createdAt), updatedAt: ChatDates.parse(row.updatedAt),
 				tags: listedTags)
 		default:
-			throw AgentsError("Couldn't open this agent.")
+			throw AgentsError(L10n.tr("Couldn't open this agent."))
 		}
 	}
 
@@ -84,7 +84,7 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 	public func activeSessions(agentID: String) async throws -> [AgentSession] {
 		let output = try await client.get_sol_api_sol_sessions_sol_active(
 			.init(headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw AgentsError("Couldn't load what the agent is doing.") }
+		guard case .ok(let ok) = output else { throw AgentsError(L10n.tr("Couldn't load what the agent is doing.")) }
 		let mine = agentID.lowercased()
 		return try ok.body.json.filter { $0.actorId.lowercased() == mine }.map { row in
 			AgentSession(
@@ -111,8 +111,8 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		}
 		switch output {
 		case .ok(let ok): return Self.state(try ok.body.json.agentState.rawValue)
-		case .badRequest: throw AgentsError("This agent can't run right now.")
-		default: throw AgentsError("Couldn't run the agent.")
+		case .badRequest: throw AgentsError(L10n.tr("This agent can't run right now."))
+		default: throw AgentsError(L10n.tr("Couldn't run the agent."))
 		}
 	}
 
@@ -124,8 +124,8 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		}
 		switch output {
 		case .ok(let ok): return Self.state(try ok.body.json.agentState.rawValue)
-		case .badRequest: throw AgentsError("This agent can't be paused right now.")
-		default: throw AgentsError("Couldn't pause the agent.")
+		case .badRequest: throw AgentsError(L10n.tr("This agent can't be paused right now."))
+		default: throw AgentsError(L10n.tr("Couldn't pause the agent."))
 		}
 	}
 
@@ -137,8 +137,8 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		}
 		switch output {
 		case .ok(let ok): return Self.state(try ok.body.json.agentState.rawValue)
-		case .forbidden: throw AgentsError("Only built-in agents can be reset.")
-		default: throw AgentsError("Couldn't reset the agent.")
+		case .forbidden: throw AgentsError(L10n.tr("Only built-in agents can be reset."))
+		default: throw AgentsError(L10n.tr("Couldn't reset the agent."))
 		}
 	}
 
@@ -148,7 +148,7 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 				.init(
 					path: .init(id: sessionID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 		}
-		guard case .ok = output else { throw AgentsError("Couldn't stop the session.") }
+		guard case .ok = output else { throw AgentsError(L10n.tr("Couldn't stop the session.")) }
 	}
 
 	public func update(agentID: String, edit: AgentEdit, idempotencyKey: String) async throws
@@ -170,8 +170,8 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		}
 		switch output {
 		case .ok: return try await profile(agentID: agentID)
-		case .notFound: throw AgentsError("This agent no longer exists.")
-		default: throw AgentsError("Couldn't save your changes.")
+		case .notFound: throw AgentsError(L10n.tr("This agent no longer exists."))
+		default: throw AgentsError(L10n.tr("Couldn't save your changes."))
 		}
 	}
 
@@ -182,8 +182,8 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		}
 		switch output {
 		case .ok: return
-		case .forbidden: throw AgentsError("This agent can't be deleted.")
-		default: throw AgentsError("Couldn't delete the agent.")
+		case .forbidden: throw AgentsError(L10n.tr("This agent can't be deleted."))
+		default: throw AgentsError(L10n.tr("Couldn't delete the agent."))
 		}
 	}
 
@@ -209,12 +209,12 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 		let id: String
 		switch created {
 		case .created(let ok): id = try ok.body.json.id
-		case .badRequest: throw AgentsError("That name or description isn't valid.")
+		case .badRequest: throw AgentsError(L10n.tr("That name or description isn't valid."))
 		case .conflict:
 			// Our own id already exists: an earlier try of this same create got through.
-			guard let agentID else { throw AgentsError("An agent with those details already exists.") }
+			guard let agentID else { throw AgentsError(L10n.tr("An agent with those details already exists.")) }
 			id = agentID
-		default: throw AgentsError("Couldn't create the agent.")
+		default: throw AgentsError(L10n.tr("Couldn't create the agent."))
 		}
 		return AgentSummary(
 			id: id, name: draft.trimmedName,
@@ -236,7 +236,7 @@ public struct APIAgentsSource: AgentsAPI, AgentDetailAPI {
 			.init(
 				query: .init(actor_id: agentID, verbose: true, limit: limit, offset: offset),
 				headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw AgentsError("Couldn't load sessions.") }
+		guard case .ok(let ok) = output else { throw AgentsError(L10n.tr("Couldn't load sessions.")) }
 		// verbose=true asks for the full rows (the default is the lean list shape).
 		return (try ok.body.json.value1 ?? []).map { row in
 			AgentSession(

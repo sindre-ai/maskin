@@ -13,6 +13,7 @@ import type { IntegrationResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { sortByName } from '@/lib/sort'
 import { useWorkspace } from '@/lib/workspace-context'
+import { useTranslation } from 'react-i18next'
 
 const NONE = 'no-owner'
 
@@ -27,6 +28,7 @@ export function IntegrationOwner({
 	integration: IntegrationResponse
 	workspaceId: string
 }) {
+	const { t } = useTranslation('area')
 	const { workspace } = useWorkspace()
 	const canWrite = useCanWrite()
 	const { data: actors } = useActors(workspaceId)
@@ -40,7 +42,7 @@ export function IntegrationOwner({
 
 	return (
 		<div className="flex flex-wrap items-center gap-2 px-1 py-2 text-[13px]">
-			<span className="font-semibold text-muted-foreground">Owner</span>
+			<span className="font-semibold text-muted-foreground">{t('integrations.owner.label')}</span>
 			<ViewerTooltip className="flex">
 				<Select
 					value={integration.ownerActorId ?? NONE}
@@ -49,11 +51,11 @@ export function IntegrationOwner({
 					}}
 					disabled={!canEdit}
 				>
-					<SelectTrigger size="pill" aria-label="Owner agent">
+					<SelectTrigger size="pill" aria-label={t('integrations.owner.agentLabel')}>
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value={NONE}>No owner</SelectItem>
+						<SelectItem value={NONE}>{t('integrations.owner.none')}</SelectItem>
 						{agents.map((a) => (
 							<SelectItem key={a.id} value={a.id}>
 								{a.name}

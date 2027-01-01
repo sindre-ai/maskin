@@ -30,6 +30,7 @@ import {
 } from '@tanstack/react-table'
 import { X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { SortableHeader } from './data-table/columns'
 import { MimeTile, formatBytes } from './file-tile'
 
@@ -103,6 +104,7 @@ export function RelatedObjectsTable({
 	onNavigate,
 	showWhen = false,
 }: RelatedObjectsTableProps) {
+	const { t } = useTranslation('objects')
 	const navigate = useNavigate()
 	const isMobile = useIsMobile()
 	const canWrite = useCanWrite()
@@ -113,7 +115,9 @@ export function RelatedObjectsTable({
 			{
 				id: 'title',
 				accessorFn: rowTitle,
-				header: ({ column }) => <ColumnSortHeader label="Title" column={column} />,
+				header: ({ column }) => (
+					<ColumnSortHeader label={t('related.table.title')} column={column} />
+				),
 				cell: ({ row }) => {
 					const item = row.original
 					if (isFileRow(item)) {
@@ -149,7 +153,7 @@ export function RelatedObjectsTable({
 								className="font-medium truncate min-w-0 flex-1 text-foreground hover:underline"
 								onClick={(e) => e.stopPropagation()}
 							>
-								{obj.title || 'Untitled'}
+								{obj.title || t('related.tab.untitled')}
 							</Link>
 							{obj.activeSessionId && (
 								<AgentWorkingBadge sessionId={obj.activeSessionId} workspaceId={workspaceId} />
@@ -161,7 +165,9 @@ export function RelatedObjectsTable({
 			{
 				id: 'relationship',
 				accessorFn: (row) => row.rel.type,
-				header: ({ column }) => <ColumnSortHeader label="Relationship" column={column} />,
+				header: ({ column }) => (
+					<ColumnSortHeader label={t('related.table.relationship')} column={column} />
+				),
 				cell: ({ row }) => (
 					<Badge variant="outline" className="text-[10px] font-normal">
 						{relationshipTypeLabel(row.original.rel.type)}
@@ -171,12 +177,17 @@ export function RelatedObjectsTable({
 			{
 				id: 'status',
 				accessorFn: rowStatus,
-				header: ({ column }) => <ColumnSortHeader label="Status" column={column} />,
+				header: ({ column }) => (
+					<ColumnSortHeader label={t('related.table.status')} column={column} />
+				),
 				cell: ({ row }) =>
 					isFileRow(row.original) ? (
 						// Files don't carry a status; keep the column present for
 						// object rows so the table layout stays consistent.
-						<span className="text-xs text-muted-foreground" aria-label="No status">
+						<span
+							className="text-xs text-muted-foreground"
+							aria-label={t('related.table.noStatus')}
+						>
 							—
 						</span>
 					) : (
@@ -186,7 +197,9 @@ export function RelatedObjectsTable({
 			{
 				id: 'type',
 				accessorFn: rowType,
-				header: ({ column }) => <ColumnSortHeader label="Type" column={column} />,
+				header: ({ column }) => (
+					<ColumnSortHeader label={t('related.table.type')} column={column} />
+				),
 				cell: ({ row }) => <TypeBadge type={rowType(row.original)} />,
 			},
 		]
@@ -194,7 +207,9 @@ export function RelatedObjectsTable({
 			cols.push({
 				id: 'when',
 				accessorFn: rowWhen,
-				header: ({ column }) => <ColumnSortHeader label="When" column={column} />,
+				header: ({ column }) => (
+					<ColumnSortHeader label={t('related.table.when')} column={column} />
+				),
 				cell: ({ row }) => {
 					const when = rowWhen(row.original)
 					return (
@@ -220,8 +235,8 @@ export function RelatedObjectsTable({
 							e.stopPropagation()
 							onDeleteRelationship(row.original.rel.id)
 						}}
-						title="Remove link"
-						aria-label="Remove link"
+						title={t('related.tab.removeLink')}
+						aria-label={t('related.tab.removeLink')}
 					>
 						<X className="h-3 w-3" />
 					</Button>
@@ -231,7 +246,7 @@ export function RelatedObjectsTable({
 			size: 40,
 		})
 		return cols
-	}, [workspaceId, onDeleteRelationship, showWhen, canWrite])
+	}, [workspaceId, onDeleteRelationship, showWhen, canWrite, t])
 
 	const table = useReactTable({
 		data: rows,
@@ -263,7 +278,10 @@ export function RelatedObjectsTable({
 
 	if (isMobile) {
 		return (
-			<ul aria-label="Related items" className="m-0 max-h-[28rem] list-none overflow-auto p-0">
+			<ul
+				aria-label={t('related.table.relatedItems')}
+				className="m-0 max-h-[28rem] list-none overflow-auto p-0"
+			>
 				{table.getRowModel().rows.map((row) => (
 					<RelatedRowCard
 						key={row.id}
@@ -333,6 +351,7 @@ function RelatedRowCard({
 	onClick: () => void
 	onDelete: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const canWrite = useCanWrite()
 	if (isFileRow(resolved)) {
 		return (
@@ -372,8 +391,8 @@ function RelatedRowCard({
 							e.stopPropagation()
 							onDelete()
 						}}
-						title="Remove link"
-						aria-label="Remove link"
+						title={t('related.tab.removeLink')}
+						aria-label={t('related.tab.removeLink')}
 					>
 						<X className="h-3 w-3" />
 					</Button>
@@ -397,7 +416,7 @@ function RelatedRowCard({
 						onClick={(e) => e.stopPropagation()}
 						className="truncate text-sm font-medium text-foreground hover:underline"
 					>
-						{object.title || 'Untitled'}
+						{object.title || t('related.tab.untitled')}
 					</Link>
 					{object.activeSessionId && (
 						<AgentWorkingBadge sessionId={object.activeSessionId} workspaceId={workspaceId} />
@@ -421,8 +440,8 @@ function RelatedRowCard({
 						e.stopPropagation()
 						onDelete()
 					}}
-					title="Remove link"
-					aria-label="Remove link"
+					title={t('related.tab.removeLink')}
+					aria-label={t('related.tab.removeLink')}
 				>
 					<X className="h-3 w-3" />
 				</Button>

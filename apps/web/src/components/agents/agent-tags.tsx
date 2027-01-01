@@ -11,11 +11,9 @@ import { TAG_MAX_COUNT, TAG_MAX_LENGTH, compareTags } from '@maskin/shared'
 import { useQueryClient } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
-const SAVE_FAILED = "Couldn't save. Try again."
-const DUPLICATE = 'Already on this agent.'
-const TOO_MANY = `An agent can have up to ${TAG_MAX_COUNT} tags.`
-const HINT = 'The first tag, A to Z, is the team.'
+type TagError = 'saveFailed' | 'duplicate' | 'tooMany'
 
 /**
  * The tags of one agent, in its page header: removable chips, a "+ Add tag" control that opens an
@@ -26,6 +24,7 @@ const HINT = 'The first tag, A to Z, is the team.'
  * The rules are the server's: up to 10 tags of up to 40 characters, case kept.
  */
 export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' | 'tags'> }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const queryClient = useQueryClient()
@@ -39,7 +38,7 @@ export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' 
 	const [adding, setAdding] = useState(false)
 	const [draft, setDraft] = useState('')
 	const [active, setActive] = useState(-1)
-	const [error, setError] = useState<string | null>(null)
+	const [error, setError] = useState<TagError | null>(null)
 	const [note, setNote] = useState<string | null>(null)
 	const settledRef = useRef(false)
 	const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -52,7 +51,8 @@ export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' 
 	const suggestions = useMemo(() => {
 		const seen = new Map<string, string>()
 		for (const actor of actors ?? []) {
-			for (const t of actor.tags ?? []) if (!seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t)
+			for (const tag of actor.tags ?? [])
+				if (!seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), tag)
 		}
 		return [...seen.values()].sort(compareTags)
 	}, [actors])
@@ -63,9 +63,9 @@ export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' 
 	const matches = adding
 		? suggestions
 				.filter(
-					(t) =>
-						!tags.some((x) => x.toLowerCase() === t.toLowerCase()) &&
-						t.toLowerCase().includes(query),
+					(tag) =>
+						!tags.some((x) => x.toLowerCase() === tag.toLowerCase()) &&
+						tag.toLowerCase().includes(query),
 				)
 				.slice(0, 8)
 		: []
@@ -97,7 +97,7 @@ export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' 
 					// Dropping the override puts the stored chips back.
 					setPending(undefined)
 					setSaving(false)
-					setError(SAVE_FAILED)
+					setError('saveFailed')
 				},
 			},
 		)
@@ -118,33 +118,33 @@ export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' 
 			cancel()
 			return
 		}
-		if (tags.some((t) => t.toLowerCase() === value.toLowerCase())) {
+		if (tags.some((tag) => tag.toLowerCase() === value.toLowerCase())) {
 			// Keep the field open so the person can type another name.
-			setError(DUPLICATE)
+			setError('duplicate')
 			return
 		}
 		if (tags.length >= TAG_MAX_COUNT) {
-			setError(TOO_MANY)
+			setError('tooMany')
 			return
 		}
 		settledRef.current = true
 		setDraft('')
 		setAdding(false)
-		save([...tags, value], `Saved · ${value} added`, true)
+		save([...tags, value], t('agentTags.added', { tag: value }), true)
 	}
 
 	function remove(tag: string) {
 		save(
-			tags.filter((t) => t !== tag),
-			`Saved · ${tag} removed`,
+			tags.filter((existing) => existing !== tag),
+			t('agentTags.removed', { tag }),
 			false,
 		)
 	}
 
 	return (
 		<div className="flex flex-col gap-1.5 text-[13px]">
-			<section aria-label="Tags" className="flex flex-wrap items-center gap-2">
-				<span className="shrink-0 text-muted-foreground">Tags</span>
+			<section aria-label={t('agentTags.title')} className="flex flex-wrap items-center gap-2">
+				<span className="shrink-0 text-muted-foreground">{t('agentTags.title')}</span>
 				{tags.map((tag) => (
 					<Badge
 						key={tag}
@@ -155,7 +155,7 @@ export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' 
 						{canWrite && (
 							<button
 								type="button"
-								aria-label={`Remove tag ${tag}`}
+								aria-label={t('agentTags.removeTag', { tag })}
 								disabled={saving}
 								onClick={() => remove(tag)}
 								className="-mr-1 grid size-4 place-items-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -172,7 +172,7 @@ export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' 
 								autoFocus
 								value={draft}
 								maxLength={TAG_MAX_LENGTH}
-								aria-invalid={error !== null && error !== SAVE_FAILED}
+								aria-invalid={error !== null && error !== 'saveFailed'}
 								onChange={(e) => {
 									setDraft(e.target.value)
 									setActive(-1)
@@ -194,29 +194,29 @@ export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' 
 									}
 									if (e.key === 'Escape') cancel()
 								}}
-								placeholder="Find or create a tag"
-								aria-label="New tag"
+								placeholder={t('agentTags.placeholder')}
+								aria-label={t('agentTags.newTag')}
 								className="h-7 w-44 rounded-full text-[12.5px]"
 							/>
 							{matches.length > 0 && (
 								<div
-									aria-label="Existing tags"
+									aria-label={t('agentTags.existing')}
 									className="absolute left-0 top-full z-30 mt-1 max-h-56 min-w-full overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-md"
 								>
-									{matches.map((t, i) => (
+									{matches.map((match, i) => (
 										<button
-											key={t}
+											key={match}
 											type="button"
 											aria-current={i === active ? 'true' : undefined}
 											tabIndex={-1}
 											// mousedown, not click: the field would blur and commit the half-typed text first.
 											onMouseDown={(e) => {
 												e.preventDefault()
-												commit(t)
+												commit(match)
 											}}
 											className={`block w-full whitespace-nowrap rounded-lg px-3 py-1.5 text-left text-[13px] ${i === active ? 'bg-accent text-accent-foreground' : 'hover:bg-muted'}`}
 										>
-											{t}
+											{match}
 										</button>
 									))}
 								</div>
@@ -235,14 +235,14 @@ export function AgentTags({ agent }: { agent: Pick<ActorResponse, 'id' | 'name' 
 							className="h-7 rounded-full border-dashed text-[12.5px] text-muted-foreground"
 						>
 							<Plus size={12} aria-hidden="true" />
-							Add tag
+							{t('agentTags.addTag')}
 						</Button>
 					))}
 			</section>
-			{canWrite && <p className="text-[12px] text-muted-foreground">{HINT}</p>}
+			{canWrite && <p className="text-[12px] text-muted-foreground">{t('agentTags.hint')}</p>}
 			{error && (
 				<p role="alert" className="text-[12px] text-destructive">
-					{error}
+					{t(`agentTags.error.${error}`, { count: TAG_MAX_COUNT })}
 				</p>
 			)}
 			<p aria-live="polite" className="min-h-0 text-[12px] text-muted-foreground">

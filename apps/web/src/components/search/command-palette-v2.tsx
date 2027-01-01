@@ -22,13 +22,7 @@ import { cn } from '@/lib/cn'
 import { useCommandPalette } from '@/lib/command-palette-context'
 import { statusLabel } from '@/lib/constants'
 import { cardHeadline } from '@/lib/foryou-card-kind'
-import {
-	askRowTitle,
-	emptyStateText,
-	findChiefOfStaff,
-	searchRowSub,
-	shouldOfferAsk,
-} from '@/lib/palette/ask'
+import { CHIEF_OF_STAFF_NAME, findChiefOfStaff, shouldOfferAsk } from '@/lib/palette/ask'
 import { TRIGGERS_PAGE, matchSettingsPages } from '@/lib/palette/go-to'
 import { initialsMatch, matches, rankTitleMatchesFirst } from '@/lib/palette/ranking'
 import { buildRecents } from '@/lib/palette/recents'
@@ -74,6 +68,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { ParticipantMenu } from './participant-menu'
 import { SearchField } from './search-field'
@@ -98,6 +93,36 @@ const KIND_BY_GROUP: Record<SearchResultRow['group'], string> = {
 	people: 'PERSON',
 	automations: 'AUTOMATION',
 	files: 'FILE',
+}
+
+// Kinds and group names are ids in the code (a row's group decides how it is drawn); the
+// words shown for them come from the wording file.
+const KIND_KEYS: Record<string, string> = {
+	ITEM: 'palette.kind.item',
+	FLOW: 'palette.kind.flow',
+	CHAT: 'palette.kind.chat',
+	AGENT: 'palette.kind.agent',
+	PERSON: 'palette.kind.person',
+	AUTOMATION: 'palette.kind.automation',
+	FILE: 'palette.kind.file',
+	DECISION: 'palette.kind.decision',
+	COMMAND: 'palette.kind.command',
+	SETTING: 'palette.kind.setting',
+	'GO TO': 'palette.kind.goTo',
+	SEARCH: 'palette.kind.search',
+	ASK: 'palette.kind.ask',
+}
+
+const GROUP_KEYS: Record<string, string> = {
+	'Needs you': 'palette.group.needsYou',
+	Recent: 'palette.group.recent',
+	Commands: 'palette.group.commands',
+	Settings: 'palette.group.settings',
+	'Go to': 'palette.group.goTo',
+	'Jump to': 'palette.group.jumpTo',
+	Contacts: 'palette.group.contacts',
+	Search: 'palette.group.search',
+	Ask: 'palette.group.ask',
 }
 
 /** The kind column: ITEM / FLOW / CHAT as v3 draws it. Rows in Needs you are decisions. */
@@ -134,26 +159,27 @@ interface PaletteCommand {
 }
 
 const VIEWS: {
-	title: string
+	/** Stable id; the shown name is palette.view.<key>. */
+	key: string
 	path: (workspaceId: string) => string
 	keywords?: string[]
 }[] = [
-	{ title: 'For you', path: (w) => `/${w}` },
-	{ title: 'Chats', path: (w) => `/${w}/chats` },
+	{ key: 'forYou', path: (w) => `/${w}` },
+	{ key: 'chats', path: (w) => `/${w}/chats` },
 	{
-		title: 'Flows',
+		key: 'flows',
 		path: (w) => `/${w}/loops`,
 		keywords: ['loop', 'loops'],
 	},
 	{
-		title: 'Items',
+		key: 'items',
 		path: (w) => `/${w}/objects`,
 		keywords: ['object', 'objects'],
 	},
-	{ title: 'Agents', path: (w) => `/${w}/agents` },
-	{ title: TRIGGERS_PAGE.title, path: (w) => `/${w}/${TRIGGERS_PAGE.path}` },
-	{ title: 'Marketplace', path: (w) => `/${w}/marketplace` },
-	{ title: 'Settings', path: (w) => `/${w}/settings` },
+	{ key: 'agents', path: (w) => `/${w}/agents` },
+	{ key: 'triggers', path: (w) => `/${w}/${TRIGGERS_PAGE.path}` },
+	{ key: 'marketplace', path: (w) => `/${w}/marketplace` },
+	{ key: 'settings', path: (w) => `/${w}/settings` },
 ]
 
 /**
@@ -176,6 +202,7 @@ function matchesRow(
 }
 
 export function CommandPaletteV2() {
+	const { t } = useTranslation('search')
 	const { open, setOpen } = useCommandPalette()
 	const { workspaceId } = useWorkspace()
 	const navigate = useNavigate()
@@ -219,7 +246,7 @@ export function CommandPaletteV2() {
 		)
 		setOpen(false)
 		if (items.length === 0) {
-			toast('Nothing unread')
+			toast(t('palette.toast.nothingUnread'))
 			return
 		}
 		const results = await Promise.allSettled(
@@ -233,49 +260,52 @@ export function CommandPaletteV2() {
 		)
 		const failed = results.filter((r) => r.status === 'rejected').length
 		if (failed === 0) {
-			toast('All caught up')
+			toast(t('palette.toast.caughtUp'))
 		} else {
-			toast.error(`${items.length - failed} of ${items.length} marked read`, {
-				description: 'Some items failed — try again.',
-			})
+			toast.error(
+				t('palette.toast.someMarked', { done: items.length - failed, total: items.length }),
+				{
+					description: t('palette.toast.someFailed'),
+				},
+			)
 		}
-	}, [markRead, setOpen, unread])
+	}, [markRead, setOpen, t, unread])
 
 	const commands = useMemo<PaletteCommand[]>(
 		() => [
 			{
 				id: 'new-chat',
-				title: 'New chat',
-				sub: 'talk to your agents',
+				title: t('palette.command.newChat'),
+				sub: t('palette.command.newChatSub'),
 				run: openChat,
 			},
 			...objectTypes.map((type) => ({
 				id: `new-${type.value}`,
-				title: `New ${typeLabel(type.value).toLowerCase()}`,
-				sub: 'an agent structures it from what you say',
+				title: t('palette.command.newObject', { type: typeLabel(type.value).toLowerCase() }),
+				sub: t('palette.command.newObjectSub'),
 				run: () => openCreate('object', type.value),
 			})),
 			{
 				id: 'new-loop',
-				title: 'New flow',
+				title: t('palette.command.newFlow'),
 				keywords: ['loop', 'new loop'],
-				sub: 'describe it and Maskin wires it',
+				sub: t('palette.command.newFlowSub'),
 				run: () => navigateTo(`/${workspaceId}/loops/new`),
 			},
 			{
 				id: 'new-agent',
-				title: 'New agent',
-				sub: 'hire one for an outcome',
+				title: t('palette.command.newAgent'),
+				sub: t('palette.command.newAgentSub'),
 				run: () => openCreate('agent'),
 			},
 			{
 				id: 'mark-all-read',
-				title: 'Mark all read',
-				sub: 'clear For you',
+				title: t('palette.command.markAllRead'),
+				sub: t('palette.command.markAllReadSub'),
 				run: markAllRead,
 			},
 		],
-		[markAllRead, navigateTo, objectTypes, openChat, openCreate, typeLabel, workspaceId],
+		[markAllRead, navigateTo, objectTypes, openChat, openCreate, t, typeLabel, workspaceId],
 	)
 
 	// The Settings group: what a person changes without leaving the page. Only the dark-mode
@@ -287,44 +317,53 @@ export function CommandPaletteV2() {
 			setOpen(false)
 			toast(message)
 		}
+		const mode = t(dark ? 'palette.setting.modeDark' : 'palette.setting.modeLight')
 		return [
 			{
 				id: 'setting-dark-mode',
-				title: dark ? 'Turn off dark mode' : 'Turn on dark mode',
-				sub: `Currently ${dark ? 'dark' : 'light'}${theme === 'system' ? ' (system)' : ''}`,
+				title: t(dark ? 'palette.setting.turnOffDark' : 'palette.setting.turnOnDark'),
+				sub: t(
+					theme === 'system' ? 'palette.setting.currentlySystem' : 'palette.setting.currently',
+					{
+						mode,
+					},
+				),
 				keywords: ['theme', 'appearance', 'light', 'dark', 'toggle'],
-				run: pick(dark ? 'light' : 'dark', dark ? 'Light mode on' : 'Dark mode on'),
+				run: pick(
+					dark ? 'light' : 'dark',
+					t(dark ? 'palette.setting.lightOn' : 'palette.setting.darkOn'),
+				),
 			},
 			{
 				id: 'setting-theme-light',
-				title: 'Theme: Light',
-				sub: theme === 'light' ? 'Current' : undefined,
+				title: t('palette.setting.themeLight'),
+				sub: theme === 'light' ? t('palette.setting.current') : undefined,
 				keywords: ['appearance'],
-				run: pick('light', 'Theme set to Light'),
+				run: pick('light', t('palette.setting.setLight')),
 			},
 			{
 				id: 'setting-theme-dark',
-				title: 'Theme: Dark',
-				sub: theme === 'dark' ? 'Current' : undefined,
+				title: t('palette.setting.themeDark'),
+				sub: theme === 'dark' ? t('palette.setting.current') : undefined,
 				keywords: ['appearance'],
-				run: pick('dark', 'Theme set to Dark'),
+				run: pick('dark', t('palette.setting.setDark')),
 			},
 			{
 				id: 'setting-theme-system',
-				title: 'Theme: System',
-				sub: theme === 'system' ? 'Current' : 'Follow your device',
+				title: t('palette.setting.themeSystem'),
+				sub: theme === 'system' ? t('palette.setting.current') : t('palette.setting.followDevice'),
 				keywords: ['appearance'],
-				run: pick('system', 'Theme follows your device'),
+				run: pick('system', t('palette.setting.setSystem')),
 			},
 			{
 				id: 'setting-open-settings',
-				title: 'Open settings',
-				sub: 'General, members, billing',
+				title: t('palette.setting.openSettings'),
+				sub: t('palette.setting.openSettingsSub'),
 				keywords: ['preferences'],
 				run: () => navigateTo(`/${workspaceId}/settings`),
 			},
 		]
-	}, [navigateTo, resolvedTheme, setOpen, setTheme, theme, workspaceId])
+	}, [navigateTo, resolvedTheme, setOpen, setTheme, t, theme, workspaceId])
 
 	// One `command_palette_opened` per open transition, on any route. The launcher
 	// remembers what had focus (before its own field takes it) so close can give it back.
@@ -401,6 +440,7 @@ function LauncherPanel({
 	onClose,
 	navigateTo,
 }: PanelProps) {
+	const { t } = useTranslation('search')
 	const navigate = useNavigate()
 	const { workspace } = useWorkspace()
 	const typeLabel = useObjectTypeLabel()
@@ -538,7 +578,7 @@ function LauncherPanel({
 	const startChat = async (row: SearchResultRow, position: number, listSize: number) => {
 		if (startingId) return
 		setStartingId(row.id)
-		setAnnouncement('Starting chat')
+		setAnnouncement(t('palette.startingChat'))
 		try {
 			const conversation = await createConversation.mutateAsync({
 				title: row.title,
@@ -565,7 +605,7 @@ function LauncherPanel({
 		} catch {
 			setStartingId(null)
 			setAnnouncement('')
-			toast.error("Couldn't start the chat. Try again.")
+			toast.error(t('palette.startChatFailed'))
 		}
 	}
 
@@ -588,7 +628,7 @@ function LauncherPanel({
 			const starting = startingId === row.id
 			return {
 				...base,
-				sub: starting ? 'Starting chat…' : 'Start a chat',
+				sub: starting ? t('palette.startingChatDots') : t('palette.startChat'),
 				busy: starting,
 				run: () => {
 					if (ready) void startChat(row, position, listSize)
@@ -694,7 +734,9 @@ function LauncherPanel({
 			groups.push({
 				label: 'Commands',
 				rows: rankTitleMatchesFirst(
-					commands.filter((c) => matchesRow(query, c.title, 'command', c.keywords)),
+					commands.filter((c) =>
+						matchesRow(query, c.title, t('palette.match.command'), c.keywords),
+					),
 					query,
 				).map((c) => ({
 					id: c.id,
@@ -710,7 +752,9 @@ function LauncherPanel({
 				isEmpty
 					? settingsCommands.slice(0, 1)
 					: rankTitleMatchesFirst(
-							settingsCommands.filter((c) => matchesRow(query, c.title, 'settings', c.keywords)),
+							settingsCommands.filter((c) =>
+								matchesRow(query, c.title, t('palette.match.settings'), c.keywords),
+							),
 							query,
 						)
 			).map((c) => ({
@@ -723,10 +767,12 @@ function LauncherPanel({
 			}))
 			groups.push({ label: 'Settings', rows: settingRows })
 			const views = rankTitleMatchesFirst(
-				VIEWS.filter((view) => matchesRow(query, view.title, 'go to', view.keywords)),
+				VIEWS.map((view) => ({ ...view, title: t(`palette.view.${view.key}`) })).filter((view) =>
+					matchesRow(query, view.title, t('palette.match.goTo'), view.keywords),
+				),
 				query,
 			).map((view) => ({
-				id: `go-${view.title}`,
+				id: `go-${view.key}`,
 				group: 'Go to',
 				kind: 'GO TO',
 				title: view.title,
@@ -773,14 +819,16 @@ function LauncherPanel({
 					group: 'Search',
 					kind: 'SEARCH',
 					title: hasQuery
-						? `Search everything for “${query}”`
+						? t('palette.searchEverything', { query })
 						: hasPills
-							? 'Search with these filters'
-							: 'Open search',
+							? t('palette.searchWithFilters')
+							: t('palette.openSearch'),
 					sub: isEmpty
-						? 'browse and filter the whole workspace'
+						? t('palette.searchBrowse')
 						: settled
-							? searchRowSub(total)
+							? total === 0
+								? t('palette.noMatches')
+								: t('palette.matches', { count: total })
 							: undefined,
 					run: handOver,
 				},
@@ -804,8 +852,8 @@ function LauncherPanel({
 						id: 'ask-chief-of-staff',
 						group: 'Ask',
 						kind: 'ASK',
-						title: askRowTitle(query),
-						sub: 'opens a new chat, nothing is sent',
+						title: t('palette.askTitle', { name: CHIEF_OF_STAFF_NAME, query: query.trim() }),
+						sub: t('palette.askSub'),
 						run: () => {
 							onClose()
 							navigate({
@@ -886,12 +934,14 @@ function LauncherPanel({
 
 	const partial = (data?.partial.length ?? 0) > 0
 	const noMatches = nothingFound && settled
+	const groupName = (label: string) => (GROUP_KEYS[label] ? t(GROUP_KEYS[label]) : label)
+	const kindName = (kind: string) => (KIND_KEYS[kind] ? t(KIND_KEYS[kind]) : kind)
 
 	return (
 		<div className="fixed inset-0 z-50 flex items-start justify-center pt-22.5 max-sm:items-end max-sm:pt-0">
 			<button
 				type="button"
-				aria-label="Close palette"
+				aria-label={t('palette.close')}
 				className="fixed inset-0 bg-black/45"
 				onClick={onClose}
 			/>
@@ -900,7 +950,7 @@ function LauncherPanel({
 				// biome-ignore lint/a11y/useSemanticElements: native <dialog> is against project convention (apps/web/CLAUDE.md) — this is the same ARIA div-based modal pattern Radix's own Dialog primitive renders under the hood.
 				role="dialog"
 				aria-modal="true"
-				aria-label="Command palette"
+				aria-label={t('palette.label')}
 				tabIndex={-1}
 				onKeyDown={onPanelKeyDown}
 				// A click on a heading, the footer or a button that goes away would leave focus on the
@@ -923,7 +973,7 @@ function LauncherPanel({
 						onAcceptSuggestion={onAcceptSuggestion}
 						onDismissSuggestion={() => {
 							dispatch({ type: 'dismiss' })
-							setAnnouncement('Suggestion dismissed')
+							setAnnouncement(t('announce.dismissed'))
 						}}
 						onBackspaceToWord={onBackspaceToWord}
 						onRemovePill={onRemovePill}
@@ -934,7 +984,7 @@ function LauncherPanel({
 						onEscape={onEscape}
 					/>
 					<span className="mr-4.5 hidden shrink-0 text-[13px] text-muted-foreground sm:inline">
-						Esc
+						{t('palette.escKey')}
 					</span>
 				</div>
 
@@ -955,7 +1005,7 @@ function LauncherPanel({
 					id={listboxId}
 					// biome-ignore lint/a11y/useSemanticElements: the launcher's rows are an ARIA listbox that the search field controls (aria-activedescendant); <select> is for form values
 					role="listbox"
-					aria-label="Commands and results"
+					aria-label={t('palette.listLabel')}
 					aria-busy={loading || isFetching}
 					className={cn(
 						'max-h-105 min-h-0 flex-1 overflow-auto p-1.5 max-sm:max-h-none [&_mark]:bg-warning/25 [&_mark]:text-foreground',
@@ -967,7 +1017,7 @@ function LauncherPanel({
 							key={group.label}
 							// biome-ignore lint/a11y/useSemanticElements: a listbox groups its options with role=group; <fieldset> is for form controls
 							role="group"
-							aria-label={group.label}
+							aria-label={groupName(group.label)}
 							// The previous answer stays on screen, dimmed, while a new one loads.
 							className={cn(
 								group.label === 'Jump to' || group.label === 'Contacts'
@@ -979,7 +1029,7 @@ function LauncherPanel({
 								aria-hidden="true"
 								className="px-2.5 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground"
 							>
-								{group.label}
+								{groupName(group.label)}
 							</div>
 							{group.label === 'Jump to' && loading ? <ResultsSkeleton /> : null}
 							{group.label === 'Jump to' && failed ? (
@@ -1027,14 +1077,14 @@ function LauncherPanel({
 										<>
 											<RowAge age={row.age} />
 											<span className="shrink-0 font-mono text-[11px] font-semibold text-muted-foreground">
-												{row.kind}
+												{kindName(row.kind)}
 											</span>
 										</>
 									)}
 									{row.entity ? <RowAge age={row.age} /> : null}
 									{row.entity && row.kind === 'DECISION' ? (
 										<span className="shrink-0 font-mono text-[11px] font-semibold text-muted-foreground">
-											{row.kind}
+											{kindName(row.kind)}
 										</span>
 									) : null}
 									<span
@@ -1049,7 +1099,9 @@ function LauncherPanel({
 					))}
 					{noMatches ? (
 						<p className="px-3 py-4 text-center text-[12.5px] text-muted-foreground">
-							{hasPills ? 'No results with these filters.' : emptyStateText(query)}
+							{hasPills
+								? t('palette.noResultsFilters')
+								: t('palette.nothingMatches', { query: query.trim() })}
 						</p>
 					) : null}
 					{partial ? (
@@ -1061,17 +1113,17 @@ function LauncherPanel({
 
 				{/* Keyboard hints mean nothing on a phone or tablet: no footer there. */}
 				<div className="flex shrink-0 items-center gap-4 border-t border-border bg-secondary px-4 py-2 text-[11.5px] text-muted-foreground max-sm:hidden pointer-coarse:hidden">
-					<span>↑↓ navigate</span>
-					<span>↵ run</span>
-					<span>{shortcutLabel('↵')} search everything</span>
-					<span className="ml-auto">esc closes</span>
+					<span>{t('palette.hintNavigate')}</span>
+					<span>{t('palette.hintRun')}</span>
+					<span>{t('palette.hintSearch', { keys: shortcutLabel('↵') })}</span>
+					<span className="ml-auto">{t('palette.hintEsc')}</span>
 				</div>
 
 				<output className="sr-only">
 					{settled && !isEmpty
-						? `${data?.total ?? 0} result${data?.total === 1 ? '' : 's'}`
+						? t('results.count', { count: data?.total ?? 0 })
 						: isFetching && !isEmpty
-							? 'Searching…'
+							? t('results.searching')
 							: ''}
 					{announcement ? ` ${announcement}` : ''}
 				</output>

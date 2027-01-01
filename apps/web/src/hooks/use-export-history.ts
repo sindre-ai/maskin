@@ -1,4 +1,5 @@
 import { api } from '@/lib/api'
+import i18n from '@/lib/i18n'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { saveBlob } from './use-dinero-review'
@@ -11,7 +12,7 @@ export function useExportHistory(workspaceId: string) {
 			const day = new Date().toISOString().slice(0, 10)
 			saveBlob(blob, `history-${day}.jsonl`)
 		},
-		onSuccess: () => toast.success('History exported'),
+		onSuccess: () => toast.success(i18n.t('leftovers:mergechat.historyExported')),
 		onError: (err: Error) => toast.error(err.message),
 	})
 }

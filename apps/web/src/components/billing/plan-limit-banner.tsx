@@ -9,10 +9,12 @@ import { usePlanUsage } from '@/hooks/use-plan-usage'
 import { useTopUpOffer } from '@/hooks/use-topup-offer'
 import type { BillingUsageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { periodEndLabel } from '@/lib/plan-usage'
 import type { PaidPlan } from '@maskin/shared'
 import { AlertTriangle } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * What the 100% screens say, for the plan in front of them. A trial waits until
@@ -29,26 +31,25 @@ export function planLimitCopy(
 	notice: string
 } {
 	const resets = periodEndLabel(usage.period_resets_in_ms)
+	const credits = topUp ? i18n.t('area:billing.limit.credits') : ''
 	if (usage.plan === 'trial') {
 		return {
-			banner: `You have used 100% of your trial. New work waits until your trial ends${
-				resets ? ` on ${resets}` : ''
-			}, or you can ${topUp ? 'buy usage credits or ' : ''}choose a plan now.`,
-			button: 'Choose a plan',
-			notice: `Your agents are paused. Your plan is used up. Work starts again when you ${
-				topUp ? 'buy usage credits or ' : ''
-			}choose a plan.`,
+			banner: resets
+				? i18n.t('area:billing.limit.trialBannerOn', { date: resets, credits })
+				: i18n.t('area:billing.limit.trialBanner', { credits }),
+			button: i18n.t('area:billing.action.choosePlan'),
+			notice: i18n.t('area:billing.limit.trialNotice', { credits }),
 		}
 	}
-	const name = PLAN_NAME[usage.plan as PaidPlan] ?? 'plan'
+	const name = PLAN_NAME[usage.plan as PaidPlan] ?? i18n.t('area:billing.plan.fallbackName')
 	return {
-		banner: `You have used 100% of your ${name} plan. New work waits until ${
-			resets ?? 'next month'
-		}, or you can ${topUp ? 'buy usage credits or ' : ''}change plan now.`,
-		button: 'Change plan',
-		notice: `Your agents are paused. Your plan is used up. Work starts again on ${
-			resets ?? 'the next period'
-		}, or when you ${topUp ? 'buy usage credits or ' : ''}change plan.`,
+		banner: resets
+			? i18n.t('area:billing.limit.paidBannerOn', { plan: name, date: resets, credits })
+			: i18n.t('area:billing.limit.paidBanner', { plan: name, credits }),
+		button: i18n.t('area:billing.action.changePlan'),
+		notice: resets
+			? i18n.t('area:billing.limit.paidNoticeOn', { date: resets, credits })
+			: i18n.t('area:billing.limit.paidNotice', { credits }),
 	}
 }
 
@@ -58,6 +59,8 @@ export function planLimitCopy(
  * already owns the screen (period over).
  */
 function usePlanLimitPause(workspaceId: string) {
+	// Subscribes to the language, so the copy below is written again when it changes.
+	useTranslation('area')
 	const { data: usage } = useBillingUsage(workspaceId)
 	const { state } = usePlanUsage(workspaceId)
 	const topUp = useTopUpOffer(usage)
@@ -85,6 +88,7 @@ function PlanLimitBar({ children }: { children: ReactNode }) {
 
 /** Banner under the header at 100%, with a way to the plan picker and, when offered, to a top-up. */
 export function PlanLimitBanner({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const pause = usePlanLimitPause(workspaceId)
 	const [open, setOpen] = useState(false)
 	const [buyOpen, setBuyOpen] = useState(false)
@@ -106,7 +110,7 @@ export function PlanLimitBanner({ workspaceId }: { workspaceId: string }) {
 					<div className="flex shrink-0 flex-wrap items-center gap-2">
 						{pause.topUp && (
 							<Button size="sm" onClick={() => setBuyOpen(true)}>
-								Buy usage credits
+								{t('billing.usage.buyCredits')}
 							</Button>
 						)}
 						<Button size="sm" variant="outline" onClick={() => setOpen(true)}>

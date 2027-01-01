@@ -10,6 +10,9 @@
  * Words: "findings", never "insights"; no bet, define, ideas or paused. Body text 16 px, secondary
  * text 14 px, nothing under 12 px.
  */
+import type { UiLanguage } from '@maskin/shared'
+import { formatDayMonth, formatDayMonthTime, formatNumber } from '../lib/i18n/format'
+import { t } from '../lib/i18n/translate'
 import type { AutoActionRow, AutoActionsBlock } from './briefing-auto-actions-data'
 import type {
 	AgentRow,
@@ -41,42 +44,36 @@ export interface BlockPart {
 
 const NONE: BlockPart = { text: [], html: [] }
 
-function plural(n: number, one: string, many: string): string {
-	return `${n} ${n === 1 ? one : many}`
+function numberLabel(n: number, language: UiLanguage): string {
+	return formatNumber(language, n, 1)
 }
 
-function numberLabel(n: number): string {
-	return new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(n)
-}
-
-/** "23 Dec" in the person's timezone; UTC when the zone is not known. */
-export function dayLabel(at: Date, timezone: string): string {
-	const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
-	try {
-		return new Intl.DateTimeFormat('en-GB', { ...options, timeZone: timezone }).format(at)
-	} catch {
-		return new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(at)
-	}
+/** "23 Dec" / "23. dec." in the person's timezone; UTC when the zone is not known. */
+export function dayLabel(at: Date, timezone: string, language: UiLanguage = 'en'): string {
+	return formatDayMonth(language, at, timezone)
 }
 
 /** The four tiles in a fixed order, each with a real number. A tile with no number is left out. */
-export function tileList(block: LastDayBlock): Array<{ value: number; label: string }> {
+export function tileList(
+	block: LastDayBlock,
+	language: UiLanguage = 'en',
+): Array<{ value: number; label: string }> {
 	const { tasksDone, inReview, findingsFiled, contactsAdded } = block.tiles
 	return [
-		{ value: tasksDone, label: tasksDone === 1 ? 'task done' : 'tasks done' },
-		{ value: inReview, label: 'in review' },
-		{ value: findingsFiled, label: findingsFiled === 1 ? 'finding filed' : 'findings filed' },
-		{ value: contactsAdded, label: contactsAdded === 1 ? 'contact added' : 'contacts added' },
-	].filter((t) => t.value > 0)
+		{ value: tasksDone, label: t(language, 'blocks.tasksDone', { count: tasksDone }) },
+		{ value: inReview, label: t(language, 'blocks.inReview') },
+		{ value: findingsFiled, label: t(language, 'blocks.findingsFiled', { count: findingsFiled }) },
+		{ value: contactsAdded, label: t(language, 'blocks.contactsAdded', { count: contactsAdded }) },
+	].filter((tile) => tile.value > 0)
 }
 
 /** "33 done · 19 in progress · 12 in review · 2 blocked", parts with no tasks left out; '' with none. */
-export function statusLine(touched: TouchedByStatus): string {
+export function statusLine(touched: TouchedByStatus, language: UiLanguage = 'en'): string {
 	return [
-		[touched.done, 'done'],
-		[touched.inProgress, 'in progress'],
-		[touched.inReview, 'in review'],
-		[touched.blocked, 'blocked'],
+		[touched.done, t(language, 'blocks.status.done')],
+		[touched.inProgress, t(language, 'blocks.status.inProgress')],
+		[touched.inReview, t(language, 'blocks.status.inReview')],
+		[touched.blocked, t(language, 'blocks.status.blocked')],
 	]
 		.filter(([n]) => (n as number) > 0)
 		.map(([n, label]) => `${n} ${label}`)
@@ -84,62 +81,79 @@ export function statusLine(touched: TouchedByStatus): string {
 }
 
 /** "Prospector finished 4 tasks". */
-export function agentSentence(row: AgentRow): { name: string; rest: string } {
+export function agentSentence(
+	row: AgentRow,
+	language: UiLanguage = 'en',
+): { name: string; rest: string } {
 	return {
 		name: clipAtWord(row.name, 40),
-		rest: `finished ${plural(row.finished, 'task', 'tasks')}`,
+		rest: t(language, 'blocks.finished', { count: row.finished }),
 	}
 }
 
-const STATE_LABEL: Record<GoalState, string> = {
-	at_risk: 'At risk',
-	stalled: 'Stalled',
-	on_track: 'On track',
+function stateLabel(state: GoalState, language: UiLanguage): string {
+	return t(language, `blocks.state.${state}`)
 }
 
 /** The one short line under a goal, by its chip. */
-export function goalLine(goal: GoalRow, timezone: string): string {
-	const due = goal.deadline ? dayLabel(goal.deadline, timezone) : null
+export function goalLine(goal: GoalRow, timezone: string, language: UiLanguage = 'en'): string {
+	const due = goal.deadline ? dayLabel(goal.deadline, timezone, language) : null
+	const changed = dayLabel(goal.changedAt, timezone, language)
 	if (goal.state === 'at_risk') {
 		const days = goal.daysLeft ?? 0
-		if (days < 0) return `Overdue. Was due ${due}.`
-		if (days === 0) return `Due today, ${due}.`
-		return `${plural(days, 'day', 'days')} left. Due ${due}.`
+		if (days < 0) return t(language, 'blocks.goal.overdue', { due: due ?? '' })
+		if (days === 0) return t(language, 'blocks.goal.dueToday', { due: due ?? '' })
+		return t(language, 'blocks.goal.daysLeft', { count: days, due: due ?? '' })
 	}
 	if (goal.state === 'stalled') {
-		return `No change since ${dayLabel(goal.changedAt, timezone)}.${due ? ` Due ${due}.` : ''}`
+		return due
+			? t(language, 'blocks.goal.stalledDue', { day: changed, due })
+			: t(language, 'blocks.goal.stalled', { day: changed })
 	}
-	return due ? `Due ${due}.` : `Last change ${dayLabel(goal.changedAt, timezone)}.`
+	return due
+		? t(language, 'blocks.goal.due', { due })
+		: t(language, 'blocks.goal.lastChange', { day: changed })
 }
 
-function goalHeadline(goal: GoalRow): string {
-	return `${clipAtWord(goal.title, 70)}: ${numberLabel(goal.actual)} of ${numberLabel(goal.target)}`
+function goalHeadline(goal: GoalRow, language: UiLanguage): string {
+	return t(language, 'blocks.goal.headline', {
+		title: clipAtWord(goal.title, 70),
+		actual: numberLabel(goal.actual, language),
+		target: numberLabel(goal.target, language),
+	})
 }
 
-export function lastDayText(block: LastDayBlock | null): string[] {
+export function lastDayText(block: LastDayBlock | null, language: UiLanguage = 'en'): string[] {
 	if (!block) return []
-	const tiles = tileList(block)
-	const status = statusLine(block.touched)
+	const tiles = tileList(block, language)
+	const status = statusLine(block.touched, language)
 	const agents = block.agents.map((a) => {
-		const s = agentSentence(a)
+		const s = agentSentence(a, language)
 		return `${s.name} ${s.rest}`
 	})
 	if (tiles.length === 0 && agents.length === 0) return []
 	return [
-		'Last 24 hours',
-		...(tiles.length > 0 ? [tiles.map((t) => `${t.value} ${t.label}`).join(' · ')] : []),
+		t(language, 'blocks.lastDay'),
+		...(tiles.length > 0 ? [tiles.map((tile) => `${tile.value} ${tile.label}`).join(' · ')] : []),
 		...(status && tiles.length > 0 ? [status] : []),
 		...agents,
 	]
 }
 
-export function goalsText(goals: GoalRow[], timezone: string): string[] {
+export function goalsText(
+	goals: GoalRow[],
+	timezone: string,
+	language: UiLanguage = 'en',
+): string[] {
 	if (goals.length === 0) return []
 	return [
-		'Goals',
+		t(language, 'blocks.goals'),
 		...goals.flatMap((g) => [
-			`${goalHeadline(g)} (${g.percent}%)`,
-			`${STATE_LABEL[g.state]}. ${goalLine(g, timezone)}`,
+			`${goalHeadline(g, language)} (${g.percent}%)`,
+			t(language, 'blocks.goal.stateLine', {
+				state: stateLabel(g.state, language),
+				line: goalLine(g, timezone, language),
+			}),
 		]),
 	]
 }
@@ -148,14 +162,14 @@ function heading(text: string): string {
 	return `<p class="m-text" style="margin: 28px 0 8px; font-family: ${FONT}; font-size: 18px; line-height: 24px; font-weight: 700; color: ${INK};">${escapeHtml(text)}</p>`
 }
 
-function tileCell(t: { value: number; label: string }): string {
-	return `<td width="50%" valign="top" style="padding: 0 0 12px;"><div class="m-text" style="font-family: ${FONT}; font-size: 28px; line-height: 32px; font-weight: 700; color: ${INK};">${t.value}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 20px; color: ${MUTED};">${escapeHtml(t.label)}</div></td>`
+function tileCell(tile: { value: number; label: string }): string {
+	return `<td width="50%" valign="top" style="padding: 0 0 12px;"><div class="m-text" style="font-family: ${FONT}; font-size: 28px; line-height: 32px; font-weight: 700; color: ${INK};">${tile.value}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 20px; color: ${MUTED};">${escapeHtml(tile.label)}</div></td>`
 }
 
-export function lastDayHtml(block: LastDayBlock | null): string[] {
+export function lastDayHtml(block: LastDayBlock | null, language: UiLanguage = 'en'): string[] {
 	if (!block) return []
-	const tiles = tileList(block)
-	const status = statusLine(block.touched)
+	const tiles = tileList(block, language)
+	const status = statusLine(block.touched, language)
 	if (tiles.length === 0 && block.agents.length === 0) return []
 	const pairs: Array<Array<{ value: number; label: string }>> = []
 	for (let i = 0; i < tiles.length; i += 2) pairs.push(tiles.slice(i, i + 2))
@@ -174,12 +188,12 @@ export function lastDayHtml(block: LastDayBlock | null): string[] {
 			: ''
 	const agentHtml = block.agents
 		.map((a, i) => {
-			const s = agentSentence(a)
+			const s = agentSentence(a, language)
 			return `<div class="m-text" style="font-family: ${FONT}; font-size: 16px; line-height: 24px; color: ${INK}; padding-top: ${i === 0 ? 12 : 6}px;"><b>${escapeHtml(s.name)}</b> ${escapeHtml(s.rest)}</div>`
 		})
 		.join('')
 	return [
-		heading('Last 24 hours'),
+		heading(t(language, 'blocks.lastDay')),
 		`<table role="presentation" class="m-box" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f6f7f9; border: 1px solid ${TRACK}; border-radius: 12px;"><tr><td style="padding: 18px 18px 14px;">${tileTable}${statusHtml}${agentHtml}</td></tr></table>`,
 	]
 }
@@ -195,25 +209,26 @@ function bar(percent: number): string {
 	return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-radius: 4px;"><tr>${fill.replace('<td ', `<td width="${percent}%" `)}${rest.replace('<td ', `<td width="${100 - percent}%" `)}</tr></table>`
 }
 
-function stateChip(state: GoalState): string {
+function stateChip(state: GoalState, language: UiLanguage): string {
 	const ok = state === 'on_track'
-	return `<span class="${ok ? 'm-chip-ok' : 'm-chip-risk'}" style="display: inline-block; padding: 0 8px; border-radius: 6px; font-family: ${FONT}; font-size: 13px; line-height: 20px; font-weight: 700; background-color: ${ok ? OK_FILL : RISK_FILL}; color: ${ok ? OK : RISK};">${STATE_LABEL[state]}</span>`
+	return `<span class="${ok ? 'm-chip-ok' : 'm-chip-risk'}" style="display: inline-block; padding: 0 8px; border-radius: 6px; font-family: ${FONT}; font-size: 13px; line-height: 20px; font-weight: 700; background-color: ${ok ? OK_FILL : RISK_FILL}; color: ${ok ? OK : RISK};">${stateLabel(state, language)}</span>`
 }
 
 export function goalsHtml(
 	goals: GoalRow[],
 	timezone: string,
 	urlFor: (path: string) => string,
+	language: UiLanguage = 'en',
 ): string[] {
 	if (goals.length === 0) return []
 	const rows = goals
 		.map(
 			(g, i) =>
-				`<div style="padding-top: ${i === 0 ? 0 : 18}px;"><a class="m-lk" href="${escapeHtml(urlFor(g.path))}" style="font-family: ${FONT}; font-size: 16px; line-height: 24px; font-weight: 700; color: ${INK}; text-decoration: none;">${escapeHtml(goalHeadline(g))}</a></div><div style="padding: 8px 0;">${bar(g.percent)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED};">${stateChip(g.state)} ${escapeHtml(goalLine(g, timezone))}</div>`,
+				`<div style="padding-top: ${i === 0 ? 0 : 18}px;"><a class="m-lk" href="${escapeHtml(urlFor(g.path))}" style="font-family: ${FONT}; font-size: 16px; line-height: 24px; font-weight: 700; color: ${INK}; text-decoration: none;">${escapeHtml(goalHeadline(g, language))}</a></div><div style="padding: 8px 0;">${bar(g.percent)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED};">${stateChip(g.state, language)} ${escapeHtml(goalLine(g, timezone, language))}</div>`,
 		)
 		.join('')
 	return [
-		heading('Goals'),
+		heading(t(language, 'blocks.goals')),
 		`<table role="presentation" class="m-box" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f6f7f9; border: 1px solid ${TRACK}; border-radius: 12px;"><tr><td style="padding: 18px;">${rows}</td></tr></table>`,
 	]
 }
@@ -221,17 +236,20 @@ export function goalsHtml(
 /** Both blocks, in the mail's order: Last 24 hours, then Goals. A block with no data is not in the result. */
 export function briefingBlockParts(
 	blocks: BriefingBlocks,
-	args: { timezone: string; urlFor: (path: string) => string },
+	args: { timezone: string; urlFor: (path: string) => string; language?: UiLanguage },
 ): { lastDay: BlockPart; goals: BlockPart } {
-	const lastDayLines = lastDayText(blocks.lastDay)
+	const language = args.language ?? 'en'
+	const lastDayLines = lastDayText(blocks.lastDay, language)
 	return {
 		lastDay:
-			lastDayLines.length > 0 ? { text: lastDayLines, html: lastDayHtml(blocks.lastDay) } : NONE,
+			lastDayLines.length > 0
+				? { text: lastDayLines, html: lastDayHtml(blocks.lastDay, language) }
+				: NONE,
 		goals:
 			blocks.goals.length > 0
 				? {
-						text: goalsText(blocks.goals, args.timezone),
-						html: goalsHtml(blocks.goals, args.timezone, args.urlFor),
+						text: goalsText(blocks.goals, args.timezone, language),
+						html: goalsHtml(blocks.goals, args.timezone, args.urlFor, language),
 					}
 				: NONE,
 	}
@@ -239,123 +257,122 @@ export function briefingBlockParts(
 
 // ── Done on their own: what agents did without asking, for owners and admins ──
 
-/** The held send kinds in plain words, without the article. Anything else reads "action". */
-const KIND_NOUN: Record<string, string> = {
+/** The held send kinds that have their own wording (blocks.noun.<kind>). Anything else reads "action". */
+const KIND_KEYS: Record<string, string> = {
 	agent_email: 'email',
 	email: 'email',
-	linkedin_comment: 'LinkedIn comment',
-	linkedin_comment_reply: 'LinkedIn reply',
-	linkedin_connection_request: 'LinkedIn connection request',
-	linkedin_inmail: 'LinkedIn message',
-	linkedin_message: 'LinkedIn message',
-	linkedin_post: 'LinkedIn post',
-	linkedin_post_edit: 'LinkedIn post edit',
-	slack_edit: 'Slack edit',
-	slack_message: 'Slack message',
+	linkedin_comment: 'linkedin_comment',
+	linkedin_comment_reply: 'linkedin_comment_reply',
+	linkedin_connection_request: 'linkedin_connection_request',
+	linkedin_inmail: 'linkedin_message',
+	linkedin_message: 'linkedin_message',
+	linkedin_post: 'linkedin_post',
+	linkedin_post_edit: 'linkedin_post_edit',
+	slack_edit: 'slack_edit',
+	slack_message: 'slack_message',
 }
 
-function withArticle(noun: string): string {
-	return `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`
-}
-
-/** "29 Dec 14:20" in the person's timezone; UTC when the zone is not known. */
-function timeLabel(at: Date, timezone: string): string {
-	const options: Intl.DateTimeFormatOptions = {
-		day: 'numeric',
-		month: 'short',
-		hour: '2-digit',
-		minute: '2-digit',
-		hourCycle: 'h23',
-	}
-	const format = (tz: string) =>
-		Object.fromEntries(
-			new Intl.DateTimeFormat('en-GB', { ...options, timeZone: tz })
-				.formatToParts(at)
-				.map((p) => [p.type, p.value]),
-		) as Record<string, string>
-	let p: Record<string, string>
-	try {
-		p = format(timezone)
-	} catch {
-		p = format('UTC')
-	}
-	return `${p.day} ${p.month} ${p.hour}:${p.minute}`
+/** "29 Dec 14:20" / "29. dec. 14.20" in the person's timezone; UTC when the zone is not known. */
+function timeLabel(at: Date, timezone: string, language: UiLanguage): string {
+	return formatDayMonthTime(language, at, timezone)
 }
 
 /** One sentence per row, written from the row's state and kind only. */
-export function autoActionSentence(row: AutoActionRow): {
+export function autoActionSentence(
+	row: AutoActionRow,
+	language: UiLanguage = 'en',
+): {
 	name: string
 	rest: string
 	/** The space between name and rest; empty when rest starts with 's. */
 	gap: string
 } {
-	const name = row.agentName ?? 'An agent'
-	const noun = KIND_NOUN[row.kind] ?? 'action'
-	switch (row.state) {
-		case 'done':
-			return { name, gap: ' ', rest: `sent ${withArticle(noun)} on its own.` }
-		case 'checked':
-			return { name, gap: ' ', rest: `sent ${withArticle(noun)} after a check.` }
-		case 'cancelled':
-			return { name, gap: ' ', rest: `had ${withArticle(noun)} cancelled before it went.` }
-		case 'back_to_ask':
-			return { name, gap: '', rest: `'s ${noun} came back to you for a yes.` }
-		case 'dropped':
-			return { name, gap: ' ', rest: `now asks first for ${noun} actions.` }
+	const name = row.agentName ?? t(language, 'notify.anAgent')
+	const kind = KIND_KEYS[row.kind] ?? 'action'
+	const slots = {
+		noun: t(language, `blocks.noun.${kind}` as 'blocks.noun.email'),
+		nounA: t(language, `blocks.nounA.${kind}` as 'blocks.nounA.email'),
 	}
+	const key = {
+		done: 'blocks.auto.done',
+		checked: 'blocks.auto.checked',
+		cancelled: 'blocks.auto.cancelled',
+		back_to_ask: 'blocks.auto.backToAsk',
+		dropped: 'blocks.auto.dropped',
+	}[row.state] as 'blocks.auto.done'
+	const rest = t(language, key, slots)
+	return { name, gap: rest.startsWith("'s") ? '' : ' ', rest }
 }
 
 function autoActionLinks(
 	row: AutoActionRow,
 	urlFor: (path: string) => string,
+	language: UiLanguage,
 ): Array<{ url: string; label: string }> {
 	// A mail sends nothing and the web app has no screen for the tap yet, so the one link opens the
 	// Why page and promises only that: a row with a tap open says the person can review it there.
-	return [{ url: urlFor(row.whyPath), label: row.tap ? 'Why and review' : 'Why' }]
+	return [
+		{
+			url: urlFor(row.whyPath),
+			label: t(language, row.tap ? 'blocks.auto.whyReview' : 'blocks.auto.why'),
+		},
+	]
 }
 
-function moreAutoActionsText(block: AutoActionsBlock): string {
-	return `${block.more} more actions`
+function moreAutoActionsText(block: AutoActionsBlock, language: UiLanguage): string {
+	return t(language, 'blocks.auto.more', { count: block.more })
 }
 
 export function autoActionsText(
 	block: AutoActionsBlock | null | undefined,
-	args: { timezone: string; urlFor: (path: string) => string; moreUrl: string },
+	args: {
+		timezone: string
+		urlFor: (path: string) => string
+		moreUrl: string
+		language?: UiLanguage
+	},
 ): string[] {
 	if (!block || block.rows.length === 0) return []
+	const language = args.language ?? 'en'
 	return [
-		'Done on their own',
+		t(language, 'blocks.autoActions'),
 		...block.rows.flatMap((row) => {
-			const s = autoActionSentence(row)
+			const s = autoActionSentence(row, language)
 			return [
-				`- ${s.name}${s.gap}${s.rest} (${row.workspaceName}, ${timeLabel(row.at, args.timezone)})`,
-				...autoActionLinks(row, args.urlFor).map((l) => `  ${l.label}: ${l.url}`),
+				`- ${s.name}${s.gap}${s.rest} (${row.workspaceName}, ${timeLabel(row.at, args.timezone, language)})`,
+				...autoActionLinks(row, args.urlFor, language).map((l) => `  ${l.label}: ${l.url}`),
 			]
 		}),
-		...(block.more > 0 ? [`${moreAutoActionsText(block)}: ${args.moreUrl}`] : []),
+		...(block.more > 0 ? [`${moreAutoActionsText(block, language)}: ${args.moreUrl}`] : []),
 	]
 }
 
 export function autoActionsHtml(
 	block: AutoActionsBlock | null | undefined,
-	args: { timezone: string; urlFor: (path: string) => string; moreUrl: string },
+	args: {
+		timezone: string
+		urlFor: (path: string) => string
+		moreUrl: string
+		language?: UiLanguage
+	},
 ): string[] {
 	if (!block || block.rows.length === 0) return []
+	const language = args.language ?? 'en'
 	const rows = block.rows
 		.map((row, i) => {
-			const s = autoActionSentence(row)
-			const links = autoActionLinks(row, args.urlFor)
+			const s = autoActionSentence(row, language)
+			const links = autoActionLinks(row, args.urlFor, language)
 				.map((l) => quietLink(l.url, l.label))
 				.join(' &nbsp;&middot;&nbsp; ')
-			return `<div class="m-text" style="font-family: ${FONT}; font-size: 16px; line-height: 24px; color: ${INK}; padding-top: ${i === 0 ? 0 : 16}px;"><b>${escapeHtml(s.name)}</b>${s.gap}${escapeHtml(s.rest)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED};">${escapeHtml(`${row.workspaceName}, ${timeLabel(row.at, args.timezone)}`)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED}; padding-top: 4px;">${links}</div>`
+			return `<div class="m-text" style="font-family: ${FONT}; font-size: 16px; line-height: 24px; color: ${INK}; padding-top: ${i === 0 ? 0 : 16}px;"><b>${escapeHtml(s.name)}</b>${s.gap}${escapeHtml(s.rest)}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED};">${escapeHtml(t(language, 'blocks.auto.rowWhere', { workspace: row.workspaceName, when: timeLabel(row.at, args.timezone, language) }))}</div><div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED}; padding-top: 4px;">${links}</div>`
 		})
 		.join('')
 	const more =
 		block.more > 0
-			? `<div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED}; padding-top: 16px;">${quietLink(args.moreUrl, moreAutoActionsText(block))}</div>`
+			? `<div class="m-muted" style="font-family: ${FONT}; font-size: 14px; line-height: 22px; color: ${MUTED}; padding-top: 16px;">${quietLink(args.moreUrl, moreAutoActionsText(block, language))}</div>`
 			: ''
 	return [
-		heading('Done on their own'),
+		heading(t(language, 'blocks.autoActions')),
 		`<table role="presentation" class="m-box" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f6f7f9; border: 1px solid ${TRACK}; border-radius: 12px;"><tr><td style="padding: 18px;">${rows}${more}</td></tr></table>`,
 	]
 }

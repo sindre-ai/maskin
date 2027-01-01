@@ -9,9 +9,9 @@ enum ActivityFilter: String, CaseIterable, Identifiable {
 
 	var title: String {
 		switch self {
-		case .all: "All"
-		case .comments: "Comments"
-		case .updates: "Updates"
+		case .all: L10n.tr("All")
+		case .comments: L10n.tr("Comments")
+		case .updates: L10n.tr("Updates")
 		}
 	}
 

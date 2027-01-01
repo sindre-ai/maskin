@@ -44,7 +44,10 @@ struct HandoffGroup: View {
 					Button {
 						withAnimation(MaskinMotion.quick) { showAll.toggle() }
 					} label: {
-						Text(showAll ? "Show fewer" : "Show all \(groups.count) agents")
+						Text(
+							showAll
+								? L10n.tr("Show fewer")
+								: L10n.tr("Show all {{count}} agents", ["count": String(groups.count)]))
 							.maskinText(.caption).fontWeight(.semibold).foregroundStyle(MaskinColor.ink2)
 							.padding(.horizontal, MaskinSpace.s7)
 							.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin, alignment: .leading)
@@ -85,7 +88,7 @@ struct HandoffGroup: View {
 		}
 		.buttonStyle(.maskinPressed)
 		.accessibilityLabel(summary.text)
-		.accessibilityHint(open ? "Hides the runs" : "Shows the runs")
+		.accessibilityHint(open ? L10n.tr("Hides the runs") : L10n.tr("Shows the runs"))
 	}
 
 	/// One agent: its single run as the plain row, or several runs as a summary that opens to them.
@@ -110,11 +113,11 @@ struct HandoffGroup: View {
 					Spacer(minLength: MaskinSpace.s3)
 					// Plain words, no capsules: the same as a single row's state.
 					if group.failed > 0 {
-						Text("\(group.failed) failed").maskinText(.caption).fontWeight(.semibold)
+						Text(L10n.tr("{{count}} failed", ["count": String(group.failed)])).maskinText(.caption).fontWeight(.semibold)
 							.foregroundStyle(MaskinColor.warningStrong)
 					}
 					if group.working > 0 {
-						Text("\(group.working) working").maskinText(.caption).fontWeight(.semibold)
+						Text(L10n.tr("{{count}} working", ["count": String(group.working)])).maskinText(.caption).fontWeight(.semibold)
 							.foregroundStyle(MaskinColor.sigInk)
 					}
 					Image(systemName: "chevron.down")
@@ -128,7 +131,7 @@ struct HandoffGroup: View {
 				.contentShape(Rectangle())
 			}
 			.buttonStyle(.maskinPressed)
-			.accessibilityHint(open ? "Hides the runs" : "Shows the runs")
+			.accessibilityHint(open ? L10n.tr("Hides the runs") : L10n.tr("Shows the runs"))
 			ForEach(open ? group.entries : group.entries.filter { $0.session.pill == .failed }, id: \.session.id) { entry in
 				HandoffRow(session: entry.session, behind: entry.behind, startOpen: startOpen)
 			}
@@ -163,7 +166,7 @@ struct HandoffRow: View {
 			}
 			.buttonStyle(.maskinPressed)
 			.accessibilityLabel(accessibilityLabel)
-			.accessibilityHint(expanded ? "Hide details" : "Show details")
+			.accessibilityHint(expanded ? L10n.tr("Hide details") : L10n.tr("Show details"))
 			if expanded { details.transition(.opacity) }
 		}
 		.padding(.horizontal, MaskinSpace.s7).padding(.vertical, MaskinSpace.s2)
@@ -211,15 +214,18 @@ struct HandoffRow: View {
 	/// "behind Sentinel and Forge · Reading the brief": only what the data says.
 	private var caption: String? {
 		var parts: [String] = []
-		if !behind.isEmpty, session.isLive { parts.append("behind \(Self.names(behind))") }
+		if !behind.isEmpty, session.isLive { parts.append(L10n.tr("behind {{names}}", ["names": Self.names(behind)])) }
 		return parts.isEmpty ? nil : parts.joined(separator: " · ")
 	}
 
 	static func names(_ names: [String]) -> String {
 		switch names.count {
 		case 0, 1: names.first ?? ""
-		case 2: "\(names[0]) and \(names[1])"
-		default: names.dropLast().joined(separator: ", ") + ", and " + (names.last ?? "")
+		case 2: L10n.tr("{{first}} and {{second}}", ["first": names[0], "second": names[1]])
+		default:
+			L10n.tr(
+				"{{list}}, and {{last}}",
+				["list": names.dropLast().joined(separator: ", "), "last": names.last ?? ""])
 		}
 	}
 
@@ -239,13 +245,14 @@ struct HandoffRow: View {
 				Button {
 					withAnimation(MaskinMotion.quick) { requestShown.toggle() }
 				} label: {
-					Text(requestShown ? "Hide full request" : "Show full request").maskinText(.caption)
+					Text(requestShown ? L10n.tr("Hide full request") : L10n.tr("Show full request")).maskinText(.caption)
 						.fontWeight(.semibold).foregroundStyle(MaskinColor.ink3)
 						.frame(minHeight: MaskinSpace.touchMin, alignment: .leading)
 						.contentShape(Rectangle())
 				}
 				.buttonStyle(.maskinPressed)
-				.accessibilityHint(requestShown ? "Hides the request" : "Shows what the agent was asked")
+				.accessibilityHint(
+					requestShown ? L10n.tr("Hides the request") : L10n.tr("Shows what the agent was asked"))
 				if requestShown { LinkedMarkdownBody(text: request, lines: 6).transition(.opacity) }
 			}
 		}

@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn'
 import { formatSize } from '@/lib/file-utils'
 import { Link } from '@tanstack/react-router'
 import { X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '../ui/button'
 
 interface ProducedPaneProps {
@@ -47,17 +48,20 @@ export function ProducedPane({
 	hideHeader = false,
 	className,
 }: ProducedPaneProps) {
+	const { t } = useTranslation('objects')
 	const total = producedObjects.length + producedFiles.length
 	const isEmpty = !isLoading && total === 0
 
 	return (
 		<div
 			className={cn('flex h-full min-h-0 w-full flex-col bg-surface-sunken', className)}
-			aria-label="Produced items"
+			aria-label={t('detail.produced.title')}
 		>
 			{hideHeader ? null : (
 				<div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2.5">
-					<h3 className="text-[13px] font-semibold text-foreground">Produced</h3>
+					<h3 className="text-[13px] font-semibold text-foreground">
+						{t('detail.produced.heading')}
+					</h3>
 					{onClose ? (
 						<Button
 							type="button"
@@ -65,7 +69,7 @@ export function ProducedPane({
 							size="icon"
 							className="h-6 w-6"
 							onClick={onClose}
-							aria-label="Close Produced pane"
+							aria-label={t('detail.produced.close')}
 						>
 							<X size={14} />
 						</Button>
@@ -87,7 +91,7 @@ export function ProducedPane({
 			</div>
 
 			<p className="shrink-0 border-t border-border px-4 py-2 text-[10.5px] font-mono uppercase tracking-[0.09em] text-muted-foreground">
-				System-tracked · not editable
+				{t('detail.produced.system')}
 			</p>
 		</div>
 	)
@@ -97,11 +101,12 @@ export function ProducedObjectsGroup({
 	workspaceId,
 	items,
 }: { workspaceId: string; items: ProducedObjectItem[] }) {
+	const { t } = useTranslation('objects')
 	if (items.length === 0) return null
 	return (
-		<section aria-label={`Items · ${items.length}`}>
+		<section aria-label={t('detail.produced.items', { count: items.length })}>
 			<h4 className="mb-1.5 text-[10.5px] font-mono uppercase tracking-[0.09em] text-muted-foreground">
-				Items · {items.length}
+				{t('detail.produced.items', { count: items.length })}
 			</h4>
 			<ul className="flex flex-col gap-1">
 				{items.map((obj) => (
@@ -120,11 +125,12 @@ export function ProducedFilesGroup({
 	workspaceId,
 	items,
 }: { workspaceId: string; items: ProducedFileItem[] }) {
+	const { t } = useTranslation('objects')
 	if (items.length === 0) return null
 	return (
-		<section aria-label={`Files · ${items.length}`}>
+		<section aria-label={t('detail.produced.files', { count: items.length })}>
 			<h4 className="mb-1.5 text-[10.5px] font-mono uppercase tracking-[0.09em] text-muted-foreground">
-				Files · {items.length}
+				{t('detail.produced.files', { count: items.length })}
 			</h4>
 			<ul className="flex flex-col gap-1">
 				{items.map((file) => (
@@ -138,6 +144,7 @@ export function ProducedFilesGroup({
 }
 
 function FileCard({ workspaceId, file }: { workspaceId: string; file: ProducedFileItem }) {
+	const { t } = useTranslation('objects')
 	return (
 		<Link
 			to="/$workspaceId/files/$fileId"
@@ -146,7 +153,9 @@ function FileCard({ workspaceId, file }: { workspaceId: string; file: ProducedFi
 		>
 			<TypeBadge type="file" variant="tile" size="sm" />
 			<span className="flex min-w-0 flex-1 flex-col">
-				<span className="truncate font-medium text-foreground">{file.name ?? 'Untitled file'}</span>
+				<span className="truncate font-medium text-foreground">
+					{file.name ?? t('detail.produced.untitledFile')}
+				</span>
 				<span className="truncate text-[10.5px] font-mono text-muted-foreground">
 					{[file.mimeType, file.sizeBytes != null ? formatSize(file.sizeBytes) : null]
 						.filter(Boolean)
@@ -170,11 +179,12 @@ function ProducedSkeletons() {
 }
 
 function ProducedEmpty() {
+	const { t } = useTranslation('objects')
 	return (
 		<div className="rounded-lg border border-dashed border-border bg-background px-4 py-6 text-center">
-			<p className="text-[13px] font-semibold text-foreground">Nothing produced yet</p>
+			<p className="text-[13px] font-semibold text-foreground">{t('detail.produced.emptyTitle')}</p>
 			<p className="mt-1.5 text-[12px] leading-[1.5] text-muted-foreground">
-				When an agent creates an item or file from a message here, it'll appear in this list.
+				{t('detail.produced.emptyBody')}
 			</p>
 		</div>
 	)

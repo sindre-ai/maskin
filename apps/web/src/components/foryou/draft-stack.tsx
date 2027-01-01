@@ -3,6 +3,7 @@ import type { LatestMentionDecisionDraft } from '@/lib/api'
 import { useDraftPostLimit } from '@/lib/post-limit'
 import { Check } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { DraftPreview } from './draft-preview'
 
 export type DraftAction = 'send' | 'skip'
@@ -25,6 +26,7 @@ const keyOf = (draft: LatestMentionDecisionDraft, index: number) => draft.id ?? 
  * folds down to a one-line receipt, and the card settles once the last one is.
  */
 export function DraftStack({ workspaceId, drafts, onAction, onAllDone }: DraftStackProps) {
+	const { t } = useTranslation('objects')
 	const [done, setDone] = useState<ReadonlyMap<string, DraftAction>>(new Map())
 	const [confirming, setConfirming] = useState<string | null>(null)
 	const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
@@ -70,7 +72,7 @@ export function DraftStack({ workspaceId, drafts, onAction, onAllDone }: DraftSt
 			{drafts.map((draft, index) => {
 				const key = keyOf(draft, index)
 				const outcome = done.get(key)
-				const name = draft.to ?? draft.label ?? 'message'
+				const name = draft.to ?? draft.label ?? t('foryou.draft.message')
 				if (outcome) {
 					return (
 						<p
@@ -78,7 +80,7 @@ export function DraftStack({ workspaceId, drafts, onAction, onAllDone }: DraftSt
 							className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-[12.5px] text-muted-foreground"
 						>
 							<Check size={14} aria-hidden className="shrink-0" />
-							{outcome === 'send' ? 'Told the agent to send' : 'Skipped'} · {name}
+							{t(outcome === 'send' ? 'foryou.draft.toldToSend' : 'foryou.draft.skipped', { name })}
 						</p>
 					)
 				}
@@ -95,7 +97,7 @@ export function DraftStack({ workspaceId, drafts, onAction, onAllDone }: DraftSt
 										disabled={busy}
 										onClick={() => act(draft, index, 'send')}
 									>
-										Confirm send to {name}
+										{t('foryou.draft.confirmSend', { name })}
 									</Button>
 									<Button
 										type="button"
@@ -104,7 +106,7 @@ export function DraftStack({ workspaceId, drafts, onAction, onAllDone }: DraftSt
 										disabled={busy}
 										onClick={() => setConfirming(null)}
 									>
-										Cancel
+										{t('shared:action.cancel')}
 									</Button>
 								</>
 							) : (
@@ -119,13 +121,13 @@ export function DraftStack({ workspaceId, drafts, onAction, onAllDone }: DraftSt
 										disabled={busy}
 										onClick={() => act(draft, index, 'skip')}
 									>
-										Skip
+										{t('foryou.draft.skip')}
 									</Button>
 								</>
 							)}
 							{failed === key ? (
 								<span role="alert" className="text-xs text-destructive">
-									Could not send your reply. Try again.
+									{t('foryou.draft.sendFailed')}
 								</span>
 							) : null}
 						</div>
@@ -146,10 +148,11 @@ function StackSend({
 	busy: boolean
 	onClick: () => void
 }) {
+	const { t } = useTranslation('objects')
 	const { over } = useDraftPostLimit(draft)
 	return (
 		<Button type="button" size="sm" variant="outline" disabled={busy || over > 0} onClick={onClick}>
-			Send
+			{t('shared:action.send')}
 		</Button>
 	)
 }

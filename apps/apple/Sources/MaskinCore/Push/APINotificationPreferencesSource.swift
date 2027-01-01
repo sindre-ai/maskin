@@ -29,10 +29,10 @@ public struct APINotificationPreferencesSource: NotificationPreferencesAPI {
 		do {
 			output = try await client.get_sol_api_sol_notification_hyphen_preferences(.init())
 		} catch {
-			throw SettingsError("Couldn't load your notification settings.")
+			throw SettingsError(L10n.tr("Couldn't load your notification settings."))
 		}
 		guard case .ok(let ok) = output, let body = try? ok.body.json else {
-			throw SettingsError("Couldn't load your notification settings.")
+			throw SettingsError(L10n.tr("Couldn't load your notification settings."))
 		}
 		return NotificationPreferences(
 			timezone: body.timezone,
@@ -61,11 +61,11 @@ public struct APINotificationPreferencesSource: NotificationPreferencesAPI {
 			data = body
 			status = (response as? HTTPURLResponse)?.statusCode ?? 0
 		} catch {
-			throw SettingsError("Couldn't reach Maskin. Check your connection and try again.")
+			throw SettingsError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
-		guard status == 200 else { throw SettingsError("Couldn't save your notification settings.") }
+		guard status == 200 else { throw SettingsError(L10n.tr("Couldn't save your notification settings.")) }
 		guard let wire = try? JSONDecoder().decode(Wire.self, from: data) else {
-			throw SettingsError("Maskin sent a reply this version can't read.")
+			throw SettingsError(L10n.tr("Maskin sent a reply this version can't read."))
 		}
 		return wire.model
 	}

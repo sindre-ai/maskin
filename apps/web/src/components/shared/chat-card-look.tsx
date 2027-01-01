@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 import { Fragment, type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // The page look of an opened chat card: the body is cut at about 12 lines
 // with a fade and a Show all link, and a quiet line of properties sits above the title. Both the
@@ -26,6 +27,7 @@ export function CardBodyClamp({
 	/** Cut at about 6 lines and sit flush with the host's own padding (the handoff row). */
 	compact?: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const [open, setOpen] = useState(false)
 	const [editing, setEditing] = useState(false)
 	const [overflowing, setOverflowing] = useState(false)
@@ -98,7 +100,7 @@ export function CardBodyClamp({
 						aria-expanded={open}
 						onClick={() => setOpen((value) => !value)}
 					>
-						{open ? 'Show less' : 'Show all'}
+						{open ? t('shared.previewMeta.showLess') : t('shared.cardBody.showAll')}
 					</Button>
 				</div>
 			) : null}

@@ -6,6 +6,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title'
 import { getStoredActor } from '@/lib/auth'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/profile')({
 	component: ProfilePage,
@@ -13,13 +14,14 @@ export const Route = createFileRoute('/_authed/$workspaceId/profile')({
 })
 
 function ProfilePage() {
-	useDocumentTitle('Profile')
+	const { t } = useTranslation('leftovers')
+	useDocumentTitle(t('home.profilePage.title'))
 	const { workspace, workspaceId } = useWorkspace()
 	const actor = getStoredActor()
 
 	return (
 		<div className="flex flex-col gap-4">
-			<PageHeader title="Profile" subtitle={actor?.name} />
+			<PageHeader title={t('home.profilePage.title')} subtitle={actor?.name} />
 			{actor ? (
 				<ProfileView
 					actorId={actor.id}
@@ -27,7 +29,10 @@ function ProfilePage() {
 					workspaceName={workspace?.name ?? ''}
 				/>
 			) : (
-				<EmptyState title="Not signed in" description="Sign in again to see your profile." />
+				<EmptyState
+					title={t('home.profilePage.notSignedIn')}
+					description={t('home.profilePage.signInAgain')}
+				/>
 			)}
 		</div>
 	)

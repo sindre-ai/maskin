@@ -1,4 +1,5 @@
 import { githubLinkRef } from '@/lib/github-link'
+import i18n from '@/lib/i18n'
 import { MAX_WEB_CARDS, isBareAddress } from '@/lib/web-links'
 
 const UUID_SRC = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -1229,7 +1230,10 @@ export function githubChipText(target: GithubTarget): string {
 
 /** The accessible name of a GitHub chip: it says it leaves the app. */
 export function githubChipName(target: GithubTarget): string {
-	return `${target.type === 'pull' ? 'Pull request' : 'Issue'} ${githubChipText(target)}, opens GitHub`
+	return i18n.t('leftovers:mergechat.github.chipName', {
+		kind: i18n.t(`leftovers:mergechat.github.kind.${target.type === 'pull' ? 'pull' : 'issue'}`),
+		text: githubChipText(target),
+	})
 }
 
 /** The most names the People row of a chat card lists before it counts the rest. */

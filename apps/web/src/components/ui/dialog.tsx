@@ -1,8 +1,15 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import * as React from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/cn'
+
+/** The hidden name of a close button, read by screen readers. Shared with the sheet. */
+export function CloseLabel() {
+	const { t } = useTranslation('leftovers')
+	return <span className="sr-only">{t('shared.ui.close')}</span>
+}
 
 const Dialog = DialogPrimitive.Root
 
@@ -54,7 +61,7 @@ const DialogContent = React.forwardRef<
 				)}
 			>
 				<X className="h-4 w-4" />
-				<span className="sr-only">Close</span>
+				<CloseLabel />
 			</DialogPrimitive.Close>
 		</DialogPrimitive.Content>
 	</DialogPortal>

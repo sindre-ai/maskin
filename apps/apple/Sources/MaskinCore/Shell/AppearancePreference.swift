@@ -10,9 +10,9 @@ public enum AppearancePreference: String, CaseIterable, Sendable {
 
 	public var title: String {
 		switch self {
-		case .system: "Follow device"
-		case .light: "Light"
-		case .dark: "Dark"
+		case .system: L10n.tr("Follow device")
+		case .light: L10n.tr("Light")
+		case .dark: L10n.tr("Dark")
 		}
 	}
 

@@ -3,6 +3,7 @@ import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { PAID_PLANS, PLAN_PRICE_DKK, type PaidPlan, formatKroner } from '@maskin/shared'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const PLAN_NAME: Record<PaidPlan, string> = {
 	starter: 'Starter',
@@ -35,17 +36,18 @@ export function PlanPicker({
 	pending: boolean
 	onContinue: (plan: SellablePlan) => void
 }) {
+	const { t } = useTranslation('area')
 	const [selected, setSelected] = useState<SellablePlan>(
 		(SELLABLE_PLANS as readonly string[]).includes(current) ? (current as SellablePlan) : 'pro',
 	)
 
 	return (
 		<div className="flex flex-col gap-3">
-			<p className="text-xs text-muted-foreground">Prices are per month, excluding VAT.</p>
+			<p className="text-xs text-muted-foreground">{t('billing.planPicker.priceNote')}</p>
 			<RadioGroup
 				value={selected}
 				onValueChange={(value) => setSelected(value as SellablePlan)}
-				aria-label="Choose a plan"
+				aria-label={t('billing.action.choosePlan')}
 			>
 				{SELLABLE_PLANS.map((plan) => (
 					<Label
@@ -62,7 +64,9 @@ export function PlanPicker({
 				))}
 			</RadioGroup>
 			<Button className="w-full" onClick={() => onContinue(selected)} disabled={pending}>
-				{pending ? 'Opening checkout…' : `Continue with ${PLAN_NAME[selected]}`}
+				{pending
+					? t('billing.planPicker.opening')
+					: t('billing.planPicker.continueWith', { plan: PLAN_NAME[selected] })}
 			</Button>
 		</div>
 	)

@@ -18,25 +18,28 @@ public struct ObjectContinuation: Sendable, Equatable {
 	public var line: String? {
 		var parts: [String] = []
 		if sessionsToday > 0 {
-			parts.append("Ran \(sessionsToday) \(sessionsToday == 1 ? "time" : "times") today.")
+			parts.append(
+				L10n.tr(
+					sessionsToday == 1 ? "Ran {{count}} time today." : "Ran {{count}} times today.",
+					["count": String(sessionsToday)]))
 		}
 		if let phrase = Self.stopPhrase(lastStopReason, detail: lastStopDetail) {
-			parts.append("Last stopped: \(phrase).")
+			parts.append(L10n.tr("Last stopped: {{phrase}}.", ["phrase": phrase]))
 		}
 		return parts.isEmpty ? nil : parts.joined(separator: " ")
 	}
 
 	static func stopPhrase(_ reason: String?, detail: String?) -> String? {
 		switch reason {
-		case "done": "nothing left to do"
-		case "blocked_on_person": "waiting on \(detail ?? "a person")"
-		case "blocked_on_object": "waiting on \(detail ?? "another item")"
-		case "waiting_with_reason": detail.map { "waiting for \($0)" } ?? "waiting"
-		case "cap_in_a_row": "reached the limit of runs in a row"
-		case "cap_per_day": "reached the daily run limit"
-		case "cap_cost": "reached the daily cost limit"
-		case "nothing_changed": "the last runs changed nothing"
-		case "paused": "the agent is paused"
+		case "done": L10n.tr("nothing left to do")
+		case "blocked_on_person": L10n.tr("waiting on {{name}}", ["name": detail ?? L10n.tr("a person")])
+		case "blocked_on_object": L10n.tr("waiting on {{name}}", ["name": detail ?? L10n.tr("another item")])
+		case "waiting_with_reason": detail.map { L10n.tr("waiting for {{reason}}", ["reason": $0]) } ?? L10n.tr("waiting")
+		case "cap_in_a_row": L10n.tr("reached the limit of runs in a row")
+		case "cap_per_day": L10n.tr("reached the daily run limit")
+		case "cap_cost": L10n.tr("reached the daily cost limit")
+		case "nothing_changed": L10n.tr("the last runs changed nothing")
+		case "paused": L10n.tr("the agent is paused")
 		default: nil
 		}
 	}

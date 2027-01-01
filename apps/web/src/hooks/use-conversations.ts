@@ -14,6 +14,7 @@ import type {
 } from '../lib/api'
 import { api } from '../lib/api'
 import { errorSentence } from '../lib/error-sentence'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 
 const CONVERSATIONS_PAGE_SIZE = 30
@@ -127,7 +128,7 @@ export function useUpdateConversation(workspaceId: string) {
 			queryClient.setQueryData(queryKeys.conversations.detail(data.id), data)
 		},
 		onError: (err) => {
-			toast.error(errorSentence(err, 'Failed to rename conversation'))
+			toast.error(errorSentence(err, i18n.t('leftovers:sweep.toast.chatRenameFailed')))
 		},
 		onSettled: (_data, _err, { id }) => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.all(workspaceId) })

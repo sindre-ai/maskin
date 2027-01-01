@@ -9,19 +9,19 @@ public enum MarketplaceItemKind: String, Sendable, Equatable, CaseIterable, Coda
 	/// Plural, as the web catalog's filter chips name them.
 	public var pluralLabel: String {
 		switch self {
-		case .actor: "Agents"
-		case .trigger: "Triggers"
-		case .skill: "Skills"
-		case .integration: "Integrations"
+		case .actor: L10n.tr("Agents")
+		case .trigger: L10n.tr("Triggers")
+		case .skill: L10n.tr("Skills")
+		case .integration: L10n.tr("Integrations")
 		}
 	}
 
 	public var singularLabel: String {
 		switch self {
-		case .actor: "Agent"
-		case .trigger: "Trigger"
-		case .skill: "Skill"
-		case .integration: "Integration"
+		case .actor: L10n.tr("Agent")
+		case .trigger: L10n.tr("Trigger")
+		case .skill: L10n.tr("Skill")
+		case .integration: L10n.tr("Integration")
 		}
 	}
 
@@ -126,8 +126,10 @@ public struct InstalledLoop: Identifiable, Equatable, Sendable {
 	public var updateNote: String? {
 		guard hasUpdate else { return nil }
 		return isForked
-			? "v\(availableVersion) of the source is available. Your fork stays at v\(installedVersion)."
-			: "Update to v\(availableVersion) available."
+			? L10n.tr(
+				"v{{available}} of the source is available. Your fork stays at v{{installed}}.",
+				["available": availableVersion, "installed": installedVersion])
+			: L10n.tr("Update to v{{available}} available.", ["available": availableVersion])
 	}
 }
 
@@ -146,10 +148,10 @@ public enum MarketplaceKind: String, CaseIterable, Hashable, Sendable {
 
 	public var title: String {
 		switch self {
-		case .all: "All"
-		case .agents: "Agents"
-		case .flows: "Flows"
-		case .integrations: "Integrations"
+		case .all: L10n.tr("All")
+		case .agents: L10n.tr("Agents")
+		case .flows: L10n.tr("Flows")
+		case .integrations: L10n.tr("Integrations")
 		}
 	}
 
@@ -162,8 +164,8 @@ public enum MarketplaceKind: String, CaseIterable, Hashable, Sendable {
 	/// What the empty state says for a kind with no catalog.
 	public var emptyMessage: String? {
 		switch self {
-		case .agents: "No agents are listed in the marketplace yet. Flows bring their own agents."
-		case .integrations: "Integrations are connected from your profile, under Integrations."
+		case .agents: L10n.tr("No agents are listed in the marketplace yet. Flows bring their own agents.")
+		case .integrations: L10n.tr("Integrations are connected from your profile, under Integrations.")
 		default: nil
 		}
 	}

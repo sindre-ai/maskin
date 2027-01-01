@@ -145,7 +145,8 @@ final class LiveMeetingSession {
 			// Nothing can run without the session: show the failure on the dictation loop.
 			voice = dictation
 			dictation.begin(existing: chat.messages)
-			dictation.fail("Couldn't open the audio session (\(error.localizedDescription)).")
+			dictation.fail(
+					L10n.tr("Couldn't open the audio session ({{reason}}).", ["reason": error.localizedDescription]))
 			return
 		}
 		#endif
@@ -201,10 +202,10 @@ final class LiveMeetingSession {
 	var connectionNotice: String? {
 		let mine = chat.messages.filter { $0.actorID == chat.currentActorID }
 		if mine.contains(where: { if case .failed = $0.status { true } else { false } }) {
-			return "Some of what you said didn't send. Tap Retry in the chat."
+			return L10n.tr("Some of what you said didn't send. Tap Retry in the chat.")
 		}
 		if mine.contains(where: { if case .waiting = $0.status { true } else { false } }) {
-			return "No connection: what you say will send when you're back online."
+			return L10n.tr("No connection: what you say will send when you're back online.")
 		}
 		return nil
 	}

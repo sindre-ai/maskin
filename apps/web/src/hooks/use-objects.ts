@@ -27,6 +27,7 @@ import type {
 } from '../lib/api'
 import { api } from '../lib/api'
 import { errorSentence } from '../lib/error-sentence'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 
 type CreateObjectInput = z.input<typeof createObjectSchema>
@@ -573,19 +574,35 @@ export function useBulkResultHandlers(
 	const reportBulkResult = useCallback(
 		(response: BulkOperationResponse, total: number, verb: 'updated' | 'deleted') => {
 			if (!Array.isArray(response?.results)) {
-				toast.error(`Failed to ${verb === 'deleted' ? 'delete' : 'update'} items`)
+				toast.error(
+					i18n.t(
+						verb === 'deleted'
+							? 'leftovers:sweep.toast.bulkDeleteFailed'
+							: 'leftovers:sweep.toast.bulkUpdateFailed',
+					),
+				)
 				return
 			}
 			const okCount = response.results.filter((r) => r.ok).length
 			const failed = total - okCount
 			if (failed === 0) {
-				toast.success(`${okCount} item${okCount === 1 ? '' : 's'} ${verb}`)
+				toast.success(
+					i18n.t(`leftovers:sweep.toast.${verb === 'deleted' ? 'bulkDeleted' : 'bulkUpdated'}`, {
+						count: okCount,
+					}),
+				)
 				clearSelection()
 			} else {
 				const firstError = response.results.find((r) => !r.ok)?.error
-				toast.error(`${okCount} of ${total} ${verb}; ${failed} failed`, {
-					description: firstError,
-				})
+				toast.error(
+					i18n.t(
+						`leftovers:sweep.toast.${verb === 'deleted' ? 'bulkPartialDeleted' : 'bulkPartialUpdated'}`,
+						{ ok: okCount, total, failed },
+					),
+					{
+						description: firstError,
+					},
+				)
 			}
 		},
 		[clearSelection],
@@ -672,7 +689,7 @@ export function useDeleteObject(workspaceId: string) {
 			return { type: cached?.type ?? null, id }
 		},
 		onSuccess: (_data, _variables, ctx) => {
-			toast.success('Item deleted')
+			toast.success(i18n.t('leftovers:sweep.toast.itemDeleted'))
 			if (ctx?.type === 'bet') {
 				trackBetArchived({ entity_id: ctx.id, entity_type: 'bet' })
 			}
@@ -686,7 +703,7 @@ export function useDeleteObject(workspaceId: string) {
 			}
 		},
 		onError: (err) => {
-			toast.error(errorSentence(err, 'Failed to delete item'))
+			toast.error(errorSentence(err, i18n.t('leftovers:sweep.toast.itemDeleteFailed')))
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.objects.all(workspaceId) })

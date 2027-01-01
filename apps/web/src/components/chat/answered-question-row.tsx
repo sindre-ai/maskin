@@ -7,24 +7,25 @@ import { cn } from '@/lib/cn'
 import type { QuestionAnswer } from '@/lib/question-answers'
 import { splitQuestionText } from '@/lib/question-text-split'
 import { splitRecommended } from '@/lib/recommended-option'
+import { uiLocale } from '@/lib/ui-language'
 import { Check, Info, Minus, X } from 'lucide-react'
 import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const DISMISSED = 'Dismissed'
-const NO_LONGER_NEEDED = 'No longer needed'
 
 /** Clock time today, "22 Nov, 14:03" on any other day. */
 export function answeredTime(iso: string | null, now: Date = new Date()): string | null {
 	if (!iso) return null
 	const date = new Date(iso)
 	if (Number.isNaN(date.getTime())) return null
-	const clock = date.toLocaleTimeString(undefined, {
+	const clock = date.toLocaleTimeString(uiLocale(), {
 		hour: '2-digit',
 		minute: '2-digit',
 		hour12: false,
 	})
 	if (date.toDateString() === now.toDateString()) return clock
-	const day = date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+	const day = date.toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short' })
 	return `${day}, ${clock}`
 }
 
@@ -49,6 +50,7 @@ export function AnsweredQuestionRow({
 	answer: QuestionAnswer | null
 	refused?: boolean
 }) {
+	const { t } = useTranslation('chats')
 	const [open, setOpen] = useState(false)
 	const detailId = useId()
 	const selfId = getStoredActor()?.id
@@ -60,30 +62,34 @@ export function AnsweredQuestionRow({
 	// The server stores no closing time for a card nobody answered, so a void row shows none.
 	const when = answer ? answeredTime(answer.createdAt) : null
 	const youAnswered = !!answer && answer.actorId != null && answer.actorId === selfId
-	const who = youAnswered ? 'you' : (answeredBy?.name ?? answer?.actorName ?? 'someone')
+	const knownWho = answeredBy?.name ?? answer?.actorName ?? null
+	const who = youAnswered
+		? t('answeredQuestionRow.you')
+		: (knownWho ?? t('answeredQuestionRow.someone'))
 	const asked = question.questions.map((q) => splitQuestionText(q.question).lead).join(' ')
 	const hasOptions =
 		!dismissed && typed === null && question.questions.some((q) => q.options.length)
+	const noLongerNeeded = t('answeredQuestionRow.noLongerNeeded')
 	const answerLabel = noAnswer
-		? NO_LONGER_NEEDED
+		? noLongerNeeded
 		: dismissed
-			? DISMISSED
+			? t('answeredQuestionRow.dismissed')
 			: typed !== null
 				? `“${typed}”`
 				: picked.map((label) => splitRecommended({ label }).text).join(', ')
 	const spoken = noAnswer
-		? `No longer needed: ${asked}`
+		? t('leftovers:mergechat.noLongerNeededSpoken', { question: asked })
 		: dismissed
-			? `Question dismissed: ${asked}`
-			: `Answered: ${asked}, ${answerLabel}`
+			? t('answeredQuestionRow.questionDismissed', { question: asked })
+			: t('answeredQuestionRow.answeredSpoken', { question: asked, answer: answerLabel })
 	// Only after a refused tap, on this screen: nobody needs to act, so it is not a warning.
 	const note = !refused
 		? null
 		: noAnswer
-			? `${NO_LONGER_NEEDED}. Your pick wasn't sent.`
+			? t('leftovers:mergechat.refusedNoAnswer', { label: noLongerNeeded })
 			: youAnswered
-				? 'You already answered this.'
-				: `${who === 'someone' ? 'Someone' : who} already answered. Your pick wasn't sent.`
+				? t('leftovers:mergechat.refusedYou')
+				: t('leftovers:mergechat.refusedOther', { who })
 
 	const face = (
 		<>
@@ -176,7 +182,9 @@ export function AnsweredQuestionRow({
 												)}
 												<span className="min-w-0 break-words">{shown.text}</span>
 												{shown.recommended ? <RecommendedTag className="ml-0 opacity-85" /> : null}
-												{isChosen ? <span className="sr-only">(your choice)</span> : null}
+												{isChosen ? (
+													<span className="sr-only">{t('answeredQuestionRow.yourChoice')}</span>
+												) : null}
 											</li>
 										)
 									})}
@@ -187,12 +195,12 @@ export function AnsweredQuestionRow({
 					{noAnswer ? (
 						<p className="text-[11px] text-muted-foreground">
 							{when
-								? `Closed ${when}. The agent no longer needs an answer.`
-								: 'The agent no longer needs an answer.'}
+								? t('leftovers:mergechat.closedAt', { when })
+								: t('leftovers:mergechat.agentNoLongerNeeds')}
 						</p>
 					) : when ? (
 						<p className="text-[11px] text-muted-foreground">
-							Answered by {who} at {when}
+							{t('answeredQuestionRow.answeredByAt', { who, when })}
 						</p>
 					) : null}
 				</div>

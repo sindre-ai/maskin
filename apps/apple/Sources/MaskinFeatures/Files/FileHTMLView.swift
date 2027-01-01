@@ -161,7 +161,7 @@ struct FilePinMarker: View {
 			.shadow(color: MaskinColor.overlayDim, radius: 6, y: 2)
 			.frame(width: MaskinSpace.touchMin, height: MaskinSpace.touchMin)
 			.contentShape(Circle())
-			.accessibilityLabel(isDraft ? "New pin" : "Pin \(number)")
+			.accessibilityLabel(isDraft ? L10n.tr("New pin") : L10n.tr("Pin {{number}}", ["number": String(number)]))
 			.accessibilityAddTraits(.isButton)
 	}
 }

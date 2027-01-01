@@ -22,6 +22,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export function DeleteWorkspaceDialog({
@@ -35,6 +36,7 @@ export function DeleteWorkspaceDialog({
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
+	const { t } = useTranslation('area')
 	const navigate = useNavigate()
 	const canWrite = useCanWrite()
 	const queryClient = useQueryClient()
@@ -78,10 +80,10 @@ export function DeleteWorkspaceDialog({
 		if (!canWrite || !canDelete || !nameMatches || deleteWorkspace.isPending) return
 		// The delete runs on in the background: hide the dialog now and report through a toast.
 		const toastId = `delete-workspace-${workspaceId}`
-		toast.loading(`Deleting ${workspaceName}...`, { id: toastId })
+		toast.loading(t('access.deleteWorkspace.deleting', { name: workspaceName }), { id: toastId })
 		deleteWorkspace.mutate(confirmName, {
 			onSuccess: () => {
-				toast.success(`Deleted ${workspaceName}`, { id: toastId })
+				toast.success(t('access.deleteWorkspace.deleted', { name: workspaceName }), { id: toastId })
 				if (isLastWorkspace) {
 					setStep('no-workspaces-left')
 					return
@@ -91,7 +93,9 @@ export function DeleteWorkspaceDialog({
 			},
 			onError: () => {
 				// Bring the dialog back so the error shows next to the confirm field.
-				toast.error(`${workspaceName} was not deleted`, { id: toastId })
+				toast.error(t('access.deleteWorkspace.notDeleted', { name: workspaceName }), {
+					id: toastId,
+				})
 			},
 		})
 	}
@@ -114,17 +118,15 @@ export function DeleteWorkspaceDialog({
 			<Dialog open={open} onOpenChange={handleOpenChange}>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>You have no workspaces left</DialogTitle>
-						<DialogDescription>
-							Delete your account too? You can also keep it and create a new workspace later.
-						</DialogDescription>
+						<DialogTitle>{t('access.deleteWorkspace.noneLeft')}</DialogTitle>
+						<DialogDescription>{t('access.deleteWorkspace.noneLeftDescription')}</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
 						<Button variant="outline" onClick={finishWithoutAccountDeletion}>
-							Not now
+							{t('access.deleteWorkspace.notNow')}
 						</Button>
 						<Button variant="destructive" onClick={() => setAccountOpen(true)}>
-							Delete account
+							{t('access.deleteWorkspace.deleteAccount')}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
@@ -137,17 +139,13 @@ export function DeleteWorkspaceDialog({
 			<DialogContent>
 				<form onSubmit={handleDelete} className="contents">
 					<DialogHeader>
-						<DialogTitle>Delete {workspaceName}</DialogTitle>
-						<DialogDescription>
-							This permanently deletes the workspace and everything in it: bets, insights, tasks,
-							agents, chats and files. It cannot be undone.
-						</DialogDescription>
+						<DialogTitle>{t('access.deleteWorkspace.title', { name: workspaceName })}</DialogTitle>
+						<DialogDescription>{t('access.deleteWorkspace.description')}</DialogDescription>
 					</DialogHeader>
 
 					{isLastWorkspace && (
 						<p className="text-sm text-muted-foreground">
-							This is your only workspace. You will have no workspaces left, and we will ask whether
-							you also want to delete your account.
+							{t('access.deleteWorkspace.onlyWorkspace')}
 						</p>
 					)}
 
@@ -156,18 +154,15 @@ export function DeleteWorkspaceDialog({
 							<Spinner />
 						</div>
 					)}
-					{preview.isError && (
-						<FormError error="Could not check whether this workspace can be deleted." />
-					)}
+					{preview.isError && <FormError error={t('access.deleteWorkspace.checkFailed')} />}
 
 					{preview.data && (
 						<div className="space-y-3">
 							{preview.data.other_members > 0 && (
 								<p className="text-sm text-muted-foreground">
-									{preview.data.other_members === 1
-										? '1 other member'
-										: `${preview.data.other_members} other members`}{' '}
-									will lose access.
+									{t('access.deleteWorkspace.otherMembers', {
+										count: preview.data.other_members,
+									})}
 								</p>
 							)}
 							{preview.data.blockers.length > 0 && (
@@ -182,7 +177,12 @@ export function DeleteWorkspaceDialog({
 							{canDelete && (
 								<div>
 									<Label htmlFor="delete-workspace-confirm" className="mb-1">
-										Type <span className="font-mono font-semibold">{workspaceName}</span> to confirm
+										<Trans
+											t={t}
+											i18nKey="access.deleteWorkspace.typeToConfirm"
+											values={{ name: workspaceName }}
+											components={{ name: <span className="font-mono font-semibold" /> }}
+										/>
 									</Label>
 									<Input
 										id="delete-workspace-confirm"
@@ -204,14 +204,16 @@ export function DeleteWorkspaceDialog({
 							onClick={() => handleOpenChange(false)}
 							disabled={deleteWorkspace.isPending}
 						>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<Button
 							type="submit"
 							variant="destructive"
 							disabled={!canWrite || !canDelete || !nameMatches || deleteWorkspace.isPending}
 						>
-							{deleteWorkspace.isPending ? 'Deleting…' : 'Delete workspace'}
+							{deleteWorkspace.isPending
+								? t('access.deleteWorkspace.deletingShort')
+								: t('access.deleteWorkspace.delete')}
 						</Button>
 					</DialogFooter>
 				</form>

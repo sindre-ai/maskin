@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label'
 import { useCreateExtension } from '@/hooks/use-extensions'
 import { ApiError, type ExtensionResponse } from '@/lib/api'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 const MAX_SLUG_ATTEMPTS = 5
 const CALCOM_DOCS_URL =
@@ -37,6 +38,7 @@ export function AddExtensionDialog({
 	onOpenChange: (open: boolean) => void
 	onCreated: (ext: ExtensionResponse) => void
 }) {
+	const { t } = useTranslation('area')
 	const create = useCreateExtension(workspaceId)
 	const [name, setName] = useState('')
 	const [error, setError] = useState<string | null>(null)
@@ -44,7 +46,7 @@ export function AddExtensionDialog({
 	const trimmed = name.trim()
 	const baseSlug = slugify(trimmed)
 	const duplicate = existingNames.some((n) => n.toLowerCase() === trimmed.toLowerCase())
-	const nameError = duplicate ? `You already have an extension called ${trimmed}.` : null
+	const nameError = duplicate ? t('extensions.add.duplicate', { name: trimmed }) : null
 	const canContinue = trimmed.length > 0 && baseSlug.length >= 2 && !duplicate && !create.isPending
 
 	const handleSubmit = async (e: React.FormEvent) => {
@@ -60,11 +62,11 @@ export function AddExtensionDialog({
 				return
 			} catch (err) {
 				if (err instanceof ApiError && err.status === 409) continue
-				setError(err instanceof Error ? err.message : 'Could not create the extension')
+				setError(err instanceof Error ? err.message : t('extensions.add.createFailed'))
 				return
 			}
 		}
-		setError('Could not find a free identifier for this name. Try a different name.')
+		setError(t('extensions.add.noFreeSlug'))
 	}
 
 	return (
@@ -72,13 +74,11 @@ export function AddExtensionDialog({
 			<DialogContent>
 				<form onSubmit={handleSubmit} className="grid gap-4">
 					<DialogHeader>
-						<DialogTitle>Add an extension</DialogTitle>
-						<DialogDescription>
-							Name it, then add its MCP, its webhook, or both on the next page.
-						</DialogDescription>
+						<DialogTitle>{t('extensions.add.title')}</DialogTitle>
+						<DialogDescription>{t('extensions.add.description')}</DialogDescription>
 					</DialogHeader>
 					<div className="grid gap-1.5">
-						<Label htmlFor="extension-name">Name</Label>
+						<Label htmlFor="extension-name">{t('extensions.add.name')}</Label>
 						<Input
 							id="extension-name"
 							value={name}
@@ -88,25 +88,23 @@ export function AddExtensionDialog({
 							autoFocus
 							aria-invalid={!!nameError}
 						/>
-						<p className="text-xs text-muted-foreground">
-							A short label, e.g. Fireflies, Cal.com, Loops.so.
-						</p>
+						<p className="text-xs text-muted-foreground">{t('extensions.add.nameHint')}</p>
 						<a
 							href={CALCOM_DOCS_URL}
 							target="_blank"
 							rel="noreferrer"
 							className="text-xs text-primary underline underline-offset-2"
 						>
-							Wire Cal.com bookings to Maskin
+							{t('extensions.add.calcomDocs')}
 						</a>
 						<FormError error={nameError ?? error ?? undefined} />
 					</div>
 					<DialogFooter className="gap-2 sm:gap-0">
 						<Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<Button type="submit" disabled={!canContinue}>
-							Continue
+							{t('extensions.add.continue')}
 						</Button>
 					</DialogFooter>
 				</form>

@@ -1,4 +1,5 @@
 import type { EventResponse, ObjectSessionActivityRow } from '@/lib/api'
+import i18n from '@/lib/i18n'
 
 /**
  * The structured session rows of the Timeline (work-state-roll-up flag). Pure: built from what
@@ -122,8 +123,16 @@ export function sessionEventToRow(event: EventResponse): SessionTimelineRow | nu
 }
 
 export const SESSION_ROW_SENTENCE: Record<SessionRowPhase, string> = {
-	live: 'is working on this',
-	started: 'started a session',
-	finished: 'finished a session',
-	'ended-without-result': 'session ended without a result',
+	get live() {
+		return i18n.t('leftovers:mergechat.sessionRow.live')
+	},
+	get started() {
+		return i18n.t('leftovers:mergechat.sessionRow.started')
+	},
+	get finished() {
+		return i18n.t('leftovers:mergechat.sessionRow.finished')
+	},
+	get 'ended-without-result'() {
+		return i18n.t('leftovers:mergechat.sessionRow.endedWithoutResult')
+	},
 }

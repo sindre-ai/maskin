@@ -47,7 +47,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 			let row = try ok.body.json
 			return ProfileInfo(actorId: row.id, name: row.name, email: row.email)
 		default:
-			throw SettingsError("Couldn't save your name.")
+			throw SettingsError(L10n.tr("Couldn't save your name."))
 		}
 	}
 
@@ -60,8 +60,8 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 		}
 		switch output {
 		case .ok: return
-		case .forbidden: throw SettingsError("Only a workspace admin can rename it.")
-		default: throw SettingsError("Couldn't rename the workspace.")
+		case .forbidden: throw SettingsError(L10n.tr("Only a workspace admin can rename it."))
+		default: throw SettingsError(L10n.tr("Couldn't rename the workspace."))
 		}
 	}
 
@@ -73,8 +73,8 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 		case .created(let created):
 			let row = try created.body.json
 			return CreatedWorkspace(id: row.id, name: row.name)
-		case .forbidden: throw SettingsError("Your plan doesn't allow another workspace.")
-		default: throw SettingsError("Couldn't create the workspace.")
+		case .forbidden: throw SettingsError(L10n.tr("Your plan doesn't allow another workspace."))
+		default: throw SettingsError(L10n.tr("Couldn't create the workspace."))
 		}
 	}
 
@@ -91,7 +91,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 					role: MemberRole(serverValue: $0.role), joinedAt: Self.date($0.joinedAt))
 			}
 		default:
-			throw SettingsError("Couldn't load members.")
+			throw SettingsError(L10n.tr("Couldn't load members."))
 		}
 	}
 
@@ -100,16 +100,16 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 	) async throws {
 		guard let wire = Operations.patch_sol_api_sol_workspaces_sol__lcub_id_rcub__sol_members_sol__lcub_actorId_rcub_
 			.Input.Body.jsonPayload.rolePayload(rawValue: role.rawValue)
-		else { throw SettingsError("That role can't be assigned here.") }
+		else { throw SettingsError(L10n.tr("That role can't be assigned here.")) }
 		let output = try await IdempotencyKey.bind(idempotencyKey) {
 			try await client.patch_sol_api_sol_workspaces_sol__lcub_id_rcub__sol_members_sol__lcub_actorId_rcub_(
 				.init(path: .init(id: workspaceId, actorId: actorId), body: .json(.init(role: wire))))
 		}
 		switch output {
 		case .ok: return
-		case .forbidden: throw SettingsError("Only a workspace admin can change roles.")
-		case .badRequest: throw SettingsError("That role change isn't allowed.")
-		default: throw SettingsError("Couldn't change the role.")
+		case .forbidden: throw SettingsError(L10n.tr("Only a workspace admin can change roles."))
+		case .badRequest: throw SettingsError(L10n.tr("That role change isn't allowed."))
+		default: throw SettingsError(L10n.tr("Couldn't change the role."))
 		}
 	}
 
@@ -120,10 +120,10 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 		}
 		switch output {
 		case .ok: return
-		case .forbidden: throw SettingsError("Only a workspace admin can remove members.")
+		case .forbidden: throw SettingsError(L10n.tr("Only a workspace admin can remove members."))
 		case .conflict:
-			throw SettingsError("This member owns billing. Move billing to someone else first.")
-		default: throw SettingsError("Couldn't remove the member.")
+			throw SettingsError(L10n.tr("This member owns billing. Move billing to someone else first."))
+		default: throw SettingsError(L10n.tr("Couldn't remove the member."))
 		}
 	}
 
@@ -134,16 +134,16 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 		guard
 			let serverRole = Operations.post_sol_api_sol_workspaces_sol__lcub_id_rcub__sol_members.Input.Body
 				.jsonPayload.rolePayload(rawValue: role.rawValue)
-		else { throw SettingsError("People can only be added as an admin or a member.") }
+		else { throw SettingsError(L10n.tr("People can only be added as an admin or a member.")) }
 		let output = try await IdempotencyKey.bind(idempotencyKey) {
 			try await client.post_sol_api_sol_workspaces_sol__lcub_id_rcub__sol_members(
 				.init(path: .init(id: workspaceId), body: .json(.init(actor_id: actorId, role: serverRole))))
 		}
 		switch output {
 		case .created: return
-		case .forbidden: throw SettingsError("Only a workspace admin can add people.")
-		case .notFound: throw SettingsError("No one has that id. Ask them to copy it from their Profile.")
-		default: throw SettingsError("Couldn't add that person.")
+		case .forbidden: throw SettingsError(L10n.tr("Only a workspace admin can add people."))
+		case .notFound: throw SettingsError(L10n.tr("No one has that id. Ask them to copy it from their Profile."))
+		default: throw SettingsError(L10n.tr("Couldn't add that person."))
 		}
 	}
 
@@ -166,7 +166,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 					customerApp: row.customerApp == true)
 			}
 		default:
-			throw SettingsError("Couldn't load integrations.")
+			throw SettingsError(L10n.tr("Couldn't load integrations."))
 		}
 	}
 
@@ -184,7 +184,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 					missingScopeNames: $0.missingScopes ?? [])
 			}
 		default:
-			throw SettingsError("Couldn't load integrations.")
+			throw SettingsError(L10n.tr("Couldn't load integrations."))
 		}
 	}
 
@@ -194,7 +194,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 				.init(
 					path: .init(id: id), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 		}
-		guard case .ok = output else { throw SettingsError("Couldn't disconnect the integration.") }
+		guard case .ok = output else { throw SettingsError(L10n.tr("Couldn't disconnect the integration.")) }
 	}
 
 	public func startConnect(provider: String, idempotencyKey: String) async throws
@@ -212,7 +212,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 					try await connectClient.post_sol_api_sol_integrations_sol_linkedin_hyphen_unipile_sol_connect(
 						.init(headers: .init(x_hyphen_workspace_hyphen_id: workspaceID), body: linkedInBody))
 				}
-				guard case .ok(let ok) = output else { throw SettingsError("Couldn't start connecting.") }
+				guard case .ok(let ok) = output else { throw SettingsError(L10n.tr("Couldn't start connecting.")) }
 				let json = try ok.body.json
 				installURL = json.install_url
 				integrationId = json.integration_id
@@ -223,14 +223,14 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 							path: .init(provider: provider),
 							headers: .init(x_hyphen_workspace_hyphen_id: workspaceID), body: body))
 				}
-				guard case .ok(let ok) = output else { throw SettingsError("Couldn't start connecting.") }
+				guard case .ok(let ok) = output else { throw SettingsError(L10n.tr("Couldn't start connecting.")) }
 				let json = try ok.body.json
 				installURL = json.install_url
 				integrationId = json.integration_id
 			}
 			// Only an https install URL is ever handed to the sign-in sheet.
 			guard let installURL, let url = URL(string: installURL), url.scheme?.lowercased() == "https"
-			else { throw SettingsError("Couldn't start connecting.") }
+			else { throw SettingsError(L10n.tr("Couldn't start connecting.")) }
 			return IntegrationConnectStart(installURL: url, integrationId: integrationId)
 		} catch let error as SettingsError {
 			throw error
@@ -246,7 +246,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 					path: .init(id: integrationId),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 			guard case .ok(let ok) = output else {
-				throw SettingsError("Couldn't load your GitHub accounts.")
+				throw SettingsError(L10n.tr("Couldn't load your GitHub accounts."))
 			}
 			return try ok.body.json.installations.map {
 				GitHubInstallationChoice(id: $0.installationId, name: $0.ownerLogin)
@@ -268,7 +268,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 						headers: .init(x_hyphen_workspace_hyphen_id: workspaceID),
 						body: .json(.init(integration_id: integrationId, installation_id: installationId))))
 			}
-			guard case .ok = output else { throw SettingsError("Couldn't connect that GitHub account.") }
+			guard case .ok = output else { throw SettingsError(L10n.tr("Couldn't connect that GitHub account.")) }
 		} catch let error as SettingsError {
 			throw error
 		} catch {
@@ -289,7 +289,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 			default: break
 			}
 		}
-		return SettingsError("Couldn't reach Maskin.")
+		return SettingsError(L10n.tr("Couldn't reach Maskin."))
 	}
 
 	// MARK: API keys
@@ -303,7 +303,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 		}
 		switch output {
 		case .ok(let ok): return SecretValue(try ok.body.json.api_key)
-		default: throw SettingsError("Couldn't regenerate the key.")
+		default: throw SettingsError(L10n.tr("Couldn't regenerate the key."))
 		}
 	}
 
@@ -330,7 +330,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 				WorkspaceSkill(id: $0.id, name: $0.name, summary: $0.description, isValid: $0.isValid)
 			}
 		default:
-			throw SettingsError("Couldn't load skills.")
+			throw SettingsError(L10n.tr("Couldn't load skills."))
 		}
 	}
 
@@ -339,7 +339,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 			.init(path: .init(workspaceId: workspaceId, name: name)))
 		switch output {
 		case .ok(let ok): return try ok.body.json.content
-		default: throw SettingsError("Couldn't open that skill.")
+		default: throw SettingsError(L10n.tr("Couldn't open that skill."))
 		}
 	}
 
@@ -352,10 +352,10 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 		}
 		switch output {
 		case .created: return
-		case .badRequest: throw SettingsError("That skill isn't valid. Check the name and content.")
-		case .forbidden: throw SettingsError("You don't have permission to add skills.")
-		case .conflict: throw SettingsError("A skill with that name already exists.")
-		default: throw SettingsError("Couldn't save the skill.")
+		case .badRequest: throw SettingsError(L10n.tr("That skill isn't valid. Check the name and content."))
+		case .forbidden: throw SettingsError(L10n.tr("You don't have permission to add skills."))
+		case .conflict: throw SettingsError(L10n.tr("A skill with that name already exists."))
+		default: throw SettingsError(L10n.tr("Couldn't save the skill."))
 		}
 	}
 
@@ -368,8 +368,8 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 		}
 		switch output {
 		case .ok: return
-		case .forbidden: throw SettingsError("You don't have permission to edit skills.")
-		default: throw SettingsError("Couldn't save the skill.")
+		case .forbidden: throw SettingsError(L10n.tr("You don't have permission to edit skills."))
+		default: throw SettingsError(L10n.tr("Couldn't save the skill."))
 		}
 	}
 
@@ -380,8 +380,8 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 		}
 		switch output {
 		case .ok: return
-		case .forbidden: throw SettingsError("You don't have permission to delete skills.")
-		default: throw SettingsError("Couldn't delete the skill.")
+		case .forbidden: throw SettingsError(L10n.tr("You don't have permission to delete skills."))
+		default: throw SettingsError(L10n.tr("Couldn't delete the skill."))
 		}
 	}
 
@@ -399,7 +399,7 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 				creditBalanceCents: row.credit_balance_cents, resetsInMs: row.period_resets_in_ms,
 				trialState: row.trial_state.flatMap { BillingUsage.TrialState(rawValue: $0.rawValue) })
 		default:
-			throw SettingsError("Couldn't load your plan.")
+			throw SettingsError(L10n.tr("Couldn't load your plan."))
 		}
 	}
 
@@ -407,9 +407,9 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 
 	public func load() async throws -> WorkspaceSchema {
 		let output = try await client.get_sol_api_sol_workspaces()
-		guard case .ok(let ok) = output else { throw SettingsError("Couldn't load object types.") }
+		guard case .ok(let ok) = output else { throw SettingsError(L10n.tr("Couldn't load object types.")) }
 		guard let row = try ok.body.json.first(where: { $0.id == workspaceID }) else {
-			throw SettingsError("Couldn't find this workspace.")
+			throw SettingsError(L10n.tr("Couldn't find this workspace."))
 		}
 		let data = try JSONEncoder().encode(row.settings)
 		return SettingsSchemaWire.decode(settingsJSON: data)
@@ -425,9 +425,9 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 		}
 		switch output {
 		case .ok: return
-		case .forbidden: throw SettingsError("Only a workspace admin can change object types.")
-		case .badRequest: throw SettingsError("That change isn't allowed.")
-		default: throw SettingsError("Couldn't save that change.")
+		case .forbidden: throw SettingsError(L10n.tr("Only a workspace admin can change object types."))
+		case .badRequest: throw SettingsError(L10n.tr("That change isn't allowed."))
+		default: throw SettingsError(L10n.tr("Couldn't save that change."))
 		}
 	}
 
@@ -451,8 +451,8 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 				let body = try ok.body.json
 				return OwnAppStatus(
 					configured: body.configured, clientId: body.clientId, callbackURL: body.callbackUrl)
-			case .forbidden: throw SettingsError("You can't see the sign-in app here.")
-			default: throw SettingsError("Couldn't load the app.")
+			case .forbidden: throw SettingsError(L10n.tr("You can't see the sign-in app here."))
+			default: throw SettingsError(L10n.tr("Couldn't load the app."))
 			}
 		} catch let error as SettingsError {
 			throw error
@@ -472,14 +472,14 @@ public struct APISettingsSource: ProfileAPI, WorkspaceAdminAPI, MembersAPI, Inte
 			switch output {
 			case .noContent: return
 			case .forbidden:
-				throw SettingsError("Only a workspace admin or owner can change the sign-in app.")
-			case .notFound: throw SettingsError("No sign-in app is saved for this tool.")
+				throw SettingsError(L10n.tr("Only a workspace admin or owner can change the sign-in app."))
+			case .notFound: throw SettingsError(L10n.tr("No sign-in app is saved for this tool."))
 			case .conflict(let response):
 				throw SettingsError(
 					Self.sentence(
 						(try? response.body.json)?.error.message,
-						fallback: "Disconnect the tool first: it still signs in and renews with this app."))
-			default: throw SettingsError("Couldn't remove the app.")
+						fallback: L10n.tr("Disconnect the tool first: it still signs in and renews with this app.")))
+			default: throw SettingsError(L10n.tr("Couldn't remove the app."))
 			}
 		} catch let error as SettingsError {
 			throw error

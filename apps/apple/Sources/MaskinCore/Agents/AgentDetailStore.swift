@@ -93,8 +93,10 @@ public final class AgentDetailStore {
 	public var recentFooter: String {
 		let shown = visibleRecent.count
 		guard shown > 0 else { return "" }
-		if let total = sessionTotal, total >= shown { return "Showing \(shown) of \(total)" }
-		return "Showing \(shown)"
+		if let total = sessionTotal, total >= shown {
+			return L10n.tr("Showing {{shown}} of {{total}}", ["shown": String(shown), "total": String(total)])
+		}
+		return L10n.tr("Showing {{shown}}", ["shown": String(shown)])
 	}
 
 	/// Show twelve more rows, fetching the next page of history when what is held runs out.
@@ -385,14 +387,14 @@ public final class AgentDetailStore {
 extension AgentSession {
 	/// The word beside a session: Queued, Working, Done, Failed, Stopped.
 	public var stateLabel: String {
-		if isQueued { return "Queued" }
-		if isWorkingNow || isActive { return "Working" }
-		if isWaitingOnPerson { return "Waiting on you" }
-		if isPaused { return "Disabled" }
+		if isQueued { return L10n.tr("Queued") }
+		if isWorkingNow || isActive { return L10n.tr("Working") }
+		if isWaitingOnPerson { return L10n.tr("Waiting on you") }
+		if isPaused { return L10n.tr("Disabled") }
 		switch status {
-		case "completed": return "Done"
-		case "failed", "timeout": return "Failed"
-		case "stopped", "cancelled", "user_stopped": return "Stopped"
+		case "completed": return L10n.tr("Done")
+		case "failed", "timeout": return L10n.tr("Failed")
+		case "stopped", "cancelled", "user_stopped": return L10n.tr("Stopped")
 		default: return status.capitalized
 		}
 	}

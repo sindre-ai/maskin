@@ -25,18 +25,20 @@ public enum PickerSections {
 		let rest = people.filter { !inConversation.contains($0.id) }
 		guard !here.isEmpty, !rest.isEmpty else { return [MentionSection(title: nil, people: people)] }
 		return [
-			MentionSection(title: "In this chat", people: here),
-			MentionSection(title: "Everyone", people: rest),
+			MentionSection(title: L10n.tr("In this chat"), people: here),
+			MentionSection(title: L10n.tr("Everyone"), people: rest),
 		]
 	}
 
 	/// What the @ picker says when nothing matches. It names the query and does not say "agent".
 	public static func noMentionMatch(query: String) -> String {
-		query.isEmpty ? "No one to mention" : "No one matches \u{201C}\(query)\u{201D}"
+		query.isEmpty
+			? L10n.tr("No one to mention") : L10n.tr("No one matches \u{201C}{{query}}\u{201D}", ["query": query])
 	}
 
 	/// What the : picker says when no emoji matches.
 	public static func noEmojiMatch(query: String) -> String {
-		query.isEmpty ? "No emoji" : "No emoji matches \u{201C}\(query)\u{201D}"
+		query.isEmpty
+			? L10n.tr("No emoji") : L10n.tr("No emoji matches \u{201C}{{query}}\u{201D}", ["query": query])
 	}
 }

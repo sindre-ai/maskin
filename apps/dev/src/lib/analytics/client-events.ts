@@ -24,12 +24,18 @@ const CARD_KIND = ['decision', 'thread'] as const
 const CALLER_ID_STATUS = ['enabled', 'disabled', 'unknown'] as const
 const CALLER_ID_NUMBERS_BUCKET = ['0', '1_100', '101_500', '501_1000', '1000_plus'] as const
 
+// The interface language: Danish or English, the only two the app has text for.
+const UI_LANGUAGE = ['da', 'en'] as const
+
 export const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 	app_installed: {},
 	first_sign_in: {},
-	app_opened: {},
+	app_opened: { ui_language: UI_LANGUAGE },
 	app_active: { utc_day: 'id' },
-	screen_viewed: { screen: 'label', feature_area: FEATURE_AREAS },
+	screen_viewed: { screen: 'label', feature_area: FEATURE_AREAS, ui_language: UI_LANGUAGE },
+	// The language the screens show changed. Codes only, never text. The surface (iphone) is set by
+	// this route, like the other events.
+	language_changed: { from: UI_LANGUAGE, to: UI_LANGUAGE, source: ['device', 'setting'] },
 	push_permission_granted: {},
 	push_permission_denied: {},
 	push_notification_opened: { notification_id: 'id', type: 'id' },

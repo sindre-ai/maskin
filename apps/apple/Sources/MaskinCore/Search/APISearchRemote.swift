@@ -64,7 +64,7 @@ public struct APISearchRemote: SearchRemote, PageSearchRanking {
 			if RemoteFailure.isCancellation(error) { throw error }
 			throw RemoteFailure.searchError(error)
 		}
-		guard status == 200 else { throw SearchError("Search failed.") }
+		guard status == 200 else { throw SearchError(L10n.tr("Search failed.")) }
 		return try Self.decode(data)
 	}
 
@@ -105,7 +105,7 @@ public struct APISearchRemote: SearchRemote, PageSearchRanking {
 					.init(
 						query: .init(limit: limit, offset: offset),
 						headers: .init(x_hyphen_workspace_hyphen_id: workspace)))
-				guard case .ok(let ok) = output else { throw SearchError("Search failed.") }
+				guard case .ok(let ok) = output else { throw SearchError(L10n.tr("Search failed.")) }
 				return try Self.convert(ok.body.json, as: [ActorHit].self)
 			}
 			return actors.compactMap(\.person)
@@ -119,7 +119,7 @@ public struct APISearchRemote: SearchRemote, PageSearchRanking {
 	static func decode(_ data: Data) throws -> SearchAnswer {
 		let response: ServerSearchDTO
 		do { response = try JSONDecoder().decode(ServerSearchDTO.self, from: data) } catch {
-			throw SearchError("Maskin sent a reply this version can't read. Update the app and try again.")
+			throw SearchError(L10n.tr("Maskin sent a reply this version can't read. Update the app and try again."))
 		}
 		let counts = response.facets?.statuses.map { raw in
 			Dictionary(uniqueKeysWithValues: raw.compactMap { key, value in SearchStatus(rawValue: key).map { ($0, value) } })
@@ -154,27 +154,27 @@ private struct ServerSearchDTO: Decodable {
 			switch group {
 			case "chats":
 				return SearchResult(
-					kind: .chat, entityId: id, title: trimmed.isEmpty ? "Untitled chat" : trimmed, subtitle: sub ?? "",
+					kind: .chat, entityId: id, title: trimmed.isEmpty ? L10n.tr("Untitled chat") : trimmed, subtitle: sub ?? "",
 					snippet: snippet ?? "", updatedAt: date)
 			case "agents":
 				return SearchResult(kind: .agent, entityId: id, title: trimmed, snippet: snippet ?? "", updatedAt: date)
 			case "people":
 				// No date: a person's updated time is a profile edit, which misleads.
 				return SearchResult(
-					kind: .person, entityId: id, title: trimmed.isEmpty ? "Unnamed" : trimmed, subtitle: sub ?? "")
+					kind: .person, entityId: id, title: trimmed.isEmpty ? L10n.tr("Unnamed") : trimmed, subtitle: sub ?? "")
 			case "automations":
 				return SearchResult(
-					kind: .automation, entityId: id, title: trimmed.isEmpty ? "Untitled automation" : trimmed,
+					kind: .automation, entityId: id, title: trimmed.isEmpty ? L10n.tr("Untitled automation") : trimmed,
 					subtitle: sub ?? "", snippet: snippet ?? "", detail: humanStatus, updatedAt: date)
 			case "files":
 				// A file has no status and no snippet. `type` is the kind (file_html...) and `sub` the
 				// label to show ("HTML page, 48 KB").
 				return SearchResult(
-					kind: .file, entityId: id, title: trimmed.isEmpty ? "Untitled file" : trimmed, subtitle: sub ?? "",
+					kind: .file, entityId: id, title: trimmed.isEmpty ? L10n.tr("Untitled file") : trimmed, subtitle: sub ?? "",
 					detail: type, updatedAt: date)
 			case "loops", "objects":
 				return SearchResult(
-					kind: .object, entityId: id, title: trimmed.isEmpty ? "Untitled" : trimmed, subtitle: humanStatus,
+					kind: .object, entityId: id, title: trimmed.isEmpty ? L10n.tr("Untitled") : trimmed, subtitle: humanStatus,
 					snippet: snippet ?? "", detail: group == "loops" ? "loop" : type, updatedAt: date)
 			default:
 				return nil

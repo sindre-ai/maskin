@@ -1,5 +1,6 @@
 /// <reference types="vitest/globals" />
 import '@testing-library/jest-dom'
+import '@/lib/i18n'
 import type { WorkspaceWithRole } from '@/lib/api'
 import { CommandPaletteProvider } from '@/lib/command-palette-context'
 import { PageHeaderProvider, usePageHeader } from '@/lib/page-header-context'

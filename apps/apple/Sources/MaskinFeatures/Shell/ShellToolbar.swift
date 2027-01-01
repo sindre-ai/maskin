@@ -184,7 +184,7 @@ private struct ShellToolbarModifier: ViewModifier {
 								.frame(width: MaskinSpace.s14 + MaskinSpace.s2, height: MaskinSpace.s14 + MaskinSpace.s2)
 								.background(
 									Circle().fill(actions.displayActive ? MaskinColor.sigTint : Color.clear))
-								.accessibilityLabel(actions.displayActive ? "Display, options changed" : "Display")
+								.accessibilityLabel(actions.displayActive ? L10n.tr("Display, options changed") : L10n.tr("Display"))
 						}
 					}
 					if actions.display == nil, let toggle = actions.displayToggle {
@@ -195,7 +195,7 @@ private struct ShellToolbarModifier: ViewModifier {
 								.background(
 									Circle().fill(actions.displayActive ? MaskinColor.sigTint : Color.clear))
 						}
-						.accessibilityLabel(actions.displayActive ? "Display, options changed" : "Display")
+						.accessibilityLabel(actions.displayActive ? L10n.tr("Display, options changed") : L10n.tr("Display"))
 					}
 					if showsAvatar {
 						if ShellIdiom.isPad, let runtime {
@@ -253,7 +253,7 @@ struct ShellInkCircle: View {
 			.background(Circle().fill(filled ? MaskinSurface.inverse : Color.clear))
 			.frame(minWidth: MaskinSpace.touchMin, minHeight: MaskinSpace.touchMin)
 			.contentShape(Circle())
-			.accessibilityLabel(label)
+			.accessibilityLabel(L10n.tr(label))
 	}
 }
 
@@ -357,10 +357,10 @@ extension View {
 	fileprivate func shellTitle(_ title: String?) -> some View {
 		#if os(iOS)
 			return self
-				.navigationTitle(title ?? "")
+				.navigationTitle(title.map { L10n.tr($0) } ?? "")
 				.toolbarTitleDisplayMode(title == nil ? .inline : .large)
 		#else
-			return navigationTitle(title ?? "")
+			return navigationTitle(title.map { L10n.tr($0) } ?? "")
 		#endif
 	}
 

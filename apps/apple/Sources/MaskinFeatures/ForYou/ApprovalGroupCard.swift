@@ -83,8 +83,8 @@ struct ApprovalGroupCard: View {
 		}
 		.buttonStyle(.maskinPressed)
 		.accessibilityLabel("\(group.title(typeLabel: typeLabel)), \(group.openCount) open")
-		.accessibilityValue(expanded ? "Expanded" : "Collapsed")
-		.accessibilityHint(expanded ? "Hides the list" : "Shows the list")
+		.accessibilityValue(L10n.tr(expanded ? "Expanded" : "Collapsed"))
+		.accessibilityHint(L10n.tr(expanded ? "Hides the list" : "Shows the list"))
 	}
 
 	private func rowTitle(_ member: ApprovalGroup.Member) -> String {
@@ -118,8 +118,8 @@ struct ApprovalGroupCard: View {
 				.contentShape(Rectangle())
 			}
 			.buttonStyle(.maskinPressed)
-			.accessibilityLabel("\(title), \(member.isApproved ? "Approved" : "Proposed")")
-			.accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+			.accessibilityLabel("\(title), \(L10n.tr(member.isApproved ? "Approved" : "Proposed"))")
+			.accessibilityValue(L10n.tr(isOpen ? "Expanded" : "Collapsed"))
 			if isOpen {
 				if let author = group.agentName {
 					Text("Written by \(author).")
@@ -150,7 +150,7 @@ struct ApprovalGroupCard: View {
 
 	private func status(_ member: ApprovalGroup.Member) -> some View {
 		HStack(spacing: 0) {
-			Text(member.isApproved ? "Approved" : "Proposed")
+			Text(L10n.tr(member.isApproved ? "Approved" : "Proposed"))
 				.font(MaskinTypeface.sans(MaskinFontSize.t12, weight: .semibold))
 				.foregroundStyle(member.isApproved ? MaskinColor.successStrong : MaskinColor.ink3)
 			if let author = group.agentName {
@@ -174,7 +174,7 @@ struct ApprovalGroupCard: View {
 		.padding(.horizontal, MaskinSpace.s8)
 		.padding(.bottom, MaskinSpace.s8)
 		.padding(.top, MaskinSpace.s3)
-		.accessibilityLabel("Approve all \(group.openCount) \(ApprovalGrouping.plural(typeLabel.lowercased(), count: group.openCount))")
+		.accessibilityLabel(L10n.tr("Approve all {{count}} {{type}}", ["count": String(group.openCount), "type": ApprovalGrouping.plural(typeLabel.lowercased(), count: group.openCount)]))
 		.accessibilityHint("Approves each one. You can undo for a few seconds.")
 	}
 
@@ -194,7 +194,7 @@ struct ApprovalGroupCard: View {
 				.frame(maxWidth: .infinity, alignment: .leading)
 			if undoableCount > 0 {
 				Button(action: undo) {
-					Text(undoableCount < group.total ? "Undo \(undoableCount)" : "Undo")
+					Text(undoableCount < group.total ? L10n.tr("Undo {{count}}", ["count": String(undoableCount)]) : L10n.tr("Undo"))
 						.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .semibold))
 						.foregroundStyle(ForYouPalette.receiptForeground)
 						.padding(.horizontal, MaskinSpace.s4)
@@ -202,7 +202,7 @@ struct ApprovalGroupCard: View {
 						.contentShape(Rectangle())
 				}
 				.buttonStyle(.maskinPressed)
-				.accessibilityLabel("Undo approving \(undoableCount) \(ApprovalGrouping.plural(typeLabel.lowercased(), count: undoableCount))")
+				.accessibilityLabel(L10n.tr("Undo approving {{count}} {{type}}", ["count": String(undoableCount), "type": ApprovalGrouping.plural(typeLabel.lowercased(), count: undoableCount)]))
 			}
 		}
 		.padding(.horizontal, MaskinSpace.s7)

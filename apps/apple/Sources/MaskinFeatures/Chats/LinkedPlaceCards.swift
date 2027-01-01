@@ -45,12 +45,12 @@ struct LinkedPlaceFace {
 extension LinkedPlaceFace {
 	init(agent: LinkedAgent) {
 		let badge: Badge? = agent.isWorking.map {
-			$0 ? Badge(text: "Working", colors: MaskinStatus.patina, working: true)
-				: Badge(text: "Idle", colors: MaskinStatus.fallback)
+			$0 ? Badge(text: L10n.tr("Working"), colors: MaskinStatus.patina, working: true)
+				: Badge(text: L10n.tr("Idle"), colors: MaskinStatus.fallback)
 		}
 		self.init(
 			target: agent.target, symbol: "cpu", kindLabel: "Agent", badge: badge, title: agent.displayName,
-			summary: agent.summary, note: agent.waiting > 0 ? "\(agent.waiting) waiting" : nil,
+			summary: agent.summary, note: agent.waiting > 0 ? L10n.tr("{{count}} waiting", ["count": String(agent.waiting)]) : nil,
 			avatarName: agent.displayName, avatarSeed: agent.target.uuid)
 	}
 
@@ -58,9 +58,9 @@ extension LinkedPlaceFace {
 	/// now, when it was last active and its skills. Rows it has nothing for are left out.
 	init(fullAgent agent: LinkedAgent) {
 		self.init(agent: agent)
-		if let item = agent.currentItem, !item.isEmpty { facts.append(Fact(label: "Doing now", text: item)) }
-		if let date = agent.lastActive { facts.append(Fact(label: "Last active", text: nil, date: date)) }
-		if !agent.skills.isEmpty { facts.append(Fact(label: "Skills", text: Self.skillsLine(agent.skills))) }
+		if let item = agent.currentItem, !item.isEmpty { facts.append(Fact(label: L10n.tr("Doing now"), text: item)) }
+		if let date = agent.lastActive { facts.append(Fact(label: L10n.tr("Last active"), text: nil, date: date)) }
+		if !agent.skills.isEmpty { facts.append(Fact(label: L10n.tr("Skills"), text: Self.skillsLine(agent.skills))) }
 	}
 
 	/// The first few skill names, then how many more.
@@ -71,7 +71,7 @@ extension LinkedPlaceFace {
 
 	init(chat: LinkedChat) {
 		// Only "Archived" is a state worth the face: pinning, people and the update time are not.
-		let badge = chat.isArchived ? Badge(text: "Archived", colors: MaskinStatus.fallback) : nil
+		let badge = chat.isArchived ? Badge(text: L10n.tr("Archived"), colors: MaskinStatus.fallback) : nil
 		self.init(
 			target: chat.target, symbol: "bubble.left", tilePair: MaskinObjectType.typePair(for: "conversation"), kindLabel: "Chat",
 			badge: badge, title: chat.displayTitle, summary: chat.summary)
@@ -98,7 +98,7 @@ struct LinkedAgentCard: View {
 	var body: some View {
 		LinkedPlaceCard(
 			face: LinkedPlaceFace(agent: agent), tapAction: showDetails,
-			tapHint: webURL == nil ? "Opens in Maskin" : "Shows details"
+			tapHint: webURL == nil ? L10n.tr("Opens in Maskin") : L10n.tr("Shows details")
 		)
 		.sheet(isPresented: $showsDetails) {
 			if let webURL {
@@ -125,7 +125,7 @@ struct LinkedPlaceCard: View {
 	var preview = false
 	/// What a tap on the open card does, in place of opening the target; nil opens the target.
 	var tapAction: (() -> Void)?
-	var tapHint = "Opens in Maskin"
+	var tapHint = L10n.tr("Opens in Maskin")
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.dynamicTypeSize) private var typeSize
 	@State private var folded = true

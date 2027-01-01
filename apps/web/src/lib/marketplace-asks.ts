@@ -69,6 +69,15 @@ const GATES: { re: RegExp; ask: string }[] = [
 	},
 ]
 
+/** The wording key for each ask label above, so the page can show it in the saved language. The
+ *  English text stays the value the classifier returns. */
+export const ASK_KEYS: Record<string, string> = {
+	'your explicit sign-off': 'marketplace.ask.explicitSignoff',
+	'an explicit go-ahead': 'marketplace.ask.explicitGoAhead',
+	'your approval': 'marketplace.ask.approval',
+	'a decision from you': 'marketplace.ask.decision',
+}
+
 const CONTEXT_CHARS = 120
 
 function excerpt(prompt: string, index: number, length: number): string {

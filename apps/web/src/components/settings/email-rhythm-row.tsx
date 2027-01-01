@@ -1,13 +1,14 @@
 import { cn } from '@/lib/cn'
 import type { EmailRhythm } from '@maskin/shared'
 import * as RadioGroupPrimitive from '@radix-ui/react-radio-group'
+import { useTranslation } from 'react-i18next'
 
 export type EmailChoice = EmailRhythm | 'off'
 
-const OPTIONS: { value: EmailChoice; label: string }[] = [
-	{ value: 'daily', label: 'Daily' },
-	{ value: 'weekly', label: 'Weekly' },
-	{ value: 'off', label: 'Off' },
+const OPTIONS: { value: EmailChoice; labelKey: string }[] = [
+	{ value: 'daily', labelKey: 'access.emailRhythm.daily' },
+	{ value: 'weekly', labelKey: 'access.emailRhythm.weekly' },
+	{ value: 'off', labelKey: 'access.emailRhythm.off' },
 ]
 
 /** What the row shows: Off when the email switch is off, otherwise the saved rhythm. */
@@ -26,18 +27,21 @@ export function EmailRhythmRow({
 	value: EmailChoice
 	onChange: (next: EmailChoice) => void
 }) {
+	const { t } = useTranslation('area')
 	return (
 		<div className="flex flex-col gap-3 px-2 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
 			<div className="min-w-0">
-				<span className="block text-[15px] font-medium leading-tight">Summary email</span>
+				<span className="block text-[15px] font-medium leading-tight">
+					{t('access.emailRhythm.title')}
+				</span>
 				<span className="block text-[13px] text-muted-foreground">
-					One email with what your agents did and what waits on you.
+					{t('access.emailRhythm.description')}
 				</span>
 			</div>
 			<RadioGroupPrimitive.Root
 				value={value}
 				onValueChange={(next) => onChange(next as EmailChoice)}
-				aria-label="How often the summary email comes"
+				aria-label={t('access.emailRhythm.aria')}
 				className="flex shrink-0 rounded-full bg-secondary p-0.5"
 			>
 				{OPTIONS.map((option) => (
@@ -50,7 +54,7 @@ export function EmailRhythmRow({
 							'data-[state=checked]:bg-background data-[state=checked]:text-foreground data-[state=checked]:shadow-sm',
 						)}
 					>
-						{option.label}
+						{t(option.labelKey)}
 					</RadioGroupPrimitive.Item>
 				))}
 			</RadioGroupPrimitive.Root>

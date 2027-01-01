@@ -114,9 +114,9 @@ public struct NotificationActionHandler: Sendable {
 		case .option(let label): content = label
 		case .reply:
 			let text = userText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-			guard !text.isEmpty else { return .failed("Type a reply first.") }
+			guard !text.isEmpty else { return .failed(L10n.tr("Type a reply first.")) }
 			content = text
-		case .open: return .failed("Nothing to send.")
+		case .open: return .failed(L10n.tr("Nothing to send."))
 		case .later:
 			// No network and no sign-in needed: it is saved on this device, and the For you list
 			// reads it the next time the app is up.
@@ -173,11 +173,11 @@ public struct NotificationActionHandler: Sendable {
 		text: String?, payload: PushChatReplyPayload
 	) async -> NotificationActionOutcome {
 		let content = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		guard !content.isEmpty else { return .failed("Type a reply first.") }
+		guard !content.isEmpty else { return .failed(L10n.tr("Type a reply first.")) }
 		guard let data = try? secrets.read(),
 			let session = try? JSONDecoder().decode(StoredSession.self, from: data)
 		else { return .notSignedIn }
-		guard let chat else { return .failed("Open Maskin to reply in this chat.") }
+		guard let chat else { return .failed(L10n.tr("Open Maskin to reply in this chat.")) }
 
 		let sender = chat(session, payload.workspaceId)
 		let key = Self.chatIdempotencyKey(payload: payload, content: content)
@@ -190,7 +190,7 @@ public struct NotificationActionHandler: Sendable {
 		} catch {
 			// The reason the server gave is worth showing; anything else (offline, timeout) can
 			// only ask the person to open the app.
-			let reason = (error as? ChatsHTTPError)?.message ?? "Open Maskin to reply in this chat."
+			let reason = (error as? ChatsHTTPError)?.message ?? L10n.tr("Open Maskin to reply in this chat.")
 			return .failed(reason)
 		}
 		return .sent(content)
@@ -201,11 +201,11 @@ public struct NotificationActionHandler: Sendable {
 		content: String
 	) async -> NotificationActionOutcome {
 		if error is OutboxAuthRequired {
-			return .failed("Open Maskin and sign in again to send this.")
+			return .failed(L10n.tr("Open Maskin and sign in again to send this."))
 		}
 		if let rejection = error as? OutboxRejection {
 			if OutboxRejection.isAuthFailure(status: rejection.status ?? 0) {
-				return .failed("Open Maskin and sign in again to send this.")
+				return .failed(L10n.tr("Open Maskin and sign in again to send this."))
 			}
 			return .failed(rejection.message)
 		}
@@ -218,7 +218,7 @@ public struct NotificationActionHandler: Sendable {
 					lastEventId: payload.eventId))
 			return .queued(label)
 		} catch {
-			return .failed("Couldn't send this. Open Maskin to answer.")
+			return .failed(L10n.tr("Couldn't send this. Open Maskin to answer."))
 		}
 	}
 
@@ -322,14 +322,15 @@ public struct OutboxDecisionQueue: DecisionQueueing {
 			if let content = write.content {
 				try outbox.enqueue(
 					kind: DecisionService.commentKind, lane: lane, groupId: group,
-					summary: "Your reply on \u{201C}\(DecisionService.excerpt(content))\u{201D}",
+					summary: L10n.tr(
+						"Your reply on \u{201C}{{excerpt}}\u{201D}", ["excerpt": DecisionService.excerpt(content)]),
 					payload: CommentPayload(
 						entityId: write.entityId, content: content, parentEventId: write.parentEventId))
 			}
 			if let last = write.lastEventId {
 				try outbox.enqueue(
 					kind: DecisionService.markReadKind, lane: lane, groupId: group,
-					summary: "Mark thread as read",
+					summary: L10n.tr("Mark thread as read"),
 					payload: MarkReadPayload(entityId: write.entityId, lastEventId: last))
 			}
 		}

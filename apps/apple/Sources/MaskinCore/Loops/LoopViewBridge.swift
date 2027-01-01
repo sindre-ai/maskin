@@ -72,7 +72,7 @@ public enum LoopViewBridge {
 		do {
 			return .data(try await run(spec))
 		} catch {
-			return .error((error as? LoopViewError)?.message ?? "The query failed.")
+			return .error((error as? LoopViewError)?.message ?? L10n.tr("The query failed."))
 		}
 	}
 

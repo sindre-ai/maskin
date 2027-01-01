@@ -17,9 +17,9 @@ public enum QuickReplyRules {
 
 	public static func replies(for intent: Intent) -> [String] {
 		switch intent {
-		case .permission: ["Yes, go ahead", "No, hold off", "Let me check first"]
-		case .capability: ["Yes, I can", "Not today", "What do you need?"]
-		case .general: ["Yes", "No", "Tell me more"]
+		case .permission: [L10n.tr("Yes, go ahead"), L10n.tr("No, hold off"), L10n.tr("Let me check first")]
+		case .capability: [L10n.tr("Yes, I can"), L10n.tr("Not today"), L10n.tr("What do you need?")]
+		case .general: [L10n.tr("Yes"), L10n.tr("No"), L10n.tr("Tell me more")]
 		}
 	}
 

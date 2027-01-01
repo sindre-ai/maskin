@@ -95,7 +95,7 @@ public actor APITVDeviceCodeSource: TVDeviceCodeSource {
 			var interval: Int
 		}
 		guard let wire = try? JSONDecoder().decode(Wire.self, from: data) else {
-			throw TVDeviceCodeError("Maskin answered, but the TV couldn't read the reply.")
+			throw TVDeviceCodeError(L10n.tr("Maskin answered, but the TV couldn't read the reply."))
 		}
 		let code = DeviceCode.normalize(wire.user_code).map(DeviceCode.format) ?? wire.user_code
 		deviceCodes[code] = wire.device_code
@@ -123,12 +123,12 @@ public actor APITVDeviceCodeSource: TVDeviceCodeSource {
 			var actor: Actor?
 		}
 		guard let wire = try? JSONDecoder().decode(Wire.self, from: data) else {
-			throw TVDeviceCodeError("Maskin answered, but the TV couldn't read the reply.")
+			throw TVDeviceCodeError(L10n.tr("Maskin answered, but the TV couldn't read the reply."))
 		}
 		switch wire.status {
 		case "approved":
 			guard let actor = wire.actor, !actor.api_key.isEmpty else {
-				throw TVDeviceCodeError("Maskin approved the sign-in but sent no session. Try again.")
+				throw TVDeviceCodeError(L10n.tr("Maskin approved the sign-in but sent no session. Try again."))
 			}
 			deviceCodes[userCode] = nil
 			return .approved(
@@ -156,15 +156,17 @@ public actor APITVDeviceCodeSource: TVDeviceCodeSource {
 		do {
 			return try await send(request)
 		} catch {
-			throw TVDeviceCodeError("Can't reach Maskin. Check the connection and try again.", isTransient: true)
+			throw TVDeviceCodeError(
+				L10n.tr("Can't reach Maskin. Check the connection and try again."), isTransient: true)
 		}
 	}
 
 	static func error(_ status: Int) -> TVDeviceCodeError {
 		status == 429
-			? TVDeviceCodeError("Too many tries. Wait a minute and try again.")
+			? TVDeviceCodeError(L10n.tr("Too many tries. Wait a minute and try again."))
 			: TVDeviceCodeError(
-				"Maskin is having trouble (error \(status)). Try again in a moment.", isTransient: status >= 500)
+				L10n.tr("Maskin is having trouble (error {{status}}). Try again in a moment.", ["status": String(status)]),
+				isTransient: status >= 500)
 	}
 }
 
@@ -226,7 +228,7 @@ public final class TVDeviceCodeStore {
 						try onApproved(login)
 					} catch {
 						// The server approved, but this TV could not keep the session.
-						phase = .failed("Approved, but the TV couldn't save the sign-in. Try again.")
+						phase = .failed(L10n.tr("Approved, but the TV couldn't save the sign-in. Try again."))
 					}
 					return
 				case .denied:
@@ -239,7 +241,7 @@ public final class TVDeviceCodeStore {
 		} catch let error as TVDeviceCodeError {
 			if !Task.isCancelled { phase = .failed(error.message) }
 		} catch {
-			if !Task.isCancelled { phase = .failed("Can't reach Maskin. Check the connection and try again.") }
+			if !Task.isCancelled { phase = .failed(L10n.tr("Can't reach Maskin. Check the connection and try again.")) }
 		}
 	}
 

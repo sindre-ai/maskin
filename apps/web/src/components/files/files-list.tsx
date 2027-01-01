@@ -9,6 +9,7 @@ import { useAllFiles } from '@/hooks/use-files'
 import type { FileListItem, FileTagMatch } from '@/lib/api'
 import { Link } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** The Items page's Files tab: every file in the workspace, each row linking to its viewer. */
 export function FilesList({ workspaceId, q }: { workspaceId: string; q?: string }) {
@@ -69,15 +70,16 @@ function FilesRows({
 	error: Error | null
 	refetch: () => void
 }) {
+	const { t } = useTranslation('files')
 	if (isLoading) return <ListSkeleton rows={8} />
 	if (isError) {
 		return (
 			<EmptyState
-				title="Failed to load files"
+				title={t('list.loadFailed')}
 				description={error instanceof Error ? error.message : undefined}
 				action={
 					<Button variant="outline" size="sm" onClick={() => refetch()}>
-						Retry
+						{t('list.retry')}
 					</Button>
 				}
 			/>
@@ -87,7 +89,7 @@ function FilesRows({
 		return (
 			<EmptyState
 				title={
-					q ? `No files match “${q}”.` : filtered ? 'No files have these tags' : 'No files yet'
+					q ? t('list.emptySearch', { q }) : filtered ? t('list.emptyFiltered') : t('list.empty')
 				}
 			/>
 		)

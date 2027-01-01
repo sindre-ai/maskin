@@ -7,10 +7,14 @@ public enum AgentTagRules {
 	public static let maxCount = 10
 	public static let maxLength = 40
 
-	public static let duplicateMessage = "Already on this agent."
-	public static let tooManyMessage = "An agent can have up to \(maxCount) tags."
-	public static let busyMessage = "Still saving another change. Try again in a moment."
-	public static let hint = "An agent's team is its first tag in A to Z order, so it sits in one team."
+	public static var duplicateMessage: String { L10n.tr("Already on this agent.") }
+	public static var tooManyMessage: String {
+		L10n.tr("An agent can have up to {{count}} tags.", ["count": String(maxCount)])
+	}
+	public static var busyMessage: String { L10n.tr("Still saving another change. Try again in a moment.") }
+	public static var hint: String {
+		L10n.tr("An agent's team is its first tag in A to Z order, so it sits in one team.")
+	}
 
 	/// The list after adding `raw`, or why it can't be added. A blank entry is `.blank` (nothing to
 	/// say to the person); a name already on the agent, in any case, is refused.

@@ -25,13 +25,13 @@ struct MemberDetailPage: View {
 						avatar: (member.name, member.isAgent),
 						accessory: .state(WorkspacePageState.member(role: member.role)))
 				])
-				PageGroupLabel(text: "Role")
+				PageGroupLabel(text: L10n.tr("Role"))
 				PageCard(rows: roleRows(member))
-				PageGroupLabel(text: "Access")
+				PageGroupLabel(text: L10n.tr("Access"))
 				PageCard(rows: accessRows(member))
 				let billing = billingRows(member)
 				if !billing.isEmpty {
-					PageGroupLabel(text: "Billing")
+					PageGroupLabel(text: L10n.tr("Billing"))
 					PageCard(rows: billing)
 				}
 				if let error = store.actionError { FormError(error) }
@@ -53,7 +53,7 @@ struct MemberDetailPage: View {
 				}
 			}
 			.confirmationDialog(
-				"Make \(member.name) the billing owner?", isPresented: $confirmBilling,
+				L10n.tr("Make {{name}} the billing owner?", ["name": member.name]), isPresented: $confirmBilling,
 				titleVisibility: .visible
 			) {
 				Button(BillingOwnerCopy.action) { Task { await store.makeBillingOwner(member) } }
@@ -70,14 +70,15 @@ struct MemberDetailPage: View {
 				Text("\(member.name) loses access to this workspace right away.")
 			}
 		} else {
-			PageStatus(text: "This person is no longer in the workspace.")
+			PageStatus(text: L10n.tr("This person is no longer in the workspace."))
 		}
 	}
 
 	static func joinedText(_ member: WorkspaceMember) -> String {
-		let kind = member.isAgent ? "Agent" : member.role.label
+		let kind = member.isAgent ? L10n.tr("Agent") : member.role.label
 		guard let joined = member.joinedAt else { return kind }
-		return "\(kind) \u{00B7} Joined \(joined.formatted(.dateTime.month(.abbreviated).day()))"
+		let date = UIFormat.date(joined, .dateTime.month(.abbreviated).day())
+		return L10n.tr("{{kind}} \u{00B7} Joined {{date}}", ["kind": kind, "date": date])
 	}
 
 	private func roleRows(_ member: WorkspaceMember) -> [PageRowModel] {
@@ -98,7 +99,7 @@ struct MemberDetailPage: View {
 		if store.isBillingOwner(member) {
 			return [
 				PageRowModel(
-					id: "billing-owner", title: "Billing owner",
+					id: "billing-owner", title: L10n.tr("Billing owner"),
 					subtitle: BillingOwnerCopy.currentOwner(
 						name: member.name, isYou: member.actorId == store.currentActorId),
 					accessory: .check)

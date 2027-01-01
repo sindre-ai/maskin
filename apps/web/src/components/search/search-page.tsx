@@ -47,7 +47,8 @@ import type { SearchResponse, SearchResultRow } from '@maskin/shared'
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 import { ChevronLeft, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { SORT_OPTIONS, SortPill, UPDATED_OPTIONS } from './display-menu'
+import { useTranslation } from 'react-i18next'
+import { SortPill, sortOptions, updatedOptions } from './display-menu'
 import { ParticipantMenu } from './participant-menu'
 import { ParticipantFilter } from './search-chips'
 import { SearchField } from './search-field'
@@ -86,7 +87,8 @@ function useRequestPace(active: boolean, requestKey: string): Pace {
 }
 
 export function SearchPageV2() {
-	useDocumentTitle('Search')
+	const { t } = useTranslation('search')
+	useDocumentTitle(t('page.title'))
 	const { workspaceId } = useWorkspace()
 	const navigate = useNavigate()
 	const router = useRouter()
@@ -104,17 +106,17 @@ export function SearchPageV2() {
 	// Chats, Loops, Agents, People, then the workspace's object types, then Automations.
 	const typeOptions = useMemo<TypeOption[]>(
 		() => [
-			{ key: 'chat', label: 'Chats' },
-			{ key: 'loop', label: 'Flows' },
-			{ key: 'agent', label: 'Agents' },
-			{ key: 'person', label: 'People' },
+			{ key: 'chat', label: t('type.chat') },
+			{ key: 'loop', label: t('type.loop') },
+			{ key: 'agent', label: t('type.agent') },
+			{ key: 'person', label: t('type.person') },
 			...objectTypes
 				.filter((t) => t.value !== 'loop')
 				.map((t) => ({ key: t.value, label: t.label })),
-			{ key: 'automation', label: 'Automations' },
-			{ key: 'file', label: 'Files' },
+			{ key: 'automation', label: t('type.automation') },
+			{ key: 'file', label: t('type.file') },
 		],
-		[objectTypes],
+		[objectTypes, t],
 	)
 
 	const urlState = useMemo(() => parseSearchState(search as Record<string, unknown>), [search])
@@ -259,7 +261,7 @@ export function SearchPageV2() {
 	})
 	const onDismissSuggestion = () => {
 		dispatch({ type: 'dismiss' })
-		setAnnouncement('Suggestion dismissed')
+		setAnnouncement(t('announce.dismissed'))
 	}
 	const toggleFilter = (
 		kind: 'type' | 'status',
@@ -339,9 +341,8 @@ export function SearchPageV2() {
 	// count line keeps the old total with the old words instead of claiming it for the new.
 	const counted = isPlaceholderData ? lastAnswer.current : data ? { data, query } : undefined
 	const countText =
-		counted && !showSkeleton
-			? `${counted.data.total} result${counted.data.total === 1 ? '' : 's'}`
-			: null
+		counted && !showSkeleton ? t('results.count', { count: counted.data.total }) : null
+	const updatedOpts = updatedOptions()
 	const countQuery = counted?.query ?? query
 
 	const clearGroup = (kind: 'type' | 'status', chips: { key: string; selected: boolean }[]) => {
@@ -383,7 +384,7 @@ export function SearchPageV2() {
 		: undefined
 
 	const participantFilter = participantOptions ? (
-		<FormRow label="Participants">
+		<FormRow label={t('filter.participants')}>
 			<ParticipantFilter
 				options={participantOptions}
 				selectedIds={participants}
@@ -401,25 +402,25 @@ export function SearchPageV2() {
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background">
 			{/* The page draws its own title; the nav row keeps the document title. */}
-			<PageHeader title="Search" hideTitle />
+			<PageHeader title={t('page.title')} hideTitle />
 
 			<div className="flex w-full flex-col gap-4 pb-10 pt-1">
 				<div className="flex flex-col gap-1.5">
 					<Button
 						variant="ghost"
 						size="sm"
-						aria-label="Back"
+						aria-label={t('page.back')}
 						onClick={goBack}
 						className="-ml-2 h-8 w-fit gap-1 px-2 text-[15px] font-medium text-muted-foreground hover:text-foreground max-[1024.02px]:min-h-11"
 					>
 						<ChevronLeft aria-hidden="true" className="size-4" />
-						Back
+						{t('page.back')}
 					</Button>
-					<h1 className="page-title">Search</h1>
+					<h1 className="page-title">{t('page.title')}</h1>
 				</div>
 
-				<FormSection label="Words">
-					<FormRow label="Search">
+				<FormSection label={t('form.words')}>
+					<FormRow label={t('form.search')}>
 						<div className="relative flex w-full min-w-0 max-w-48 flex-1 md:max-w-75">
 							<SearchField
 								variant="row"
@@ -464,13 +465,14 @@ export function SearchPageV2() {
 					<div className="flex items-center justify-between gap-3">
 						<p className="min-h-5 min-w-0 max-w-full truncate text-[15px] text-muted-foreground">
 							{showSkeleton ? (
-								'Searching…'
+								t('results.searching')
 							) : countText ? (
 								<>
 									{countText}
 									{countQuery ? (
 										<>
-											{' for '}
+											{' '}
+											{t('results.for')}{' '}
 											<strong className="font-semibold text-foreground">“{countQuery}”</strong>
 										</>
 									) : null}
@@ -488,7 +490,7 @@ export function SearchPageV2() {
 							onClick={() => setSheetOpen(true)}
 						>
 							<SlidersHorizontal aria-hidden="true" className="size-4" />
-							Filters
+							{t('form.filters')}
 							{filterCount > 0 ? (
 								<span className="grid min-w-5 place-items-center rounded-full bg-brand px-1.5 text-xs font-semibold tabular-nums text-brand-foreground">
 									{filterCount}
@@ -497,15 +499,13 @@ export function SearchPageV2() {
 						</Button>
 					</div>
 					{participants.length > 0 ? (
-						<p className="text-[11.5px] text-muted-foreground">
-							Showing chats only. Flows, agents and items have no people to filter by.
-						</p>
+						<p className="text-[11.5px] text-muted-foreground">{t('results.chatsOnly')}</p>
 					) : null}
 					{!online && data && !failed ? <OfflineNotice /> : null}
 					{pace === 'slow' && data ? <SlowNotice /> : null}
 					{partial ? <PartialNotice onRetry={retry} /> : null}
 					<output className="sr-only">
-						{isFetching ? 'Searching…' : (countText ?? '')}
+						{isFetching ? t('results.searching') : (countText ?? '')}
 						{announcement ? ` ${announcement}` : ''}
 					</output>
 					<div className="lg:hidden">
@@ -514,8 +514,11 @@ export function SearchPageV2() {
 				</div>
 
 				<div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-8">
-					<aside aria-label="Filters" className="flex w-52 shrink-0 flex-col gap-6 max-lg:hidden">
-						<FormSection label="Type">
+					<aside
+						aria-label={t('form.filters')}
+						className="flex w-52 shrink-0 flex-col gap-6 max-lg:hidden"
+					>
+						<FormSection label={t('filter.type')}>
 							<TypeRows
 								chips={typeChips}
 								showCounts
@@ -523,7 +526,7 @@ export function SearchPageV2() {
 								onClear={() => clearGroup('type', typeChips)}
 							/>
 						</FormSection>
-						<FormSection label="Status">
+						<FormSection label={t('filter.status')}>
 							<StatusRows
 								chips={statusChips}
 								showCounts
@@ -531,16 +534,16 @@ export function SearchPageV2() {
 								onClear={() => clearGroup('status', statusChips)}
 							/>
 						</FormSection>
-						<FormSection label="Updated">
-							<OptionRows options={UPDATED_OPTIONS} value={updated} onChange={changeUpdated} />
+						<FormSection label={t('filter.updated')}>
+							<OptionRows options={updatedOpts} value={updated} onChange={changeUpdated} />
 						</FormSection>
 						{participantFilter ? (
-							<FormSection label="Refine">{participantFilter}</FormSection>
+							<FormSection label={t('filter.refine')}>{participantFilter}</FormSection>
 						) : null}
 						{filtersActive ? (
 							<div>
 								<Button type="button" variant="outline" size="sm" onClick={clearFilters}>
-									Clear filters
+									{t('filters.clear')}
 								</Button>
 							</div>
 						) : null}
@@ -602,13 +605,11 @@ export function SearchPageV2() {
 					className="flex max-h-[92dvh] flex-col gap-0 rounded-t-2xl p-0"
 				>
 					<div className="border-b border-border px-4 py-3">
-						<SheetTitle className="text-base font-semibold">Filters</SheetTitle>
-						<SheetDescription className="sr-only">
-							Narrow the results by type, status and time, and choose the order.
-						</SheetDescription>
+						<SheetTitle className="text-base font-semibold">{t('form.filters')}</SheetTitle>
+						<SheetDescription className="sr-only">{t('form.sheetDescription')}</SheetDescription>
 					</div>
 					<div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4">
-						<FormSection label="Type">
+						<FormSection label={t('filter.type')}>
 							<TypeRows
 								chips={typeChips}
 								showCounts
@@ -616,7 +617,7 @@ export function SearchPageV2() {
 								onClear={() => clearGroup('type', typeChips)}
 							/>
 						</FormSection>
-						<FormSection label="Status">
+						<FormSection label={t('filter.status')}>
 							<StatusRows
 								chips={statusChips}
 								showCounts
@@ -624,14 +625,14 @@ export function SearchPageV2() {
 								onClear={() => clearGroup('status', statusChips)}
 							/>
 						</FormSection>
-						<FormSection label="Updated">
-							<OptionRows options={UPDATED_OPTIONS} value={updated} onChange={changeUpdated} />
+						<FormSection label={t('filter.updated')}>
+							<OptionRows options={updatedOpts} value={updated} onChange={changeUpdated} />
 						</FormSection>
-						<FormSection label="Sort">
-							<OptionRows options={SORT_OPTIONS} value={sort} onChange={changeSort} />
+						<FormSection label={t('filter.sort')}>
+							<OptionRows options={sortOptions()} value={sort} onChange={changeSort} />
 						</FormSection>
 						{participantFilter ? (
-							<FormSection label="Refine">{participantFilter}</FormSection>
+							<FormSection label={t('filter.refine')}>{participantFilter}</FormSection>
 						) : null}
 					</div>
 					<div className="flex gap-3 border-t border-border px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -645,10 +646,10 @@ export function SearchPageV2() {
 								if (sort !== 'rel') changeSort('rel')
 							}}
 						>
-							Reset
+							{t('form.reset')}
 						</Button>
 						<Button type="button" className="min-h-11 flex-1" onClick={() => setSheetOpen(false)}>
-							Show {data?.total ?? 0} result{data?.total === 1 ? '' : 's'}
+							{t('form.showResults', { count: data?.total ?? 0 })}
 						</Button>
 					</div>
 				</SheetContent>

@@ -36,3 +36,28 @@ Asking the human
 - Never wait on a question while other work could proceed. Do that work first.
 - Always spell out an open question in full, with its options and your recommendation. Never write "the N open questions", "the open items" or "my earlier questions": the reader may not have the first message in front of them.
 `.trim()
+
+/**
+ * The language rule every agent session carries, appended after {@link HUMAN_MESSAGE_STYLE}.
+ * Which language the person uses is a separate line built per session (see
+ * buildPersonLanguageLine); this block is the rule that line feeds.
+ */
+export const LANGUAGE_RULE = `
+Language
+- Reply and comment to a person in their language. A line in this prompt says which language the person chose or uses on their device; follow it. With no such line, answer in the language they wrote to you in.
+- Text you write in a person's name for someone else (email, LinkedIn, Slack and similar) goes in the recipient's language: take it from the thread you are answering, else from the contact's record. If neither says, write it in the person's language and say plainly in the draft that you could not tell the recipient's language.
+- Names of people, products, agents and flows, and anything a person typed, stay as written. Keep the tone plain and direct; in Danish say "du", not "De".
+`.trim()
+
+/**
+ * The one line that tells a session which language the person it works for uses: the language they
+ * saved in settings (firm), else the language their device is set to (a default they may overrule
+ * by writing in another). Null when nothing is known; the rule then falls back to the language the
+ * person writes in.
+ */
+export function buildPersonLanguageLine(language: 'da' | 'en', source: 'saved' | 'device'): string {
+	const name = language === 'da' ? 'Danish' : 'English'
+	return source === 'saved'
+		? `The person you work for has chosen ${name} as their language. Reply and comment to them in ${name}.`
+		: `The person you work for has their device set to ${name}. Reply and comment to them in ${name} unless they write to you in another language.`
+}

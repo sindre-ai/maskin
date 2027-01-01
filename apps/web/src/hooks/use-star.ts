@@ -5,6 +5,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { type InfiniteData, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
+import i18n from '../lib/i18n'
 
 /** Legacy per-workspace `localStorage` key from the pre-D5 client-only star
  *  set. We clear it opportunistically on the first `useStar` mount so the
@@ -200,7 +201,7 @@ export function useStar(objectId: string): UseStarResult {
 		onMutate: (next) => applyOptimistic(next),
 		onError: (_err, _next, ctx) => {
 			if (ctx) restore(ctx)
-			toast.error("Couldn't update. Try again.")
+			toast.error(i18n.t('leftovers:sweep.toast.updateRetry'))
 		},
 		onSuccess: (data) => {
 			// The server's scalar is truth — if it disagrees with the optimistic

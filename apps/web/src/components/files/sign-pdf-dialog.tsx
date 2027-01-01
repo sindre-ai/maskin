@@ -10,11 +10,13 @@ import {
 } from '@/components/ui/responsive-dialog'
 import { ApiError, type FileDetail, type SignedFile, api } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
+import i18n from '@/lib/i18n'
 import { queryKeys } from '@/lib/query-keys'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { Check, Eraser } from 'lucide-react'
 import { type PointerEvent, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // The drawing is always sent at this size, whatever size it is shown at, so the PNG stays small
 // (well under the 300 KB the server accepts) and a signature looks the same from a phone or a laptop.
@@ -25,7 +27,7 @@ const LINE_WIDTH = 3
 /** The drawing as base64 PNG text on a transparent background. */
 async function canvasToBase64(canvas: HTMLCanvasElement): Promise<string> {
 	const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
-	if (!blob) throw new Error('The drawing could not be read')
+	if (!blob) throw new Error(i18n.t('files:sign.drawingUnreadable'))
 	const bytes = new Uint8Array(await blob.arrayBuffer())
 	let binary = ''
 	for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -51,6 +53,7 @@ export function SignPdfDialog({
 	open: boolean
 	onOpenChange: (open: boolean) => void
 }) {
+	const { t } = useTranslation('files')
 	const canvasRef = useRef<HTMLCanvasElement>(null)
 	const drawing = useRef<{ x: number; y: number } | null>(null)
 	const [hasInk, setHasInk] = useState(false)
@@ -126,9 +129,7 @@ export function SignPdfDialog({
 			queryClient.invalidateQueries({ queryKey: queryKeys.files.all(workspaceId) })
 			queryClient.invalidateQueries({ queryKey: ['objects'] })
 		} catch (err) {
-			setError(
-				err instanceof ApiError ? err.message : 'The signed copy could not be saved. Try again.',
-			)
+			setError(err instanceof ApiError ? err.message : t('sign.saveFailed'))
 		} finally {
 			setSaving(false)
 		}
@@ -150,9 +151,9 @@ export function SignPdfDialog({
 				{signed ? (
 					<>
 						<ResponsiveDialogHeader>
-							<ResponsiveDialogTitle>Signature saved on this report</ResponsiveDialogTitle>
+							<ResponsiveDialogTitle>{t('sign.savedTitle')}</ResponsiveDialogTitle>
 							<ResponsiveDialogDescription>
-								{signed.name} is saved next to the original. The original is unchanged.
+								{t('sign.savedDescription', { name: signed.name })}
 							</ResponsiveDialogDescription>
 						</ResponsiveDialogHeader>
 						<ResponsiveDialogFooter>
@@ -161,7 +162,7 @@ export function SignPdfDialog({
 								className="max-md:h-11"
 								onClick={() => handleOpenChange(false)}
 							>
-								Done
+								{t('sign.done')}
 							</Button>
 							<Button
 								className="max-md:h-11"
@@ -173,16 +174,16 @@ export function SignPdfDialog({
 									})
 								}}
 							>
-								Open signed copy
+								{t('sign.openSigned')}
 							</Button>
 						</ResponsiveDialogFooter>
 					</>
 				) : (
 					<>
 						<ResponsiveDialogHeader>
-							<ResponsiveDialogTitle>Sign {file.name}</ResponsiveDialogTitle>
+							<ResponsiveDialogTitle>{t('sign.title', { name: file.name })}</ResponsiveDialogTitle>
 							<ResponsiveDialogDescription>
-								Signing as {signerName || 'you'}. Draw your signature with your finger or the mouse.
+								{t('sign.description', { name: signerName || t('sign.you') })}
 							</ResponsiveDialogDescription>
 						</ResponsiveDialogHeader>
 						<div className="rounded-md border border-border bg-white">
@@ -190,7 +191,7 @@ export function SignPdfDialog({
 								ref={canvasRef}
 								width={CANVAS_WIDTH}
 								height={CANVAS_HEIGHT}
-								aria-label="Signature drawing area"
+								aria-label={t('sign.canvasAria')}
 								className="aspect-[3/1] w-full touch-none rounded-md"
 								onPointerDown={start}
 								onPointerMove={move}
@@ -208,11 +209,11 @@ export function SignPdfDialog({
 								disabled={!hasInk || saving}
 							>
 								<Eraser size={14} />
-								Clear
+								{t('sign.clear')}
 							</Button>
 							<Button className="max-md:h-11" onClick={confirm} disabled={!hasInk || saving}>
 								<Check size={14} />
-								{saving ? 'Saving' : 'Confirm'}
+								{saving ? t('sign.saving') : t('sign.confirm')}
 							</Button>
 						</ResponsiveDialogFooter>
 					</>

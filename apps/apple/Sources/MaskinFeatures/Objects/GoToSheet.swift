@@ -53,18 +53,18 @@ struct GoToContent: View {
 				.accessibilityAddTraits(.isHeader)
 
 			VStack(spacing: 0) {
-				viewRow(.needsYou, symbol: "hand.raised", label: "Needs you", count: needsYou > 0 ? "\(needsYou)" : nil, signal: true)
+				viewRow(.needsYou, symbol: "hand.raised", label: L10n.tr("Needs you"), count: needsYou > 0 ? "\(needsYou)" : nil, signal: true)
 				Divider().overlay(MaskinSurface.separator)
-				viewRow(.all, symbol: "square.stack.3d.up", label: "All objects", count: total)
+				viewRow(.all, symbol: "square.stack.3d.up", label: L10n.tr("All objects"), count: total)
 				Divider().overlay(MaskinSurface.separator)
-				viewRow(.favourites, symbol: "star", label: "Favourites", count: favourites > 0 ? "\(favourites)" : nil)
+				viewRow(.favourites, symbol: "star", label: L10n.tr("Favourites"), count: favourites > 0 ? "\(favourites)" : nil)
 				Divider().overlay(MaskinSurface.separator)
-				viewRow(.files, symbol: "doc.on.doc", label: "Files", count: nil)
+				viewRow(.files, symbol: "doc.on.doc", label: L10n.tr("Files"), count: nil)
 			}
 			.background(MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadius.panelXl, style: .continuous))
 			.padding(.top, MaskinSpace.s7)
 
-			sectionLabel("Types")
+			sectionLabel(L10n.tr("Types"))
 			LazyVGrid(columns: columns, spacing: MaskinSpace.s3) {
 				ForEach(types) { type in
 					typeCell(type)
@@ -72,7 +72,7 @@ struct GoToContent: View {
 			}
 
 			if !savedViews.isEmpty {
-				sectionLabel("Saved views")
+				sectionLabel(L10n.tr("Saved views"))
 				VStack(spacing: 0) {
 					ForEach(Array(savedViews.enumerated()), id: \.element.view.id) { index, item in
 						if index > 0 { Divider().overlay(MaskinSurface.separator) }

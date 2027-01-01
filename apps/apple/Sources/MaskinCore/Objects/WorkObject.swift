@@ -49,7 +49,7 @@ public struct WorkObject: Identifiable, Sendable, Equatable, Hashable, Codable {
 	/// Never empty and never an id.
 	public var displayTitle: String {
 		let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		return trimmed.isEmpty ? "Untitled" : trimmed
+		return trimmed.isEmpty ? L10n.tr("Untitled") : trimmed
 	}
 }
 
@@ -116,10 +116,10 @@ public struct ObjectLink: Identifiable, Sendable, Equatable, Hashable, Codable {
 		let base = relation.replacingOccurrences(of: "_", with: " ")
 		if isOutgoing { return base }
 		switch relation {
-		case "blocks": return "blocked by"
-		case "informs": return "informed by"
-		case "breaks_into": return "part of"
-		case "duplicates": return "duplicated by"
+		case "blocks": return L10n.tr("blocked by")
+		case "informs": return L10n.tr("informed by")
+		case "breaks_into": return L10n.tr("part of")
+		case "duplicates": return L10n.tr("duplicated by")
 		default: return base
 		}
 	}
@@ -257,7 +257,7 @@ public struct ObjectsSchema: Sendable, Equatable {
 		])
 
 	public func displayName(for type: String) -> String {
-		displayNames[type] ?? type.replacingOccurrences(of: "_", with: " ").capitalized
+		L10n.tr(displayNames[type] ?? type.replacingOccurrences(of: "_", with: " ").capitalized)
 	}
 
 	public func statuses(for type: String?) -> [String] {

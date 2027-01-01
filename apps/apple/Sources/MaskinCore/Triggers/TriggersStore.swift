@@ -68,7 +68,7 @@ public final class TriggersStore {
 
 	/// Agent name for a trigger's row; never the id.
 	public func agentName(for trigger: Trigger) -> String {
-		directory.name(trigger.targetActorID) ?? "Unknown agent"
+		directory.name(trigger.targetActorID) ?? L10n.tr("Unknown agent")
 	}
 
 	public func sections(query: String = "") -> [Section] {
@@ -80,7 +80,7 @@ public final class TriggersStore {
 		}
 		let on = matching.filter(\.enabled)
 		let off = matching.filter { !$0.enabled }
-		return [Section(label: "On", items: on), Section(label: "Off", items: off)]
+		return [Section(label: L10n.tr("On"), items: on), Section(label: L10n.tr("Off"), items: off)]
 			.filter { !$0.items.isEmpty }
 	}
 
@@ -180,14 +180,14 @@ public final class TriggersStore {
 			replace(saved)
 		} catch {
 			if let i = triggers.firstIndex(where: { $0.id == id }) { triggers[i].enabled = previous }
-			notice = "Couldn't turn \(enabled ? "on" : "off") this trigger. \(AutomationError.message(error))"
+			notice = Self.turnFailed(enabled: enabled, error: error)
 		}
 	}
 
 	/// Creates the trigger and adds it to the list. Throws so the sheet can show the failure.
 	@discardableResult
 	public func create(_ draft: TriggerDraft) async throws -> Trigger {
-		guard draft.isValid else { throw AutomationError("Choose when it starts, then an agent and what it should do.") }
+		guard draft.isValid else { throw AutomationError(L10n.tr("Choose when it starts, then an agent and what it should do.")) }
 		// The same draft retried after a lost response reuses its key, so it can't create twice.
 		let intent = "create:\(draft.trimmedName)|\(draft.trimmedPrompt)|\(draft.targetActorID ?? "")|\(draft.whenFingerprint)"
 		let created = try await api.create(draft, idempotencyKey: intents.key(for: intent))
@@ -210,7 +210,7 @@ public final class TriggersStore {
 			if !triggers.contains(where: { $0.id == id }) {
 				triggers.insert(removed, at: min(index, triggers.count))
 			}
-			notice = "Couldn't delete this trigger. \(AutomationError.message(error))"
+			notice = L10n.tr("Couldn't delete this trigger. {{reason}}", ["reason": AutomationError.message(error)])
 		}
 	}
 
@@ -221,5 +221,13 @@ public final class TriggersStore {
 		} else {
 			triggers.insert(trigger, at: 0)
 		}
+	}
+
+	/// The notice after a failed on/off switch: one whole sentence for each direction.
+	static func turnFailed(enabled: Bool, error: any Error) -> String {
+		let reason = AutomationError.message(error)
+		return enabled
+			? L10n.tr("Couldn't turn on this trigger. {{reason}}", ["reason": reason])
+			: L10n.tr("Couldn't turn off this trigger. {{reason}}", ["reason": reason])
 	}
 }

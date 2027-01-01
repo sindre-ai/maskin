@@ -11,6 +11,7 @@ import { hasDecision, legacyChipsOf } from '@/lib/comment-decision'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { ChevronDown, Pencil, Reply } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../shared/actor-avatar'
 import { AgentOutput } from '../shared/agent-output'
 import { AiBadge } from '../shared/ai-badge'
@@ -98,6 +99,7 @@ function CommentRow({
 	variant = 'plain',
 	footer,
 }: CommentRowProps) {
+	const { t } = useTranslation('objects')
 	const isBubble = variant === 'bubble'
 	const canWrite = useCanWrite()
 	const [editing, setEditing] = useState(false)
@@ -165,7 +167,9 @@ function CommentRow({
 	) : null
 
 	const nameEl = !actor ? (
-		<span className="text-sm font-medium text-foreground">Unknown</span>
+		<span className="text-sm font-medium text-foreground">
+			{t('related.comments.unknownActor')}
+		</span>
 	) : isAgent ? (
 		<span className="inline-flex items-baseline gap-1">
 			<Link
@@ -215,7 +219,7 @@ function CommentRow({
 					{avatarEl}
 					{isUnread && (
 						<span
-							aria-label="Unread"
+							aria-label={t('related.comments.unread')}
 							className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-primary ring-1 ring-background"
 						/>
 					)}
@@ -238,7 +242,7 @@ function CommentRow({
 							/>
 							{isDecisionPoint && (
 								<span className="mr-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-medium leading-none text-accent-foreground">
-									Needs you
+									{t('related.comments.needsYou')}
 								</span>
 							)}
 						</>
@@ -249,7 +253,7 @@ function CommentRow({
 								{viaEl}
 								{isDecisionPoint && (
 									<span className="text-[10px] font-medium leading-none px-1.5 py-0.5 rounded-full bg-accent text-accent-foreground">
-										Needs you
+										{t('related.comments.needsYou')}
 									</span>
 								)}
 							</div>
@@ -282,7 +286,9 @@ function CommentRow({
 						/>
 					)}
 					{wasEdited && !editing && (
-						<span className="ml-1.5 text-[10.5px] text-muted-foreground">(edited)</span>
+						<span className="ml-1.5 text-[10.5px] text-muted-foreground">
+							{t('related.comments.edited')}
+						</span>
 					)}
 
 					{footer && <div>{footer}</div>}
@@ -309,7 +315,10 @@ function CommentRow({
 					    decision — the reader answers in the composer below. */}
 					{legacyChips.length > 0 && (
 						<p className="text-muted-foreground mt-1.5 text-xs">
-							Options offered: {legacyChips.join(' · ')}
+							{t('sweep.activity.optionsOffered', {
+								ns: 'leftovers',
+								options: legacyChips.join(' · '),
+							})}
 						</p>
 					)}
 					{attachmentFileIds.length > 0 && (
@@ -323,7 +332,7 @@ function CommentRow({
 									// to this actor. Say so instead of dropping the attachment.
 									return (
 										<li key={fileId} className="text-muted-foreground text-xs italic">
-											Attachment unavailable
+											{t('sweep.activity.attachmentUnavailable', { ns: 'leftovers' })}
 										</li>
 									)
 								}
@@ -340,7 +349,7 @@ function CommentRow({
 					<button
 						type="button"
 						onClick={() => setEditing(true)}
-						aria-label="Edit"
+						aria-label={t('related.comments.edit')}
 						className="inline-flex self-end shrink-0 opacity-100 can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-muted-foreground hover:text-foreground p-1 -my-1"
 					>
 						<Pencil size={13} />
@@ -350,8 +359,10 @@ function CommentRow({
 					<ViewerTooltip className="inline-flex self-end shrink-0">
 						<button
 							type="button"
-							onClick={(e) => onReply(actor?.name ?? 'this message', e.currentTarget)}
-							aria-label="Reply"
+							onClick={(e) =>
+								onReply(actor?.name ?? t('related.comments.thisMessage'), e.currentTarget)
+							}
+							aria-label={t('related.comments.reply')}
 							disabled={!canWrite}
 							/* Always visible on touch (no hover capability); fades behind hover/focus on mouse devices. */
 							className="opacity-100 can-hover:opacity-0 can-hover:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-muted-foreground hover:text-foreground shrink-0 p-1 -my-1 -ml-1 disabled:cursor-not-allowed disabled:opacity-50"
@@ -379,6 +390,7 @@ export function ActivityComment({
 	variant = 'plain',
 	focusEventId,
 }: ActivityCommentProps) {
+	const { t } = useTranslation('objects')
 	const { data: actors } = useActors(workspaceId)
 	const [showReplyInput, setShowReplyInput] = useState(false)
 	// The Reply button that opened the box, so closing it can hand focus back there.
@@ -395,7 +407,9 @@ export function ActivityComment({
 	const collapsed = !!collapsibleReplies && hasReplies && !repliesOpen && !focusInReplies
 	const lastReply = replies[replies.length - 1]
 	const lastReplyAuthor = actorList.find((a) => a.id === lastReply?.actorId)?.name
-	const threadNote = lastReplyAuthor ? `last from ${lastReplyAuthor}` : null
+	const threadNote = lastReplyAuthor
+		? t('related.comments.lastFrom', { name: lastReplyAuthor })
+		: null
 
 	const handleReply = (authorName: string, trigger?: HTMLElement) => {
 		if (onReplyTo) {
@@ -437,7 +451,7 @@ export function ActivityComment({
 					isBubble ? 'text-brand' : 'text-muted-foreground hover:text-foreground',
 				)}
 			>
-				{replies.length} {replies.length === 1 ? 'reply' : 'replies'}
+				{t('related.comments.replies', { count: replies.length })}
 			</span>
 			{threadNote && !isBubble && (
 				<span className="text-[10.5px] text-muted-foreground">· {threadNote}</span>

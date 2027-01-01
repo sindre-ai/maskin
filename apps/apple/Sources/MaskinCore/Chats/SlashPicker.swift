@@ -31,7 +31,7 @@ public struct SlashItem: Identifiable, Equatable, Sendable {
 	}
 
 	/// "Task · recent" while nothing is typed, "Task" for a match.
-	public func subtitle(isRecent: Bool) -> String { isRecent ? "\(typeLabel) · recent" : typeLabel }
+	public func subtitle(isRecent: Bool) -> String { isRecent ? L10n.tr("{{type}} · recent", ["type": typeLabel]) : typeLabel }
 }
 
 /// The three types the picker can create, in the order the design lists them.
@@ -39,12 +39,12 @@ public enum SlashCreateType: String, CaseIterable, Identifiable, Sendable {
 	case task, bet, insight
 
 	public var id: String { rawValue }
-	public var label: String { rawValue.capitalized }
+	public var label: String { L10n.tr(rawValue.capitalized) }
 	public var summary: String {
 		switch self {
-		case .task: "A piece of work to track through to done"
-		case .bet: "A shaped, time-boxed outcome"
-		case .insight: "A signal from the world worth capturing"
+		case .task: L10n.tr("A piece of work to track through to done")
+		case .bet: L10n.tr("A shaped, time-boxed outcome")
+		case .insight: L10n.tr("A signal from the world worth capturing")
 		}
 	}
 	public var symbol: String {

@@ -46,7 +46,7 @@ public final class ProfileStore {
 			return true
 		} catch {
 			profile = previous
-			self.error = (error as? SettingsError)?.message ?? "Couldn't save your name."
+			self.error = (error as? SettingsError)?.message ?? L10n.tr("Couldn't save your name.")
 			return false
 		}
 	}

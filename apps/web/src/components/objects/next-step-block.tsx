@@ -4,10 +4,13 @@ import { useObject } from '@/hooks/use-objects'
 import type { NextStep } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { COPENHAGEN_TIME_ZONE } from '@/lib/cron'
+import i18n from '@/lib/i18n'
+import { uiLocale } from '@/lib/ui-language'
 import type { ContinuationStopReason, NextStepContinuation } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 /** True when an open step is past its due time. A blocked step waits on something named. */
 export function isNextStepOverdue(step: Pick<NextStep, 'status' | 'due_at'>, now = Date.now()) {
@@ -15,15 +18,24 @@ export function isNextStepOverdue(step: Pick<NextStep, 'status' | 'due_at'>, now
 }
 
 const STOP_PHRASES: Record<ContinuationStopReason, (detail: string | null) => string | null> = {
-	done: () => 'nothing left to do',
-	blocked_on_person: (d) => `waiting on ${d ?? 'a person'}`,
-	blocked_on_object: (d) => `waiting on ${d ?? 'another item'}`,
-	waiting_with_reason: (d) => (d ? `waiting for ${d}` : 'waiting'),
-	cap_in_a_row: () => 'reached the limit of runs in a row',
-	cap_per_day: () => 'reached the daily run limit',
-	cap_cost: () => 'reached the daily cost limit',
-	nothing_changed: () => 'the last runs changed nothing',
-	paused: () => 'the agent is paused',
+	done: () => i18n.t('objects:detail.nextStep.stop.done'),
+	blocked_on_person: (d) =>
+		i18n.t('objects:detail.nextStep.stop.blockedOnPerson', {
+			who: d ?? i18n.t('objects:detail.nextStep.stop.aPerson'),
+		}),
+	blocked_on_object: (d) =>
+		i18n.t('objects:detail.nextStep.stop.blockedOnObject', {
+			what: d ?? i18n.t('objects:detail.nextStep.stop.anotherItem'),
+		}),
+	waiting_with_reason: (d) =>
+		d
+			? i18n.t('objects:detail.nextStep.stop.waitingFor', { reason: d })
+			: i18n.t('objects:detail.nextStep.stop.waiting'),
+	cap_in_a_row: () => i18n.t('objects:detail.nextStep.stop.capInARow'),
+	cap_per_day: () => i18n.t('objects:detail.nextStep.stop.capPerDay'),
+	cap_cost: () => i18n.t('objects:detail.nextStep.stop.capCost'),
+	nothing_changed: () => i18n.t('objects:detail.nextStep.stop.nothingChanged'),
+	paused: () => i18n.t('objects:detail.nextStep.stop.paused'),
 	not_applicable: () => null,
 }
 
@@ -32,15 +44,15 @@ export function continuationLine(c: NextStepContinuation | null | undefined): st
 	if (!c) return null
 	const parts: string[] = []
 	if (c.sessions_today > 0) {
-		parts.push(`Ran ${c.sessions_today} ${c.sessions_today === 1 ? 'time' : 'times'} today.`)
+		parts.push(i18n.t('objects:detail.nextStep.ranToday', { count: c.sessions_today }))
 	}
 	const phrase = c.last_stop_reason ? STOP_PHRASES[c.last_stop_reason](c.last_stop_detail) : null
-	if (phrase) parts.push(`Last stopped: ${phrase}.`)
+	if (phrase) parts.push(i18n.t('objects:detail.nextStep.lastStopped', { phrase }))
 	return parts.length > 0 ? parts.join(' ') : null
 }
 
 function formatDue(iso: string): string {
-	return new Date(iso).toLocaleString('en-GB', {
+	return new Date(iso).toLocaleString(uiLocale('en-GB'), {
 		timeZone: COPENHAGEN_TIME_ZONE,
 		weekday: 'short',
 		day: 'numeric',
@@ -66,6 +78,7 @@ export function NextStepBlock({
 	continuation?: NextStepContinuation | null
 	workspaceId: string
 }) {
+	const { t } = useTranslation('objects')
 	const { data: actors } = useActors(workspaceId, { enabled: !!step })
 	const line = continuationLine(continuation)
 	if (!step) {
@@ -81,13 +94,13 @@ export function NextStepBlock({
 
 	return (
 		<section
-			aria-label="Next step"
+			aria-label={t('detail.nextStep.nextStep')}
 			data-next-step
 			data-overdue={overdue ? 'true' : undefined}
 			className="mt-3 rounded-xl border border-border-subtle bg-surface-sunken px-3 py-2.5"
 		>
 			<p className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
-				Next step
+				{t('detail.nextStep.nextStep')}
 			</p>
 			<p className="mt-1 text-[13px] leading-[1.45] text-foreground">{step.action}</p>
 			<div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted-foreground">
@@ -104,8 +117,12 @@ export function NextStepBlock({
 					</span>
 				)}
 				<span className={cn(overdue && 'font-medium text-warning')}>
-					{overdue ? 'Overdue · ' : 'Due '}
-					<time dateTime={step.due_at}>{formatDue(step.due_at)}</time>
+					<Trans
+						i18nKey={overdue ? 'detail.nextStep.overdue' : 'detail.nextStep.due'}
+						ns="objects"
+						values={{ when: formatDue(step.due_at) }}
+						components={{ time: <time dateTime={step.due_at} /> }}
+					/>
 				</span>
 			</div>
 			{step.status === 'blocked' && <BlockedOn step={step} workspaceId={workspaceId} />}
@@ -119,6 +136,7 @@ export function NextStepBlock({
 }
 
 function BlockedOn({ step, workspaceId }: { step: NextStep; workspaceId: string }) {
+	const { t } = useTranslation('objects')
 	const { data: actors } = useActors(workspaceId, { enabled: !!step.blocked_on_actor_id })
 	const { data: blocker } = useObject(step.blocked_on_object_id ?? '', {
 		enabled: !!step.blocked_on_object_id,
@@ -132,24 +150,31 @@ function BlockedOn({ step, workspaceId }: { step: NextStep; workspaceId: string 
 				params={{ workspaceId, objectId: step.blocked_on_object_id }}
 				className="font-medium text-foreground hover:text-brand"
 			>
-				{blocker?.title ?? 'another item'}
+				{blocker?.title ?? t('detail.nextStep.anotherItem')}
 			</Link>
 		)
 	} else if (step.blocked_on_actor_id) {
 		waitingOn = (
 			<span className="font-medium text-foreground">
-				{actors?.find((a) => a.id === step.blocked_on_actor_id)?.name ?? 'an answer'}
+				{actors?.find((a) => a.id === step.blocked_on_actor_id)?.name ??
+					t('detail.nextStep.anAnswer')}
 			</span>
 		)
 	} else if (step.blocked_on_decision_comment_id !== null) {
-		waitingOn = <span className="font-medium text-foreground">a decision</span>
+		waitingOn = (
+			<span className="font-medium text-foreground">{t('detail.nextStep.aDecision')}</span>
+		)
 	}
 
 	return (
 		<p className="mt-1.5 flex items-start gap-1.5 text-[11.5px] leading-[1.45] text-muted-foreground">
 			<TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0 text-warning" />
 			<span className="min-w-0">
-				Blocked, waiting on {waitingOn}
+				<Trans
+					i18nKey="detail.nextStep.blocked"
+					ns="objects"
+					components={{ waiting: waitingOn ?? <span /> }}
+				/>
 				{step.blocked_reason ? `: ${step.blocked_reason}` : ''}
 			</span>
 		</p>

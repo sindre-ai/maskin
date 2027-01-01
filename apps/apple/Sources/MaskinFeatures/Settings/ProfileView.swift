@@ -35,7 +35,7 @@ struct ProfileView: View {
 					copiedId = true
 				} label: {
 					SettingsRow(
-						symbol: "doc.on.doc", title: copiedId ? "Copied" : "Copy my ID")
+						symbol: "doc.on.doc", title: copiedId ? L10n.tr("Copied") : L10n.tr("Copy my ID"))
 				}
 			} header: {
 				Text("Share")

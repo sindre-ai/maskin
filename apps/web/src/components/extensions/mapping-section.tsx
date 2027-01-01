@@ -1,3 +1,4 @@
+import { useFormText } from '@/components/extensions/form-text'
 import type {
 	FieldMode,
 	WebhookFormErrors,
@@ -8,15 +9,17 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 function ModeToggle({
 	mode,
 	onChange,
 	name,
 }: { mode: FieldMode; onChange: (m: FieldMode) => void; name: string }) {
+	const { t } = useTranslation('area')
 	return (
 		<fieldset className="inline-flex rounded-md border border-border p-0.5 text-xs">
-			<legend className="sr-only">{name} source</legend>
+			<legend className="sr-only">{t('extensions.mapping.source', { name })}</legend>
 			{(['literal', 'path'] as const).map((m) => (
 				<button
 					key={m}
@@ -28,7 +31,7 @@ function ModeToggle({
 						mode === m ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground',
 					)}
 				>
-					{m === 'literal' ? 'Literal' : 'JSONPath'}
+					{m === 'literal' ? t('extensions.mapping.literal') : 'JSONPath'}
 				</button>
 			))}
 		</fieldset>
@@ -49,6 +52,8 @@ export function MappingSection({
 	errors: WebhookFormErrors
 	onChange: (next: WebhookFormState) => void
 }) {
+	const { t } = useTranslation('area')
+	const formText = useFormText()
 	const canWrite = useCanWrite()
 	const set = <K extends keyof WebhookFormState>(key: K, value: WebhookFormState[K]) =>
 		onChange({ ...form, [key]: value })
@@ -59,16 +64,14 @@ export function MappingSection({
 			aria-labelledby="mapping-heading"
 		>
 			<h2 id="mapping-heading" className="text-[13px] font-bold">
-				Event mapping
+				{t('extensions.mapping.title')}
 			</h2>
-			<p className="text-xs text-muted-foreground">
-				How a signed delivery turns into an event a trigger can listen for.
-			</p>
+			<p className="text-xs text-muted-foreground">{t('extensions.mapping.description')}</p>
 
 			{/* A viewer sees the mapping filled in but cannot change it. */}
 			<fieldset disabled={!canWrite} className="mt-4 grid min-w-0 gap-4 border-0 p-0">
 				<div className="grid gap-1.5">
-					<Label htmlFor="external-id-path">External ID (dedup key)</Label>
+					<Label htmlFor="external-id-path">{t('extensions.mapping.externalId')}</Label>
 					<Input
 						id="external-id-path"
 						value={form.externalIdPath}
@@ -77,18 +80,15 @@ export function MappingSection({
 						className="font-mono"
 						aria-invalid={!!errors.externalIdPath}
 					/>
-					<p className="text-xs text-muted-foreground">
-						JSONPath into the delivery body. Must resolve to a string or number. A repeat delivery
-						with the same value is ignored.
-					</p>
-					<FormError error={errors.externalIdPath} />
+					<p className="text-xs text-muted-foreground">{t('extensions.mapping.externalIdHint')}</p>
+					<FormError error={formText.error(errors.externalIdPath)} />
 				</div>
 
 				<div className="grid gap-1.5">
 					<div className="flex items-center justify-between gap-2">
-						<Label htmlFor="entity-type">Entity type</Label>
+						<Label htmlFor="entity-type">{t('extensions.mapping.entityType')}</Label>
 						<ModeToggle
-							name="Entity type"
+							name={t('extensions.mapping.entityType')}
 							mode={form.entityTypeMode}
 							onChange={(m) => set('entityTypeMode', m)}
 						/>
@@ -101,14 +101,14 @@ export function MappingSection({
 						className="font-mono"
 						aria-invalid={!!errors.entityType}
 					/>
-					<FormError error={errors.entityType} />
+					<FormError error={formText.error(errors.entityType)} />
 				</div>
 
 				<div className="grid gap-1.5">
 					<div className="flex items-center justify-between gap-2">
-						<Label htmlFor="event-action">Action</Label>
+						<Label htmlFor="event-action">{t('extensions.mapping.action')}</Label>
 						<ModeToggle
-							name="Action"
+							name={t('extensions.mapping.action')}
 							mode={form.actionMode}
 							onChange={(m) => set('actionMode', m)}
 						/>
@@ -121,11 +121,8 @@ export function MappingSection({
 						className="font-mono"
 						aria-invalid={!!errors.action}
 					/>
-					<p className="text-xs text-muted-foreground">
-						A trigger listens for an entity type and action pair, for example fireflies.transcript
-						and ready.
-					</p>
-					<FormError error={errors.action} />
+					<p className="text-xs text-muted-foreground">{t('extensions.mapping.actionHint')}</p>
+					<FormError error={formText.error(errors.action)} />
 				</div>
 			</fieldset>
 		</section>

@@ -16,7 +16,7 @@ public struct APIMarketplaceSource: MarketplaceAPI {
 	public func catalog() async throws -> [MarketplaceLoop] {
 		let output = try await client.get_sol_api_sol_marketplace_sol_loops(.init())
 		guard case .ok(let ok) = output else {
-			throw AutomationError("Couldn't load the marketplace.")
+			throw AutomationError(L10n.tr("Couldn't load the marketplace."))
 		}
 		return try Self.decode(CatalogWire.self, from: ok.body.json).loops.map(\.model)
 	}
@@ -28,15 +28,15 @@ public struct APIMarketplaceSource: MarketplaceAPI {
 		case .ok(let ok):
 			let wire = try Self.decode(DetailWire.self, from: ok.body.json)
 			return MarketplaceLoopDetail(loop: wire.loop.model, items: wire.items.map(\.model))
-		case .notFound: throw AutomationError("This flow is no longer in the marketplace.")
-		default: throw AutomationError("Couldn't load this flow.")
+		case .notFound: throw AutomationError(L10n.tr("This flow is no longer in the marketplace."))
+		default: throw AutomationError(L10n.tr("Couldn't load this flow."))
 		}
 	}
 
 	public func installs() async throws -> [InstalledLoop] {
 		let output = try await client.get_sol_api_sol_installed_hyphen_loops(
 			.init(query: .init(workspaceId: workspaceID)))
-		guard case .ok(let ok) = output else { throw AutomationError("Couldn't load installed flows.") }
+		guard case .ok(let ok) = output else { throw AutomationError(L10n.tr("Couldn't load installed flows.")) }
 		return try Self.decode(InstallsWire.self, from: ok.body.json).installs.map(\.model)
 	}
 
@@ -53,10 +53,10 @@ public struct APIMarketplaceSource: MarketplaceAPI {
 				id: row.id, sourceLoopID: row.sourceLoopId, objectID: row.objectId,
 				installedVersion: row.installedVersion, availableVersion: row.installedVersion,
 				isForked: row.forkedAt != nil)
-		case .conflict: throw AutomationError("This flow is already installed.")
-		case .forbidden: throw AutomationError("You don't have permission to install flows here.")
-		case .notFound: throw AutomationError("This flow is no longer in the marketplace.")
-		default: throw AutomationError("The install failed. Try again in a moment.")
+		case .conflict: throw AutomationError(L10n.tr("This flow is already installed."))
+		case .forbidden: throw AutomationError(L10n.tr("You don't have permission to install flows here."))
+		case .notFound: throw AutomationError(L10n.tr("This flow is no longer in the marketplace."))
+		default: throw AutomationError(L10n.tr("The install failed. Try again in a moment."))
 		}
 	}
 
@@ -67,9 +67,9 @@ public struct APIMarketplaceSource: MarketplaceAPI {
 		}
 		switch output {
 		case .ok: return
-		case .conflict: throw AutomationError("This flow is already a fork.")
-		case .notFound: throw AutomationError("This install no longer exists.")
-		default: throw AutomationError("Couldn't fork this flow.")
+		case .conflict: throw AutomationError(L10n.tr("This flow is already a fork."))
+		case .notFound: throw AutomationError(L10n.tr("This install no longer exists."))
+		default: throw AutomationError(L10n.tr("Couldn't fork this flow."))
 		}
 	}
 
@@ -84,8 +84,8 @@ public struct APIMarketplaceSource: MarketplaceAPI {
 		}
 		switch output {
 		case .ok: return
-		case .notFound: throw AutomationError("This install no longer exists.")
-		default: throw AutomationError("Couldn't remove this flow.")
+		case .notFound: throw AutomationError(L10n.tr("This install no longer exists."))
+		default: throw AutomationError(L10n.tr("Couldn't remove this flow."))
 		}
 	}
 

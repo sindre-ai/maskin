@@ -1,6 +1,7 @@
 import { ApiError, type BillingUsageResponse } from '@/lib/api'
 import { errorSentence } from '@/lib/error-sentence'
 import { getFlag } from '@/lib/feature-flags'
+import i18n from '@/lib/i18n'
 import { queryClient } from '@/lib/query'
 import { queryKeys } from '@/lib/query-keys'
 import { isViewerRefusal } from '@/lib/workspace-role'
@@ -22,14 +23,14 @@ function showPlanLimitToast(navigate: Navigate, workspaceId: string, isTrial: bo
 	toast.error(
 		isTrial
 			? topUp
-				? 'Trial limit reached — buy usage credits or upgrade to keep going'
-				: 'Trial limit reached — upgrade to keep going'
+				? i18n.t('leftovers:mergechat.trialLimitTopUp')
+				: i18n.t('agents:sessionErrors.trialLimit')
 			: topUp
-				? 'Plan limit reached — buy usage credits or change plan to keep going'
-				: 'Plan limit reached — change plan to keep going',
+				? i18n.t('leftovers:mergechat.planLimitTopUp')
+				: i18n.t('agents:sessionErrors.planLimit'),
 		{
 			action: {
-				label: 'Go to Billing',
+				label: i18n.t('agents:sessionErrors.goToBilling'),
 				onClick: () => navigate({ to: '/$workspaceId/settings/billing', params: { workspaceId } }),
 			},
 		},
@@ -55,9 +56,9 @@ export function toastSessionCreateError(
 	}
 	// The workspace is waiting for its card: nothing runs until the trial has started.
 	if (err instanceof ApiError && err.code === 'TRIAL_NOT_STARTED') {
-		toast.error('Your trial has not started. Add a card to begin your 14 days.', {
+		toast.error(i18n.t('agents:sessionErrors.trialNotStarted'), {
 			action: {
-				label: 'Add card',
+				label: i18n.t('agents:sessionErrors.addCard'),
 				onClick: () => navigate({ to: '/start-trial/$workspaceId', params: { workspaceId } }),
 			},
 		})
@@ -72,7 +73,7 @@ export function toastSessionCreateError(
 		toast.error(fallbackMessage)
 		return
 	}
-	toast.error(errorSentence(err, 'Failed to start session'))
+	toast.error(errorSentence(err, i18n.t('agents:sessionErrors.startFailed')))
 }
 
 /**

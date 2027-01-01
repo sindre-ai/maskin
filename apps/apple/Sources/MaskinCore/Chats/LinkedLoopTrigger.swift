@@ -48,18 +48,18 @@ public struct LinkedLoop: Equatable, Sendable {
 	}
 
 	/// The name, or "Untitled flow" like the Flows list.
-	public var displayName: String { name ?? "Untitled flow" }
+	public var displayName: String { name ?? L10n.tr("Untitled flow") }
 
 	/// The badge: the loop's rung in words. "Waiting on you" where the Flows list says "Needs you".
 	public var badge: String { Self.badge(for: pill) }
 
 	public static func badge(for pill: LoopPill) -> String {
-		pill == .waitingOnYou ? "Waiting on you" : pill.label
+		pill == .waitingOnYou ? L10n.tr("Waiting on you") : pill.label
 	}
 
 	/// "1 agent", "3 agents". Nil when the count is not known.
 	public var agentsFact: String? {
-		agentCount.map { $0 == 1 ? "1 agent" : "\($0) agents" }
+		agentCount.map { $0 == 1 ? L10n.tr("1 agent") : L10n.tr("{{count}} agents", ["count": String($0)]) }
 	}
 }
 
@@ -89,8 +89,8 @@ public struct LinkedTrigger: Equatable, Sendable {
 			whenItFires: trigger.summary, isOn: trigger.enabled, agentID: trigger.targetActorID)
 	}
 
-	public var displayName: String { name.isEmpty ? "Untitled trigger" : name }
+	public var displayName: String { name.isEmpty ? L10n.tr("Untitled trigger") : name }
 
 	/// "On" or "Off".
-	public var badge: String { isOn ? "On" : "Off" }
+	public var badge: String { isOn ? L10n.tr("On") : L10n.tr("Off") }
 }

@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { useFile } from '@/hooks/use-files'
 import { api } from '@/lib/api'
 import { type FlowPeriod, periodBoundsIso, resolvePeriod, todayIn } from '@/lib/flow-period'
+import i18n from '@/lib/i18n'
 import { type ProposedChange, handleBridgeMessage, sourcesAffectedBy } from '@/lib/loop-view-bridge'
 import {
 	dropCachedResult,
@@ -31,6 +32,7 @@ import type { DataQueryResult, DataQuerySpec } from '@maskin/shared'
 import { useNavigate } from '@tanstack/react-router'
 import { RefreshCw } from 'lucide-react'
 import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** Quiet time after a relevant event before the sources are re-checked, so a burst of writes is one check. */
 const SETTLE_MS = 2_000
@@ -94,6 +96,7 @@ export function LoopCustomView({
 	exportRef,
 	period,
 }: LoopCustomViewProps) {
+	const { t } = useTranslation('agents')
 	const { data: file, isLoading, isError } = useFile(workspaceId, fileId)
 	const html = file?.mimeType.toLowerCase().startsWith('text/html') ? file.content : null
 	const sources = useMemo(() => (html === null ? null : readViewSources(html)), [html])
@@ -114,9 +117,9 @@ export function LoopCustomView({
 	}, [sources, periodKey, today])
 
 	const failure = isError
-		? 'The view file could not be loaded.'
+		? t('flowView.customView.loadFailed')
 		: file && html === null
-			? 'The view file is not an HTML file.'
+			? t('flowView.customView.notHtml')
 			: sources && !sources.ok
 				? sources.error
 				: null
@@ -167,6 +170,7 @@ function ViewFrame({
 	onRefreshingChange?: (refreshing: boolean) => void
 	exportRef?: MutableRefObject<(() => Promise<ExportPage[]>) | null>
 }) {
+	const { t } = useTranslation('agents')
 	const iframeRef = useRef<HTMLIFrameElement>(null)
 	const navigate = useNavigate()
 	const [height, setHeight] = useState(MIN_HEIGHT)
@@ -393,7 +397,7 @@ function ViewFrame({
 			if (loadsRef.current === 1) return
 			blockedRef.current = true
 			if (resetsRef.current >= MAX_FRAME_RESETS) {
-				onFailureRef.current('The view tried to navigate away and was stopped.')
+				onFailureRef.current(i18n.t('agents:flowView.customView.navigatedAway'))
 				return
 			}
 			resetsRef.current += 1
@@ -675,17 +679,19 @@ function ViewFrame({
 					{refreshing && <RefreshCw className="size-3 animate-spin" aria-hidden="true" />}
 					<span>
 						{updatedAt !== null
-							? `Updated ${formatUpdatedAt(updatedAt)}`
+							? t('flowView.customView.updated', { time: formatUpdatedAt(updatedAt) })
 							: refreshing
-								? 'Refreshing…'
+								? t('flowView.customView.refreshing')
 								: ''}
 					</span>
 					{(refreshFailed || queryFailed || stale) && !refreshing && (
 						<>
-							{(refreshFailed || queryFailed) && <span className="text-error">Refresh failed</span>}
+							{(refreshFailed || queryFailed) && (
+								<span className="text-error">{t('flowView.customView.refreshFailed')}</span>
+							)}
 							<Button type="button" variant="ghost" size="sm" onClick={() => void refreshAll()}>
 								<RefreshCw className="size-3" aria-hidden="true" />
-								Refresh
+								{t('flowView.customView.refresh')}
 							</Button>
 						</>
 					)}
@@ -693,10 +699,13 @@ function ViewFrame({
 			)}
 			{(partial || stale || timerStale || queryFailed) && (
 				<p className="mb-2 text-xs text-muted-foreground">
-					{partial &&
-						'Some numbers in this view are partial: the data hit its size limit, so counts may be lower than the real totals. '}
-					{queryFailed && 'Some numbers in this view could not be loaded. '}
-					{(stale || timerStale) && 'Live updates are failing, so this view may be out of date.'}
+					{[
+						partial && t('flowView.customView.partial'),
+						queryFailed && t('flowView.customView.queryFailed'),
+						(stale || timerStale) && t('flowView.customView.stale'),
+					]
+						.filter(Boolean)
+						.join(' ')}
 				</p>
 			)}
 			<div ref={boxRef} className="relative overflow-x-auto">
@@ -704,7 +713,7 @@ function ViewFrame({
 					<iframe
 						key={key}
 						ref={key === frameKey ? iframeRef : undefined}
-						title="Custom flow view"
+						title={t('flowView.customView.frameTitle')}
 						srcDoc={srcDoc}
 						sandbox="allow-scripts"
 						style={{ height, width: contentWidth ?? '100%' }}

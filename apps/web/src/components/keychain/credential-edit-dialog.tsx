@@ -23,7 +23,9 @@ import {
 	credentialNameMessage,
 	normalizeKeySites,
 } from '@maskin/shared'
+import type { TFunction } from 'i18next'
 import { useId, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface CredentialEditDialogProps {
 	open: boolean
@@ -40,14 +42,14 @@ interface CredentialEditDialogProps {
 }
 
 /** A taken or secret-shaped name has a message a person can act on; anything else stays generic. */
-export function editErrorMessage(error: unknown): string {
+export function editErrorMessage(error: unknown, t: TFunction): string {
 	if (
 		error instanceof ApiError &&
 		(error.code === 'NAME_TAKEN' || error.code === 'NAME_LOOKS_LIKE_SECRET' || error.status === 403)
 	) {
 		return error.message
 	}
-	return 'Could not save the changes. Check the fields, then try again.'
+	return t('access.keychain.edit.failed')
 }
 
 /**
@@ -74,6 +76,7 @@ function EditForm({
 	sitesConfig,
 	onDone,
 }: Omit<CredentialEditDialogProps, 'open' | 'onOpenChange'> & { onDone: () => void }) {
+	const { t } = useTranslation('area')
 	const id = useId()
 	const canWrite = useCanWrite()
 	const update = useUpdateCredential(workspaceId, integrationId)
@@ -105,9 +108,9 @@ function EditForm({
 			inBody !== (savedSubstitution.body === true))
 	const sitesProblem =
 		showSites && typedSites.invalid.length > 0
-			? `Not a site: ${typedSites.invalid.slice(0, 3).join(', ')}. Use a host name such as api.example.com.`
+			? t('access.keychain.sitesInvalid', { sites: typedSites.invalid.slice(0, 3).join(', ') })
 			: showSites && typedSites.sites.length > KEY_SITES_MAX
-				? `At most ${KEY_SITES_MAX} sites.`
+				? t('access.keychain.sitesMax', { max: KEY_SITES_MAX })
 				: null
 
 	const trimmed = name.trim()
@@ -155,18 +158,18 @@ function EditForm({
 	return (
 		<form onSubmit={handleSubmit} className="space-y-4">
 			<ResponsiveDialogHeader>
-				<ResponsiveDialogTitle>Edit {savedName}</ResponsiveDialogTitle>
+				<ResponsiveDialogTitle>
+					{t('access.keychain.edit.title', { name: savedName })}
+				</ResponsiveDialogTitle>
 				<ResponsiveDialogDescription>
-					Change the name, the {isLogin ? 'login' : 'key'}, or both.{' '}
 					{isLogin
-						? 'Fill only what changes; empty fields keep their current value.'
-						: 'Leave the key empty to keep the current one.'}{' '}
-					Running sessions keep what they started with; the next one gets the change.
+						? t('access.keychain.edit.descriptionLogin')
+						: t('access.keychain.edit.descriptionKey')}
 				</ResponsiveDialogDescription>
 			</ResponsiveDialogHeader>
 
 			<div className="space-y-1.5">
-				<Label htmlFor={`${id}-name`}>Name</Label>
+				<Label htmlFor={`${id}-name`}>{t('access.keychain.name')}</Label>
 				<Input
 					id={`${id}-name`}
 					value={name}
@@ -179,29 +182,27 @@ function EditForm({
 				{nameProblem ? (
 					<p className="text-xs text-error">{credentialNameMessage(nameProblem)}</p>
 				) : renamed ? (
-					<p className="text-xs text-warning">
-						Agents and tool servers that use this by its old name need the new one.
-					</p>
+					<p className="text-xs text-warning">{t('access.keychain.edit.renamedWarning')}</p>
 				) : (
-					<p className="text-xs text-muted-foreground">What agents will see.</p>
+					<p className="text-xs text-muted-foreground">{t('access.keychain.nameHelp')}</p>
 				)}
 			</div>
 
 			{isLogin ? (
 				<>
 					<div className="space-y-1.5">
-						<Label htmlFor={`${id}-username`}>New username</Label>
+						<Label htmlFor={`${id}-username`}>{t('access.keychain.edit.newUsername')}</Label>
 						<Input
 							id={`${id}-username`}
 							value={username}
 							onChange={(e) => setUsername(e.target.value)}
 							autoComplete="off"
 							spellCheck={false}
-							placeholder="Leave empty to keep the current username"
+							placeholder={t('access.keychain.edit.keepUsername')}
 						/>
 					</div>
 					<div className="space-y-1.5">
-						<Label htmlFor={`${id}-email`}>New email</Label>
+						<Label htmlFor={`${id}-email`}>{t('access.keychain.edit.newEmail')}</Label>
 						<Input
 							id={`${id}-email`}
 							inputMode="email"
@@ -209,36 +210,36 @@ function EditForm({
 							onChange={(e) => setEmail(e.target.value)}
 							autoComplete="off"
 							spellCheck={false}
-							placeholder="Leave empty to keep the current email, if any"
+							placeholder={t('access.keychain.edit.keepEmail')}
 						/>
 					</div>
 					<div className="space-y-1.5">
-						<Label htmlFor={`${id}-password`}>New password</Label>
+						<Label htmlFor={`${id}-password`}>{t('access.keychain.edit.newPassword')}</Label>
 						<SecretInput
 							id={`${id}-password`}
 							value={password}
 							onChange={setPassword}
 							required={false}
-							placeholder="Leave empty to keep the current password"
+							placeholder={t('access.keychain.edit.keepPassword')}
 						/>
 					</div>
 				</>
 			) : (
 				<div className="space-y-1.5">
-					<Label htmlFor={`${id}-secret`}>New secret</Label>
+					<Label htmlFor={`${id}-secret`}>{t('access.keychain.edit.newSecret')}</Label>
 					<SecretInput
 						id={`${id}-secret`}
 						value={secret}
 						onChange={setSecret}
 						required={false}
-						placeholder="Leave empty to keep the current key"
+						placeholder={t('access.keychain.edit.keepKey')}
 					/>
 				</div>
 			)}
 
 			{showSites && (
 				<div className="space-y-1.5">
-					<Label htmlFor={`${id}-sites`}>Allowed sites</Label>
+					<Label htmlFor={`${id}-sites`}>{t('access.keychain.allowedSites')}</Label>
 					<Textarea
 						id={`${id}-sites`}
 						value={sitesText}
@@ -252,11 +253,7 @@ function EditForm({
 					{sitesProblem ? (
 						<p className="text-xs text-error">{sitesProblem}</p>
 					) : (
-						<p className="text-xs text-muted-foreground">
-							One site per line. An agent's box holds only a stand-in for this key, and Maskin puts
-							the real key in only on calls to these sites. The site you list still receives the
-							real key. A key with no sites keeps working as before, and is marked "Needs sites".
-						</p>
+						<p className="text-xs text-muted-foreground">{t('access.keychain.sitesHelp')}</p>
 					)}
 					<div className="flex items-center gap-2 pt-1">
 						<Checkbox
@@ -265,7 +262,7 @@ function EditForm({
 							onCheckedChange={(v) => setInQuery(v === true)}
 						/>
 						<Label htmlFor={`${id}-in-query`} className="font-normal">
-							The key goes in the web address (a query parameter)
+							{t('access.keychain.inQuery')}
 						</Label>
 					</div>
 					<div className="flex items-center gap-2">
@@ -275,7 +272,7 @@ function EditForm({
 							onCheckedChange={(v) => setInBody(v === true)}
 						/>
 						<Label htmlFor={`${id}-in-body`} className="font-normal">
-							The key goes in the request body
+							{t('access.keychain.inBody')}
 						</Label>
 					</div>
 				</div>
@@ -283,16 +280,16 @@ function EditForm({
 
 			{update.isError && (
 				<p role="alert" className="text-sm text-error">
-					{editErrorMessage(update.error)}
+					{editErrorMessage(update.error, t)}
 				</p>
 			)}
 
 			<ResponsiveDialogFooter>
 				<Button type="button" variant="ghost" onClick={onDone}>
-					Cancel
+					{t('shared:action.cancel')}
 				</Button>
 				<Button type="submit" disabled={!canSave}>
-					{update.isPending ? 'Saving…' : 'Save'}
+					{update.isPending ? t('access.keychain.saving') : t('shared:action.save')}
 				</Button>
 			</ResponsiveDialogFooter>
 		</form>

@@ -4,6 +4,7 @@ import { useHeightVar } from '@/hooks/use-height-var'
 import { Link } from '@tanstack/react-router'
 import { AlertTriangle } from 'lucide-react'
 import { useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Shown to someone who signed up and left the card step before adding a card (bet "A card to
@@ -19,6 +20,7 @@ export function TrialNotStartedBanner({ workspaceId }: { workspaceId: string }) 
 }
 
 function NotStartedBar({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const ref = useRef<HTMLDivElement>(null)
 	useHeightVar(ref, '--app-banner-h')
 
@@ -29,11 +31,11 @@ function NotStartedBar({ workspaceId }: { workspaceId: string }) {
 		>
 			<div className="flex min-w-0 items-center gap-2 text-sm font-semibold text-warning">
 				<AlertTriangle size={14} className="shrink-0" />
-				<span>Your trial has not started. Add a card to begin your 14 days.</span>
+				<span>{t('billing.trialNotStarted.text')}</span>
 			</div>
 			<Button asChild size="sm" variant="outline" className="shrink-0">
 				<Link to="/start-trial/$workspaceId" params={{ workspaceId }}>
-					Add card
+					{t('billing.trialNotStarted.addCard')}
 				</Link>
 			</Button>
 		</div>

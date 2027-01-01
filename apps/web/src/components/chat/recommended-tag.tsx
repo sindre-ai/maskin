@@ -1,4 +1,5 @@
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The small "Recommended" pill after an option's label. Display only, and out of the accessible
@@ -9,6 +10,7 @@ export function RecommendedTag({
 	onFill = false,
 	className,
 }: { onFill?: boolean; className?: string }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<span
 			aria-hidden
@@ -21,7 +23,7 @@ export function RecommendedTag({
 				className,
 			)}
 		>
-			Recommended
+			{t('leftovers:mergechat.recommended')}
 		</span>
 	)
 }

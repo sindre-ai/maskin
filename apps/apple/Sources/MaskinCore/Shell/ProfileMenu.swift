@@ -10,10 +10,10 @@ public enum ProfileMenuGroup: String, CaseIterable, Hashable, Identifiable, Send
 
 	public var title: String {
 		switch self {
-		case .account: "Account"
-		case .workspace: "Workspace"
-		case .access: "Agents and access"
-		case .admin: "Admin"
+		case .account: L10n.tr("Account")
+		case .workspace: L10n.tr("Workspace")
+		case .access: L10n.tr("Agents and access")
+		case .admin: L10n.tr("Admin")
 		}
 	}
 }
@@ -28,22 +28,22 @@ public enum ProfileMenuItem: String, CaseIterable, Hashable, Identifiable, Senda
 
 	public var title: String {
 		switch self {
-		case .settings: "Settings"
-		case .account: "Account"
-		case .billing: "Billing"
-		case .notifications: "Notifications"
-		case .appLock: "App lock"
-		case .deviceSignIn: "Sign in on Apple TV"
-		case .agents: "Agents"
-		case .members: "Members"
-		case .integrations: "Integrations"
-		case .triggers: "Triggers"
-		case .skills: "Skills"
-		case .objectTypes: "Item types"
-		case .keys: "Keys and secrets"
-		case .marketplace: "Marketplace"
-		case .nativeSurfaces: "Native surfaces"
-		case .advanced: "Advanced"
+		case .settings: L10n.tr("Settings")
+		case .account: L10n.tr("Account")
+		case .billing: L10n.tr("Billing")
+		case .notifications: L10n.tr("Notifications")
+		case .appLock: L10n.tr("App lock")
+		case .deviceSignIn: L10n.tr("Sign in on Apple TV")
+		case .agents: L10n.tr("Agents")
+		case .members: L10n.tr("Members")
+		case .integrations: L10n.tr("Integrations")
+		case .triggers: L10n.tr("Triggers")
+		case .skills: L10n.tr("Skills")
+		case .objectTypes: L10n.tr("Item types")
+		case .keys: L10n.tr("Keys and secrets")
+		case .marketplace: L10n.tr("Marketplace")
+		case .nativeSurfaces: L10n.tr("Native surfaces")
+		case .advanced: L10n.tr("Advanced")
 		}
 	}
 
@@ -95,10 +95,10 @@ public enum SettingsPageRow: String, CaseIterable, Hashable, Sendable {
 		public var title: String? {
 			switch self {
 			// Not "Account": the first row of this section is also called Account.
-			case .account: "You"
-			case .preferences: "Preferences"
-			case .workspace: "Workspace"
-			case .access: "Agents and access"
+			case .account: L10n.tr("You")
+			case .preferences: L10n.tr("Preferences")
+			case .workspace: L10n.tr("Workspace")
+			case .access: L10n.tr("Agents and access")
 			case .advanced: nil
 			}
 		}
@@ -116,19 +116,19 @@ public enum SettingsPageRow: String, CaseIterable, Hashable, Sendable {
 
 	public var title: String {
 		switch self {
-		case .account: "Account"
-		case .billing: "Billing"
-		case .notifications: "Notifications"
-		case .permissions: "Permissions"
-		case .appLock: "App lock"
-		case .deviceSignIn: "Sign in on Apple TV"
-		case .members: "Members"
-		case .integrations: "Integrations"
-		case .triggers: "Triggers"
-		case .skills: "Skills"
-		case .objectTypes: "Item types"
-		case .keys: "Keys and secrets"
-		case .advanced: "Advanced"
+		case .account: L10n.tr("Account")
+		case .billing: L10n.tr("Billing")
+		case .notifications: L10n.tr("Notifications")
+		case .permissions: L10n.tr("Permissions")
+		case .appLock: L10n.tr("App lock")
+		case .deviceSignIn: L10n.tr("Sign in on Apple TV")
+		case .members: L10n.tr("Members")
+		case .integrations: L10n.tr("Integrations")
+		case .triggers: L10n.tr("Triggers")
+		case .skills: L10n.tr("Skills")
+		case .objectTypes: L10n.tr("Item types")
+		case .keys: L10n.tr("Keys and secrets")
+		case .advanced: L10n.tr("Advanced")
 		}
 	}
 

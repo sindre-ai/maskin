@@ -14,6 +14,7 @@ import { usesItemDriverTarget } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /** Triggers listed before the section collapses behind "Show all". */
@@ -30,6 +31,7 @@ function sortTriggers(a: TriggerResponse, b: TriggerResponse): number {
  * instead of expanding in place.
  */
 export function AgentTriggersSection({ agent }: { agent: ActorResponse }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const { data: triggers, isLoading } = useTriggerSummaries(workspaceId)
 	const [showAll, setShowAll] = useState(false)
@@ -39,7 +41,9 @@ export function AgentTriggersSection({ agent }: { agent: ActorResponse }) {
 	const agentTriggers = useMemo(
 		() =>
 			(triggers ?? [])
-				.filter((t) => t.targetActorId === agent.id && !usesItemDriverTarget(t.config))
+				.filter(
+					(trigger) => trigger.targetActorId === agent.id && !usesItemDriverTarget(trigger.config),
+				)
 				.sort(sortTriggers),
 		[triggers, agent.id],
 	)
@@ -53,7 +57,7 @@ export function AgentTriggersSection({ agent }: { agent: ActorResponse }) {
 			{/* v16 opens the tab on the rows; the heading stays for screen readers. */}
 			<AgentSectionHeading
 				id="agent-triggers-heading"
-				title="Triggers"
+				title={t('agentTriggers.title')}
 				note={agentTriggers.length > 0 ? String(agentTriggers.length) : undefined}
 				srOnly
 			/>
@@ -63,9 +67,7 @@ export function AgentTriggersSection({ agent }: { agent: ActorResponse }) {
 					<Spinner />
 				</div>
 			) : agentTriggers.length === 0 ? (
-				<p className="py-4 text-center text-sm text-muted-foreground">
-					Nothing wakes this agent yet. Add a schedule or an event.
-				</p>
+				<p className="py-4 text-center text-sm text-muted-foreground">{t('agentTriggers.empty')}</p>
 			) : (
 				<ul className="flex flex-col border-t border-border">
 					{shownTriggers.map((trigger) => (
@@ -85,7 +87,7 @@ export function AgentTriggersSection({ agent }: { agent: ActorResponse }) {
 						onClick={() => setCreateOpen(true)}
 					>
 						<Plus size={14} aria-hidden />
-						New trigger
+						{t('agentTriggers.new')}
 					</Button>
 				</ViewerTooltip>
 				{isTruncated && (
@@ -96,7 +98,9 @@ export function AgentTriggersSection({ agent }: { agent: ActorResponse }) {
 						aria-expanded={showAll}
 						onClick={() => setShowAll((v) => !v)}
 					>
-						{showAll ? 'Show fewer' : `Show all ${agentTriggers.length}`}
+						{showAll
+							? t('agentTriggers.showFewer')
+							: t('agentTriggers.showAll', { total: agentTriggers.length })}
 					</Button>
 				)}
 			</div>
@@ -108,6 +112,7 @@ export function AgentTriggersSection({ agent }: { agent: ActorResponse }) {
 }
 
 function TriggerCard({ trigger, workspaceId }: { trigger: TriggerResponse; workspaceId: string }) {
+	const { t } = useTranslation('agents')
 	const canWrite = useCanWrite()
 	const updateTrigger = useUpdateTrigger(workspaceId)
 
@@ -117,7 +122,7 @@ function TriggerCard({ trigger, workspaceId }: { trigger: TriggerResponse; works
 				to="/$workspaceId/triggers/$triggerId"
 				params={{ workspaceId, triggerId: trigger.id }}
 				className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-				aria-label={`Open ${trigger.name}`}
+				aria-label={t('agentTriggers.open', { name: trigger.name })}
 			>
 				<span className="truncate text-[15px] font-semibold text-foreground">{trigger.name}</span>
 				<span className="truncate text-[13px] text-muted-foreground">
@@ -129,13 +134,17 @@ function TriggerCard({ trigger, workspaceId }: { trigger: TriggerResponse; works
 					className="data-[state=checked]:bg-brand"
 					checked={trigger.enabled}
 					disabled={!canWrite || updateTrigger.isPending}
-					aria-label={`${trigger.enabled ? 'Turn off' : 'Turn on'} ${trigger.name}`}
+					aria-label={t(trigger.enabled ? 'agentTriggers.turnOff' : 'agentTriggers.turnOn', {
+						name: trigger.name,
+					})}
 					onCheckedChange={(enabled) =>
 						updateTrigger.mutate(
 							{ id: trigger.id, data: { enabled } },
 							{
 								onError: (err) =>
-									toast.error(errorSentence(err, `Couldn't update ${trigger.name}`)),
+									toast.error(
+										errorSentence(err, t('agentTriggers.updateFailed', { name: trigger.name })),
+									),
 							},
 						)
 					}

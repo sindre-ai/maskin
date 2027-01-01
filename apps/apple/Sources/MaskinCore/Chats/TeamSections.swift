@@ -67,7 +67,8 @@ public struct TeamSections: Equatable, Sendable {
 	/// The label of the expander under the capped list, nil when everything already fits.
 	public func morePeopleLabel(showAll: Bool) -> String? {
 		guard people.count > Self.peopleCap else { return nil }
-		return showAll ? "Show fewer" : "All \(people.count) people & agents"
+		return showAll
+			? L10n.tr("Show fewer") : L10n.tr("All {{count}} people & agents", ["count": String(people.count)])
 	}
 }
 

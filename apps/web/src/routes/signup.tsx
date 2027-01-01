@@ -15,6 +15,7 @@ import { welcomeLandingPath } from '@/lib/welcome-landing'
 import { buildSignupCaptureKnowledge } from '@maskin/shared'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/signup')({
 	// Where to go after signing up, when a page sent the person here. Same value and check as /login.
@@ -38,6 +39,7 @@ export const Route = createFileRoute('/signup')({
 })
 
 function SignupPage() {
+	const { t } = useTranslation()
 	const { signup } = useAuth()
 	const { redirect } = Route.useSearch()
 	const [name, setName] = useState('')
@@ -94,27 +96,27 @@ function SignupPage() {
 		const trimmedOrg = organization.trim()
 		const trimmedRole = role.trim()
 		if (!trimmedName) {
-			setError('Name is required')
+			setError(t('signup.nameRequired'))
 			return
 		}
 		if (!trimmedOrg) {
-			setError('Organization is required')
+			setError(t('signup.organizationRequired'))
 			return
 		}
 		if (!trimmedRole) {
-			setError('Role is required')
+			setError(t('signup.roleRequired'))
 			return
 		}
 		if (!email.trim()) {
-			setError('Email is required')
+			setError(t('login.emailRequired'))
 			return
 		}
 		if (password.length < 8) {
-			setError('Password must be at least 8 characters')
+			setError(t('signup.passwordShort'))
 			return
 		}
 		if (password !== confirmPassword) {
-			setError('Passwords do not match')
+			setError(t('signup.passwordMismatch'))
 			return
 		}
 		setLoading(true)
@@ -208,7 +210,7 @@ function SignupPage() {
 			}
 			window.location.assign(landing)
 		} catch (err) {
-			setError(err instanceof Error ? err.message : 'Signup failed')
+			setError(err instanceof Error ? err.message : t('signup.failed'))
 		} finally {
 			setLoading(false)
 		}
@@ -218,14 +220,14 @@ function SignupPage() {
 		<div className="flex min-h-screen items-center justify-center px-4">
 			<div className="w-full max-w-sm space-y-6">
 				<div className="text-center">
-					<h1 className="text-2xl font-semibold tracking-tight">Create account</h1>
-					<p className="mt-1 text-sm text-muted-foreground">Set up your workspace</p>
+					<h1 className="text-2xl font-semibold tracking-tight">{t('signup.title')}</h1>
+					<p className="mt-1 text-sm text-muted-foreground">{t('signup.subtitle')}</p>
 				</div>
 
 				<form onSubmit={handleSubmit} className="space-y-4">
 					<div>
 						<Label htmlFor="signup-name" className="mb-1 text-muted-foreground">
-							Name
+							{t('signup.name')}
 						</Label>
 						<Input
 							id="signup-name"
@@ -237,13 +239,13 @@ function SignupPage() {
 								setName(e.target.value)
 								setError('')
 							}}
-							placeholder="Your name"
+							placeholder={t('signup.namePlaceholder')}
 						/>
 					</div>
 
 					<div>
 						<Label htmlFor="signup-organization" className="mb-1 text-muted-foreground">
-							Organization
+							{t('signup.organization')}
 						</Label>
 						<Input
 							id="signup-organization"
@@ -254,13 +256,13 @@ function SignupPage() {
 								setOrganization(e.target.value)
 								setError('')
 							}}
-							placeholder="Company name"
+							placeholder={t('signup.organizationPlaceholder')}
 						/>
 					</div>
 
 					<div>
 						<Label htmlFor="signup-role" className="mb-1 text-muted-foreground">
-							Role
+							{t('signup.role')}
 						</Label>
 						<Input
 							id="signup-role"
@@ -271,18 +273,15 @@ function SignupPage() {
 								setRole(e.target.value)
 								setError('')
 							}}
-							placeholder="What you do"
+							placeholder={t('signup.rolePlaceholder')}
 						/>
 					</div>
 
-					<p className="-mt-2 text-xs text-muted-foreground">
-						We use Organization and Role to prepare your first workspace. We may look up you and
-						your organization from public sources.
-					</p>
+					<p className="-mt-2 text-xs text-muted-foreground">{t('signup.lookupNotice')}</p>
 
 					<div>
 						<Label htmlFor="signup-email" className="mb-1 text-muted-foreground">
-							Email
+							{t('login.email')}
 						</Label>
 						<Input
 							id="signup-email"
@@ -299,7 +298,7 @@ function SignupPage() {
 
 					<div>
 						<Label htmlFor="signup-password" className="mb-1 text-muted-foreground">
-							Password
+							{t('login.password')}
 						</Label>
 						<Input
 							id="signup-password"
@@ -310,13 +309,13 @@ function SignupPage() {
 								setPassword(e.target.value)
 								setError('')
 							}}
-							placeholder="At least 8 characters"
+							placeholder={t('signup.passwordPlaceholder')}
 						/>
 					</div>
 
 					<div>
 						<Label htmlFor="signup-confirm-password" className="mb-1 text-muted-foreground">
-							Confirm password
+							{t('signup.confirmPassword')}
 						</Label>
 						<Input
 							id="signup-confirm-password"
@@ -327,21 +326,21 @@ function SignupPage() {
 								setConfirmPassword(e.target.value)
 								setError('')
 							}}
-							placeholder="Repeat your password"
+							placeholder={t('signup.confirmPlaceholder')}
 						/>
 					</div>
 
 					{error && <p className="text-xs text-error">{error}</p>}
 
 					<Button type="submit" disabled={loading} className="w-full">
-						{loading ? 'Creating...' : 'Create account'}
+						{loading ? t('signup.creating') : t('signup.title')}
 					</Button>
 				</form>
 
 				<p className="text-center text-xs text-muted-foreground">
-					Already have an account?{' '}
+					{t('signup.haveAccount')}{' '}
 					<Link to="/login" search={{ redirect }} className="text-primary hover:text-primary-hover">
-						Sign in
+						{t('login.signIn')}
 					</Link>
 				</p>
 			</div>

@@ -216,7 +216,7 @@ extension LiveCallSummary {
 	/// Fills what the receipt leaves out from the call it closes: its title, length and times.
 	func placed(in record: LiveCallRecord) -> LiveCallSummary {
 		var copy = self
-		if copy.title.isEmpty { copy.title = "Live meeting with \(record.leadName)" }
+		if copy.title.isEmpty { copy.title = L10n.tr("Live meeting with {{name}}", ["name": record.leadName]) }
 		copy.startedAt = record.startedAt
 		copy.endedAt = record.endedAt ?? endedAt
 		if copy.durationSeconds == nil, let end = copy.endedAt {
@@ -269,9 +269,10 @@ public struct LiveCallCard: Equatable, Sendable, Identifiable {
 
 	/// "Live call with Relay", naming anyone who was invited: "Live call with Relay, with Forge".
 	public var title: String {
-		var text = "Live call with \(record.leadName)"
-		if !record.guests.isEmpty { text += ", with \(LiveMeetingFormat.list(record.guests))" }
-		return text
+		if record.guests.isEmpty { return L10n.tr("Live call with {{name}}", ["name": record.leadName]) }
+		return L10n.tr(
+			"Live call with {{name}}, with {{guests}}",
+			["name": record.leadName, "guests": LiveMeetingFormat.list(record.guests)])
 	}
 
 	/// How long the call ran ("7:01"), or has run so far.
@@ -282,16 +283,17 @@ public struct LiveCallCard: Equatable, Sendable, Identifiable {
 	/// "4 from you · 3 replies"; empty text for a call nobody spoke in.
 	public var counts: String {
 		guard !messages.isEmpty else { return "" }
-		let you = youCount == 1 ? "1 from you" : "\(youCount) from you"
-		let other = replyCount == 1 ? "1 reply" : "\(replyCount) replies"
-		return "\(you) · \(other)"
+		let you = youCount == 1 ? L10n.tr("1 from you") : L10n.tr("{{count}} from you", ["count": String(youCount)])
+		let other =
+			replyCount == 1 ? L10n.tr("1 reply") : L10n.tr("{{count}} replies", ["count": String(replyCount)])
+		return L10n.tr("{{you}} · {{replies}}", ["you": you, "replies": other])
 	}
 
 	/// The newest line, flattened, for the collapsed card.
 	public var preview: String? {
 		guard let last = messages.last else { return nil }
 		let text = ChatPreviewText.plain(last.content)
-		return (isYou(last) ? "You: " : "\(last.actorName): ") + text
+		return (isYou(last) ? L10n.tr("You: ") : "\(last.actorName): ") + text
 	}
 
 	/// Objects the call has linked, newest first.

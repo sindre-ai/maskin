@@ -11,7 +11,7 @@ public struct HandoffAgentGroup: Identifiable, Equatable, Sendable {
 	public var working: Int { entries.filter { $0.session.pill == .working }.count }
 
 	/// The name alone for one run, "Name, 9 runs" for several.
-	public var title: String { runs > 1 ? "\(name), \(runs) runs" : name }
+	public var title: String { runs > 1 ? L10n.tr("{{name}}, {{count}} runs", ["name": name, "count": String(runs)]) : name }
 }
 
 /// How a handoff card with many runs reads: one row per agent, the first few agents shown and the
@@ -81,15 +81,18 @@ public struct HandoffSummary: Equatable, Sendable {
 
 	/// "Handed to 11 agents, 9 done": the line without its failed count, which the view draws in warning.
 	public var lead: String {
-		var parts = ["Handed to \(agents) \(agents == 1 ? "agent" : "agents")"]
-		if done > 0 { parts.append("\(done) done") }
-		if working > 0 { parts.append("\(working) working") }
-		if waiting > 0 { parts.append("\(waiting) waiting") }
+		var parts = [
+			agents == 1
+				? L10n.tr("Handed to 1 agent") : L10n.tr("Handed to {{count}} agents", ["count": String(agents)])
+		]
+		if done > 0 { parts.append(L10n.tr("{{count}} done", ["count": String(done)])) }
+		if working > 0 { parts.append(L10n.tr("{{count}} working", ["count": String(working)])) }
+		if waiting > 0 { parts.append(L10n.tr("{{count}} waiting", ["count": String(waiting)])) }
 		return parts.joined(separator: ", ")
 	}
 
 	/// ", 2 failed", or nothing.
-	public var failedTail: String { failed > 0 ? ", \(failed) failed" : "" }
+	public var failedTail: String { failed > 0 ? ", " + L10n.tr("{{count}} failed", ["count": String(failed)]) : "" }
 
 	/// The whole line, as a screen reader hears it.
 	public var text: String { lead + failedTail }

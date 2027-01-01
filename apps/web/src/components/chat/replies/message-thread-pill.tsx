@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import type { ReplyThreadSummary } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { clockLabel, threadStateLabel } from '@/lib/message-threads'
+import { useTranslation } from 'react-i18next'
 
 interface MessageThreadPillProps {
 	summary: ReplyThreadSummary
@@ -25,6 +26,7 @@ export function MessageThreadPill({
 	own = false,
 	className,
 }: MessageThreadPillProps) {
+	const { t } = useTranslation('chats')
 	const unread = summary.unreadCount > 0
 	const label = threadStateLabel(summary, clockLabel(summary.lastReplyAt))
 	const newest = unread ? preview : null
@@ -34,7 +36,11 @@ export function MessageThreadPill({
 			variant="ghost"
 			size="sm"
 			onClick={onOpen}
-			aria-label={`${label}. Open thread${newest ? `. ${newest}` : ''}`}
+			aria-label={
+				newest
+					? t('leftovers:mergechat.openThreadNewest', { label, newest })
+					: t('messageThreadPill.openThread', { label })
+			}
 			data-thread-pill=""
 			className={cn(
 				'h-auto max-w-full flex-col items-start gap-0.5 py-1 text-xs transition-shadow duration-1000 ease-[var(--ease-brand)] motion-reduce:transition-none pointer-coarse:min-h-11',

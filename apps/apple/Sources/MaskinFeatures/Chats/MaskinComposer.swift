@@ -237,7 +237,7 @@ struct MaskinComposer: View {
 		.onChange(of: model.focusRequest) { _, _ in focused = true }
 		.onChange(of: model.pastedLink) { _, pasted in
 			guard let pasted else { return }
-			AccessibilityNotification.Announcement("Linked to \(pasted.address).").post()
+			AccessibilityNotification.Announcement(L10n.tr("Linked to {{address}}.", ["address": pasted.address])).post()
 		}
 		.onChange(of: model.text) { _, _ in if trayOpen { trayOpen = false } }
 		.onChange(of: focused) { _, now in
@@ -321,7 +321,7 @@ struct MaskinComposer: View {
 			} else if config.showsAttach {
 				attachButton
 			}
-			field(placeholder: isDictating ? "Listening…" : config.placeholder)
+			field(placeholder: isDictating ? L10n.tr("Listening…") : config.placeholder)
 			if isDictating {
 				ComposerDictationDone(action: finishDictation)
 			} else {
@@ -662,7 +662,7 @@ struct MaskinComposer: View {
 		Task { @MainActor in
 			let pasted = await ClipboardImages.load(providers)
 			if pasted.images.isEmpty || pasted.unreadable > 0 {
-				model.notice = "Couldn't read an image from the clipboard."
+				model.notice = L10n.tr("Couldn't read an image from the clipboard.")
 			}
 			// Past the attachment limit `attach` keeps up to the limit and shows its own notice instead.
 			model.attach(pasted.images.map { ComposerDrop.image($0) })
@@ -906,7 +906,7 @@ struct ComposerCircleButton: View {
 				.contentShape(Circle())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityLabel(label)
+		.accessibilityLabel(Text(LocalizedStringKey(label)))
 	}
 }
 

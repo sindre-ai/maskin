@@ -38,15 +38,15 @@ public struct GitHubPreview: Equatable, Sendable {
 	}
 
 	/// "Pull request" or "Issue".
-	public var kindLabel: String { kind == .pullRequest ? "Pull request" : "Issue" }
+	public var kindLabel: String { kind == .pullRequest ? L10n.tr("Pull request") : L10n.tr("Issue") }
 
 	/// "Open", "Merged", "Closed" or "Draft": the badge always carries the word, since Closed and Draft look alike.
 	public var stateWord: String {
 		switch state {
-		case .open: "Open"
-		case .merged: "Merged"
-		case .closed: "Closed"
-		case .draft: "Draft"
+		case .open: L10n.tr("Open")
+		case .merged: L10n.tr("Merged")
+		case .closed: L10n.tr("Closed")
+		case .draft: L10n.tr("Draft")
 		}
 	}
 
@@ -65,7 +65,7 @@ public struct GitHubPreview: Equatable, Sendable {
 	/// "feature into main", for a pull request.
 	public var branches: String? {
 		guard kind == .pullRequest, let head = headBranch, let base = baseBranch else { return nil }
-		return "\(head) into \(base)"
+		return L10n.tr("{{head}} into {{base}}", ["head": head, "base": base])
 	}
 
 	/// The first letter of the login, for the neutral avatar circle. No picture is fetched.

@@ -24,7 +24,7 @@ public struct LiveTranscript: Equatable, Sendable {
 
 	public init(record: LiveCallRecord, messages: [ChatMessage], currentActorID: String?) {
 		recordID = record.id
-		title = "Live meeting with \(record.leadName)"
+		title = L10n.tr("Live meeting with {{name}}", ["name": record.leadName])
 		durationSeconds = record.endedAt.map { max(0, Int($0.timeIntervalSince(record.startedAt))) }
 		lines = LiveCallCard.merged(messages, with: record, currentActorID: currentActorID)
 			.filter { !$0.content.isEmpty }

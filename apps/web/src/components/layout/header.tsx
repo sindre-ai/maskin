@@ -17,21 +17,25 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { Link, useMatches, useNavigate, useRouter } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { Fragment, useLayoutEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface RouteConfig {
+	// A key in the 'leftovers' wording, read when the label is shown so a language change applies.
 	label: string
+	/** Wording key in the "area" namespace; the English label stays the default. */
+	key?: string
 	parent?: string
 }
 
 const routeConfig: Record<string, RouteConfig> = {
-	'/_authed/$workspaceId/': { label: 'For you' },
-	'/_authed/$workspaceId/search': { label: 'Search' },
-	'/_authed/$workspaceId/objects/': { label: 'Items' },
+	'/_authed/$workspaceId/': { label: 'entry.header.forYou' },
+	'/_authed/$workspaceId/search': { label: 'entry.header.search' },
+	'/_authed/$workspaceId/objects/': { label: 'entry.header.items' },
 	'/_authed/$workspaceId/objects/$objectId': {
-		label: 'Item Details',
+		label: 'entry.header.itemDetails',
 		parent: '/_authed/$workspaceId/objects/',
 	},
-	'/_authed/$workspaceId/agents/': { label: 'Agents' },
+	'/_authed/$workspaceId/agents/': { label: 'entry.header.agents' },
 	// Triggers keeps its own list route (deep links and bookmarks still resolve)
 	// even though the v2 nav reaches triggers through Loops. Without an entry
 	// here the screen renders with no title at all.
@@ -39,60 +43,70 @@ const routeConfig: Record<string, RouteConfig> = {
 	// Screens that render their own heading in the page body (Briefing, Chats'
 	// conversation list, the new-chat composer) are deliberately absent — an
 	// entry here would put a second heading of the same name in the nav row.
-	'/_authed/$workspaceId/triggers/': { label: 'Triggers' },
+	'/_authed/$workspaceId/triggers/': { label: 'entry.header.triggers' },
 	'/_authed/$workspaceId/settings/skills': {
 		label: 'Skills',
+		key: 'access.nav.skills',
 		parent: '/_authed/$workspaceId/settings/',
 	},
-	'/_authed/$workspaceId/settings/': { label: 'Settings' },
+	'/_authed/$workspaceId/settings/': { label: 'Settings', key: 'access.nav.settings' },
 	// "Keys", not "Billing": v2 moved billing to its own route below, and this
 	// static map has no flag access, so a shared label would leave two routes
 	// claiming the same crumb. Under the pre-v2 nav this page is still labelled
 	// "Billing" in the sidebar — the crumb names the page's contents instead.
 	'/_authed/$workspaceId/settings/keys': {
 		label: 'Keys',
+		key: 'access.nav.keys',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/members': {
 		label: 'Members',
+		key: 'access.nav.members',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/integrations': {
 		label: 'Integrations',
+		key: 'access.nav.integrations',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/extensions': {
-		label: 'Extensions',
+		label: 'entry.header.extensions',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/billing': {
 		label: 'Billing',
+		key: 'access.nav.billing',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/notifications': {
 		label: 'Notifications',
+		key: 'access.nav.notifications',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/keychain/': {
 		label: 'Keychain',
+		key: 'access.nav.keychain',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/mcp': {
 		label: 'Keys and MCP',
+		key: 'access.nav.keysAndMcp',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/objects/': {
 		label: 'Item types',
+		key: 'access.nav.itemTypes',
 		parent: '/_authed/$workspaceId/settings/',
 	},
 	'/_authed/$workspaceId/settings/objects/$propertyName': {
 		label: 'Property Details',
+		key: 'access.nav.propertyDetails',
 		parent: '/_authed/$workspaceId/settings/objects/',
 	},
 	// `/triggers` redirects to `/loops` in v2, so trigger detail hangs off Loops
 	// — a "Triggers" crumb would link to a page that bounces.
 	'/_authed/$workspaceId/triggers/$triggerId': {
-		label: 'Trigger Details',
+		label: 'entry.header.triggerDetails',
 		parent: '/_authed/$workspaceId/loops/',
 	},
 	// The mockup (1584) shows a middle crumb — `Loops › Not tied to a loop › name`
@@ -101,24 +115,33 @@ const routeConfig: Record<string, RouteConfig> = {
 	// route, which cannot know either. A hardcoded middle crumb would be wrong on
 	// every loop-owned trigger, so the chain stays `Loops › name`. Restoring it
 	// means letting the page publish its own crumb, since only it has the loop.
-	'/_authed/$workspaceId/loops/': { label: 'Flows' },
+	'/_authed/$workspaceId/loops/': { label: 'entry.header.flows' },
 	'/_authed/$workspaceId/loops/new': {
-		label: 'New flow',
+		label: 'entry.header.newFlow',
 		parent: '/_authed/$workspaceId/loops/',
 	},
 	'/_authed/$workspaceId/loops/$loopId': {
-		label: 'Flow Details',
+		label: 'entry.header.flowDetails',
 		parent: '/_authed/$workspaceId/loops/',
 	},
-	'/_authed/$workspaceId/marketplace/': { label: 'Marketplace' },
+	'/_authed/$workspaceId/marketplace/': { label: 'entry.header.marketplace' },
 	'/_authed/$workspaceId/marketplace/$loopId/': {
-		label: 'Marketplace Item',
+		label: 'entry.header.marketplaceItem',
 		parent: '/_authed/$workspaceId/marketplace/',
 	},
 	'/_authed/$workspaceId/marketplace/$loopId/$itemId': {
-		label: 'Marketplace Item',
+		label: 'entry.header.marketplaceItem',
 		parent: '/_authed/$workspaceId/marketplace/$loopId/',
 	},
+}
+
+const ROUTE_LABEL_KEYS: Record<string, string> = {
+	Agents: 'header.route.agents',
+	'Flow Details': 'header.route.flowDetails',
+	Flows: 'header.route.flows',
+	'New flow': 'header.route.newFlow',
+	'Trigger Details': 'header.route.triggerDetails',
+	Triggers: 'header.route.triggers',
 }
 
 const OBJECT_DETAIL_ROUTE_ID = '/_authed/$workspaceId/objects/$objectId'
@@ -151,8 +174,20 @@ const FLOATING_BAR = `pointer-events-none absolute inset-x-0 top-[var(--app-bann
  * away with it, while the header keeps only the buttons, floating over the content.
  */
 function useHeaderModel() {
+	const { t } = useTranslation('area')
+	const { t: tAgents } = useTranslation('agents')
+	const { t: tLeftovers } = useTranslation('leftovers')
 	const matches = useMatches()
 	const { title, crumb, stickyIdentity, titleTabs } = usePageHeader()
+
+	// Settings routes carry a key in the "area" wording; the agent, flow and trigger routes have
+	// Danish wording in "agents" (looked up by their label); the other routes hold a key in the
+	// "leftovers" wording as their label.
+	const labelOf = (config: RouteConfig) => {
+		if (config.key) return t(config.key, { defaultValue: config.label })
+		const agentsKey = ROUTE_LABEL_KEYS[config.label]
+		return agentsKey ? tAgents(agentsKey) : tLeftovers(config.label)
+	}
 
 	// Find the leaf (last non-hidden) match
 	const leafMatch = [...matches].reverse().find((m) => !isHiddenRouteId(m.routeId))
@@ -171,17 +206,17 @@ function useHeaderModel() {
 			const parentPath = parentId
 				.replace('/_authed', '')
 				.replace('$workspaceId', params.workspaceId)
-			crumbs.unshift({ label: parentConfig.label, path: parentPath })
+			crumbs.unshift({ label: labelOf(parentConfig), path: parentPath })
 			parentId = parentConfig.parent
 		}
 		// Add current page. Prefer the page's own published title over the static
 		// route label so a detail crumb reads the record's name ("SEO content")
 		// rather than the generic route name ("Loop Details").
-		crumbs.push({ label: title ?? leafConfig.label, path: leafMatch.pathname })
+		crumbs.push({ label: title ?? labelOf(leafConfig), path: leafMatch.pathname })
 	}
 
 	const isDetail = crumbs.length > 1
-	const headingText = title ?? leafConfig?.label
+	const headingText = title ?? (leafConfig ? labelOf(leafConfig) : undefined)
 	const scrollsAway = !crumb && !stickyIdentity && !titleTabs && !isDetail && !!headingText
 	return { leafMatch, crumbs, isDetail, headingText, scrollsAway }
 }
@@ -249,6 +284,7 @@ function useReportBarSpace(
 }
 
 export function Header() {
+	const { t } = useTranslation('leftovers')
 	const {
 		subtitle,
 		actions,
@@ -368,7 +404,7 @@ export function Header() {
 					onClick={() => router.history.back()}
 				>
 					<ArrowLeft />
-					<span className="sr-only">Go back</span>
+					<span className="sr-only">{t('entry.header.goBack')}</span>
 				</Button>
 			)}
 

@@ -55,7 +55,7 @@ private struct UndoToastModifier: ViewModifier {
 			.safeAreaInset(edge: .bottom, spacing: 0) {
 				if let offer {
 					HStack(spacing: MaskinSpace.s6) {
-						Text(offer.message)
+						Text(L10n.tr(offer.message))
 							.maskinText(.subhead)
 							.foregroundStyle(MaskinColor.ink)
 							.lineLimit(2)
@@ -141,7 +141,7 @@ private struct SelectionToolbar<Actions: View>: ViewModifier {
 
 	private func pill(_ title: String, action: @escaping () -> Void) -> some View {
 		Button(action: action) {
-			Text(title)
+			Text(L10n.tr(title))
 				.maskinText(.subhead).fontWeight(.semibold)
 				.foregroundStyle(MaskinColor.ink)
 				.padding(.horizontal, MaskinSpace.s8)
@@ -165,7 +165,7 @@ private struct SelectionToolbar<Actions: View>: ViewModifier {
 	}
 
 	/// "{n} selected"; before anything is picked it still reads as a count.
-	static func count(_ n: Int) -> String { "\(n) selected" }
+	static func count(_ n: Int) -> String { L10n.tr("{{count}} selected", ["count": String(n)]) }
 }
 
 /// A bottom-bar action in the selection bar: a text label on the glass, the primary one filled.
@@ -175,7 +175,7 @@ struct SelectionBarLabel: View {
 	@Environment(\.isEnabled) private var isEnabled
 
 	var body: some View {
-		Text(title)
+		Text(L10n.tr(title))
 			.maskinText(.subhead).fontWeight(.semibold)
 			.foregroundStyle(isPrimary ? MaskinSurface.onInverse : MaskinColor.ink)
 			.padding(.horizontal, MaskinSpace.s7)

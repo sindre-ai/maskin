@@ -33,6 +33,7 @@ import type {
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { queryKeys } from '@/lib/query-keys'
+import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import {
 	AGENT_ACCESS_LABELS,
@@ -42,36 +43,57 @@ import {
 } from '@maskin/shared'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-const TIER_LABELS: Record<MandateTierValue, string> = {
-	ask: 'Ask',
-	check_then_do: 'Check then do',
-	do_and_tell: 'Do and tell',
+const TIER_KEYS: Record<MandateTierValue, string> = {
+	ask: 'autonomy.tier.ask',
+	check_then_do: 'autonomy.tier.checkThenDo',
+	do_and_tell: 'autonomy.tier.doAndTell',
 }
 
-const AUDIENCE_LABELS: Record<MandateAudienceValue, string> = {
-	internal: 'Inside the workspace',
-	existing_thread: 'Existing thread',
-	warm_contact: 'Warm contact',
-	first_contact: 'First contact',
-	public: 'Public',
+const AUDIENCE_KEYS: Record<MandateAudienceValue, string> = {
+	internal: 'autonomy.audience.internal',
+	existing_thread: 'autonomy.audience.existingThread',
+	warm_contact: 'autonomy.audience.warmContact',
+	first_contact: 'autonomy.audience.firstContact',
+	public: 'autonomy.audience.public',
 }
 
-const INITIATOR_LABELS: Record<MandateInitiatorValue, string> = {
-	person: 'A person started it',
-	routine: 'A scheduled routine',
-	agent: 'Another agent',
-	unknown: 'Unknown',
+const INITIATOR_KEYS: Record<MandateInitiatorValue, string> = {
+	person: 'autonomy.initiator.person',
+	routine: 'autonomy.initiator.routine',
+	agent: 'autonomy.initiator.agent',
+	unknown: 'autonomy.initiator.unknown',
 }
 
-const SOURCE_LABELS: Record<string, string> = {
-	starting: 'Starting row',
-	person: 'Set by a person',
-	earned: 'Earned',
-	system: 'Lowered by the system',
+const SOURCE_KEYS: Record<string, string> = {
+	starting: 'autonomy.source.starting',
+	person: 'autonomy.source.person',
+	earned: 'autonomy.source.earned',
+	system: 'autonomy.source.system',
+}
+
+/** The labels for the value codes on this page, in the language the person reads. */
+function useLabels() {
+	const { t } = useTranslation('area')
+	const options = <V extends string>(keys: Record<V, string>) =>
+		(Object.entries(keys) as Array<[V, string]>).map(([value, key]) => ({
+			value,
+			label: t(key),
+		}))
+	return {
+		tier: (v: MandateTierValue) => t(TIER_KEYS[v]),
+		audience: (v: MandateAudienceValue) => t(AUDIENCE_KEYS[v]),
+		initiator: (v: MandateInitiatorValue) => t(INITIATOR_KEYS[v]),
+		source: (v: string) => (SOURCE_KEYS[v] ? t(SOURCE_KEYS[v]) : v),
+		tierOptions: () => options(TIER_KEYS),
+		audienceOptions: () => options(AUDIENCE_KEYS),
+		initiatorOptions: () => options(INITIATOR_KEYS),
+	}
 }
 
 const rungVariant = (rung: MandateRung) => {
@@ -88,15 +110,14 @@ const rungVariant = (rung: MandateRung) => {
  * offers. One control, no second screen for tool access, level and the rules.
  */
 export function AutonomyPage({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const overview = useMandatesOverview(workspaceId)
 	return (
 		<div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-6">
 			<header className="flex flex-col gap-1">
-				<h1 className="text-xl font-semibold text-foreground">What agents may do alone</h1>
+				<h1 className="text-xl font-semibold text-foreground">{t('autonomy.page.title')}</h1>
 				<p className="max-w-prose text-sm text-muted-foreground">
-					Set how far each tool group may act without a person: Read, Ask, Check then do or Do and
-					tell. This page also lists every exception, the floors that no setting lifts, and where
-					the checker has earned a standing rule.
+					{t('autonomy.page.description')}
 				</p>
 			</header>
 			<QueryState
@@ -108,9 +129,9 @@ export function AutonomyPage({ workspaceId }: { workspaceId: string }) {
 					refetch: overview.refetch,
 					fetchStatus: overview.fetchStatus,
 				}}
-				errorTitle="Couldn't load the ladder"
+				errorTitle={t('autonomy.page.loadFailed')}
 				isEmpty={() => false}
-				empty={<EmptyState title="Nothing to show yet" description="" />}
+				empty={<EmptyState title={t('autonomy.page.empty')} description="" />}
 			>
 				{(data) => <AutonomyContent workspaceId={workspaceId} data={data} />}
 			</QueryState>
@@ -166,6 +187,7 @@ function LadderSection({
 	workspaceId: string
 	data: MandatesOverviewResponse
 }) {
+	const { t } = useTranslation('area')
 	const queryClient = useQueryClient()
 	const setLevel = useMutation({
 		mutationFn: (p: {
@@ -185,7 +207,7 @@ function LadderSection({
 			void queryClient.invalidateQueries({ queryKey: queryKeys.mandates.overview(workspaceId) })
 			void queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 		},
-		onError: (err: Error) => toast.error(err.message || 'Could not change the level'),
+		onError: (err: Error) => toast.error(err.message || t('autonomy.ladder.changeFailed')),
 	})
 
 	const grantOf = (integrationId: string, agentId: string) =>
@@ -193,17 +215,17 @@ function LadderSection({
 
 	if (data.ladder.length === 0) {
 		return (
-			<Section title="The ladder">
+			<Section title={t('autonomy.ladder.title')}>
 				<EmptyState
-					title="No tool server is connected"
-					description="Connect one in Settings, Integrations, and its tool groups show here."
+					title={t('autonomy.ladder.noneTitle')}
+					description={t('autonomy.ladder.noneDescription')}
 				/>
 			</Section>
 		)
 	}
 
 	return (
-		<Section title="The ladder" intro={data.notes.effective}>
+		<Section title={t('autonomy.ladder.title')} intro={data.notes.effective}>
 			<div className="flex flex-col gap-4">
 				{data.ladder.map((integration) => (
 					<div key={integration.integrationId} className="rounded-xl border border-border bg-card">
@@ -211,15 +233,17 @@ function LadderSection({
 							<p className="text-sm font-semibold text-foreground">{integration.name}</p>
 							{integration.wholeIntegration ? (
 								<p className="text-xs text-muted-foreground">
-									This server has no named groups, so every write follows one level.
+									{t('autonomy.ladder.wholeIntegration')}
 								</p>
 							) : null}
 						</div>
 						{!integration.wholeIntegration ? (
 							<div className="border-b border-border-subtle px-4 py-3">
 								<div className="mb-2 flex flex-wrap items-center gap-2">
-									<span className="text-sm font-medium text-foreground">Whole server</span>
-									<Badge variant="outline">Off detaches it; a group can be tighter</Badge>
+									<span className="text-sm font-medium text-foreground">
+										{t('autonomy.ladder.wholeServer')}
+									</span>
+									<Badge variant="outline">{t('autonomy.ladder.offDetaches')}</Badge>
 								</div>
 								<div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
 									{data.agents.map((agent) => {
@@ -245,7 +269,10 @@ function LadderSection({
 														})
 													}
 												>
-													<SelectTrigger size="pill" aria-label={`Whole server for ${agent.name}`}>
+													<SelectTrigger
+														size="pill"
+														aria-label={t('autonomy.ladder.wholeServerFor', { agent: agent.name })}
+													>
 														<SelectValue />
 													</SelectTrigger>
 													<SelectContent>
@@ -268,7 +295,7 @@ function LadderSection({
 									<div className="mb-2 flex flex-wrap items-center gap-2">
 										<span className="text-sm font-medium text-foreground">{group.label}</span>
 										{group.onlyReadOrFull ? (
-											<Badge variant="outline">Read or Full only</Badge>
+											<Badge variant="outline">{t('autonomy.ladder.readOrFull')}</Badge>
 										) : null}
 									</div>
 									<div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -290,7 +317,7 @@ function LadderSection({
 														{cell.agentName}
 													</span>
 													{!integration.wholeIntegration && value === 'none' ? (
-														<Badge variant="ghost">Off</Badge>
+														<Badge variant="ghost">{t('autonomy.ladder.off')}</Badge>
 													) : (
 														<Select
 															value={value}
@@ -321,7 +348,10 @@ function LadderSection({
 														>
 															<SelectTrigger
 																size="pill"
-																aria-label={`${group.label} for ${cell.agentName}`}
+																aria-label={t('autonomy.ladder.groupFor', {
+																	group: group.label,
+																	agent: cell.agentName,
+																})}
 															>
 																<SelectValue />
 															</SelectTrigger>
@@ -393,13 +423,15 @@ function RowsSection({
 	workspaceId: string
 	data: MandatesOverviewResponse
 }) {
+	const { t } = useTranslation('area')
+	const labels = useLabels()
 	const save = useSaveMandateRow(workspaceId)
 	const [form, setForm] = useState<RowFormState | null>(null)
 	const [previewBody, setPreviewBody] = useState<MandateRowBody | null>(null)
 	const preview = useMandatePreview(workspaceId, previewBody)
 	const revoke = useMutation({
 		mutationFn: (id: string) => api.mandates.revokeRow(workspaceId, id),
-		onError: (err: Error) => toast.error(err.message || 'Could not revoke the rule'),
+		onError: (err: Error) => toast.error(err.message || t('autonomy.rows.revokeFailed')),
 	})
 	const queryClient = useQueryClient()
 
@@ -424,13 +456,12 @@ function RowsSection({
 			setForm(null)
 			setPreviewBody(null)
 		} catch (err) {
-			toast.error((err as Error).message || 'Could not save the rule')
+			toast.error((err as Error).message || t('autonomy.rows.saveFailed'))
 		}
 	}
 
 	const revokeRow = async (id: string) => {
-		if (!window.confirm('Revoke this rule? The next action runs with the group level alone.'))
-			return
+		if (!window.confirm(t('autonomy.rows.revokeConfirm'))) return
 		try {
 			await revoke.mutateAsync(id)
 			void queryClient.invalidateQueries({ queryKey: queryKeys.mandates.overview(workspaceId) })
@@ -440,14 +471,11 @@ function RowsSection({
 	}
 
 	return (
-		<Section
-			title="Exception rows"
-			intro="A row tightens a group's level for one agent, kind, audience or initiator. Read is never lifted, and a row never raises a level."
-		>
+		<Section title={t('autonomy.rows.title')} intro={t('autonomy.rows.intro')}>
 			{data.rows.length === 0 ? (
 				<EmptyState
-					title="No exception rows"
-					description="Every group follows its own level. Add a row to tighten one case."
+					title={t('autonomy.rows.emptyTitle')}
+					description={t('autonomy.rows.emptyDescription')}
 				/>
 			) : (
 				<div className="flex flex-col gap-2">
@@ -456,16 +484,16 @@ function RowsSection({
 							<div className="flex flex-wrap items-center gap-2">
 								<span className="text-sm font-semibold text-foreground">{row.kindLabel}</span>
 								<Badge variant="secondary">{row.tierLabel}</Badge>
-								<Badge variant="outline">{SOURCE_LABELS[row.source] ?? row.source}</Badge>
+								<Badge variant="outline">{labels.source(row.source)}</Badge>
 								<span className="text-xs text-muted-foreground">
-									{row.agentName ?? 'All agents'}
-									{row.audience ? ` · ${AUDIENCE_LABELS[row.audience]}` : ''}
-									{row.initiator ? ` · ${INITIATOR_LABELS[row.initiator]}` : ''}
+									{row.agentName ?? t('autonomy.rows.allAgents')}
+									{row.audience ? ` · ${labels.audience(row.audience)}` : ''}
+									{row.initiator ? ` · ${labels.initiator(row.initiator)}` : ''}
 								</span>
 								{data.canEdit ? (
 									<div className="ml-auto flex items-center gap-1">
 										<Button type="button" size="sm" variant="ghost" onClick={() => startEdit(row)}>
-											Edit
+											{t('shared:action.edit')}
 										</Button>
 										<Button
 											type="button"
@@ -474,28 +502,45 @@ function RowsSection({
 											onClick={() => void revokeRow(row.id)}
 										>
 											<Trash2 className="h-4 w-4" aria-hidden />
-											Revoke
+											{t('autonomy.rows.revoke')}
 										</Button>
 									</div>
 								) : null}
 							</div>
 							<div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-								{row.maxAmount !== null ? <span>Up to {row.maxAmount}</span> : null}
-								{row.maxPerDay !== null ? <span>{row.maxPerDay} a day</span> : null}
+								{row.maxAmount !== null ? (
+									<span>{t('autonomy.rows.upTo', { amount: row.maxAmount })}</span>
+								) : null}
+								{row.maxPerDay !== null ? (
+									<span>{t('autonomy.rows.perDay', { perDay: row.maxPerDay })}</span>
+								) : null}
 								<span>
-									Answer:{' '}
-									{summarizeEffective(row.effective.map((e) => `${e.rungLabel} (${e.causeLabel})`))}
+									{t('autonomy.rows.answer', {
+										summary: summarizeEffective(
+											row.effective.map((e) => `${e.rungLabel} (${e.causeLabel})`),
+											t,
+										),
+									})}
 								</span>
 							</div>
-							<p className="mt-1 text-xs text-muted-foreground">{barSummary(row.bar)}</p>
+							<p className="mt-1 text-xs text-muted-foreground">{barSummary(row.bar, t)}</p>
 							{row.history.length > 0 ? (
 								<p className="mt-1 text-xs text-muted-foreground">
 									{row.history
 										.slice(0, 4)
-										.map(
-											(h) =>
-												`${h.kind === 'dropped' ? 'Dropped' : 'Put back'}${h.from && h.to ? ` ${h.from} to ${h.to}` : ''}${h.cause ? `: ${h.cause}` : ''}`,
-										)
+										.map((h) => {
+											const what = t(
+												h.kind === 'dropped'
+													? h.from && h.to
+														? 'autonomy.rows.droppedFromTo'
+														: 'autonomy.rows.dropped'
+													: h.from && h.to
+														? 'autonomy.rows.putBackFromTo'
+														: 'autonomy.rows.putBack',
+												{ from: h.from, to: h.to },
+											)
+											return h.cause ? t('autonomy.rows.withCause', { what, cause: h.cause }) : what
+										})
 										.join(' · ')}
 								</p>
 							) : null}
@@ -508,7 +553,7 @@ function RowsSection({
 				<div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3">
 					<div className="flex items-center justify-between">
 						<p className="text-sm font-semibold text-foreground">
-							{form?.editingId ? 'Edit a rule' : 'Add a rule'}
+							{form?.editingId ? t('autonomy.rows.editRule') : t('autonomy.rows.addRule')}
 						</p>
 						<Button
 							type="button"
@@ -520,78 +565,78 @@ function RowsSection({
 							}}
 						>
 							<Plus className="h-4 w-4" aria-hidden />
-							{form ? 'Close' : 'Add a rule'}
+							{form ? t('shared:action.close') : t('autonomy.rows.addRule')}
 						</Button>
 					</div>
 					{form ? (
 						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 							<FieldSelect
-								label="Agent"
+								label={t('autonomy.rows.agent')}
 								disabled={form.editingId !== null}
 								value={form.agentId ?? 'all'}
 								onChange={(v) => setForm({ ...form, agentId: v === 'all' ? null : v })}
 								options={[
-									{ value: 'all', label: 'All agents' },
+									{ value: 'all', label: t('autonomy.rows.allAgents') },
 									...data.agents.map((a) => ({ value: a.id, label: a.name })),
 								]}
 							/>
 							<FieldSelect
-								label="Kind"
+								label={t('autonomy.kind')}
 								disabled={form.editingId !== null}
 								value={form.kind}
 								onChange={(v) => setForm({ ...form, kind: v })}
 								options={data.kindChoices.map((k) => ({ value: k.kind, label: k.label }))}
 							/>
 							<FieldSelect
-								label="Audience"
+								label={t('autonomy.rows.audience')}
 								disabled={form.editingId !== null}
 								value={form.audience ?? 'any'}
 								onChange={(v) =>
 									setForm({ ...form, audience: v === 'any' ? null : (v as MandateAudienceValue) })
 								}
 								options={[
-									{ value: 'any', label: 'Any audience' },
-									...Object.entries(AUDIENCE_LABELS).map(([value, label]) => ({ value, label })),
+									{ value: 'any', label: t('autonomy.rows.anyAudience') },
+									...labels.audienceOptions(),
 								]}
 							/>
 							<FieldSelect
-								label="Who started it"
+								label={t('autonomy.rows.whoStarted')}
 								disabled={form.editingId !== null}
 								value={form.initiator ?? 'any'}
 								onChange={(v) =>
 									setForm({ ...form, initiator: v === 'any' ? null : (v as MandateInitiatorValue) })
 								}
 								options={[
-									{ value: 'any', label: 'Anyone' },
-									...Object.entries(INITIATOR_LABELS).map(([value, label]) => ({ value, label })),
+									{ value: 'any', label: t('autonomy.rows.anyone') },
+									...labels.initiatorOptions(),
 								]}
 							/>
 							<FieldSelect
-								label="Tier"
+								label={t('autonomy.rows.tier')}
 								value={form.tier}
 								onChange={(v) => setForm({ ...form, tier: v as MandateTierValue })}
-								options={Object.entries(TIER_LABELS).map(([value, label]) => ({ value, label }))}
+								options={labels.tierOptions()}
 							/>
 							<div className="flex flex-col gap-1 text-xs text-muted-foreground">
-								Max amount
+								{t('autonomy.rows.maxAmount')}
 								<Input
 									type="number"
 									min={0}
-									aria-label="Max amount"
+									aria-label={t('autonomy.rows.maxAmount')}
 									value={form.maxAmount}
 									onChange={(e) => setForm({ ...form, maxAmount: e.target.value })}
-									placeholder="No limit"
+									placeholder={t('autonomy.rows.noLimit')}
 								/>
 							</div>
 							<div className="flex flex-col gap-1 text-xs text-muted-foreground">
-								Max per day
+								{t('autonomy.rows.maxPerDay')}
 								<Input
 									type="number"
 									min={1}
-									aria-label="Max per day"
+									aria-label={t('autonomy.rows.maxPerDay')}
 									value={form.maxPerDay}
 									onChange={(e) => setForm({ ...form, maxPerDay: e.target.value })}
-									placeholder="No limit"
+									placeholder={t('autonomy.rows.noLimit')}
 								/>
 							</div>
 							<div className="flex items-end gap-2 sm:col-span-2">
@@ -603,7 +648,7 @@ function RowsSection({
 									disabled={preview.isFetching}
 								>
 									<RotateCcw className="h-4 w-4" aria-hidden />
-									Preview the change
+									{t('autonomy.rows.preview')}
 								</Button>
 								<Button
 									type="button"
@@ -615,24 +660,19 @@ function RowsSection({
 										JSON.stringify(previewBody) !== JSON.stringify(toBody(form))
 									}
 								>
-									Save rule
+									{t('autonomy.rows.save')}
 								</Button>
 								{preview.data ? (
 									<p className="text-xs text-muted-foreground">{preview.data.summary}</p>
 								) : (
-									<p className="text-xs text-muted-foreground">
-										Preview the change first. It reads the last 30 decisions of this kind.
-									</p>
+									<p className="text-xs text-muted-foreground">{t('autonomy.rows.previewFirst')}</p>
 								)}
 							</div>
 						</div>
 					) : null}
 				</div>
 			) : null}
-			<p className="text-xs text-muted-foreground">
-				Preview replays the last 30 decisions of this kind against the edited row. It reads only:
-				nothing is sent, held or changed.
-			</p>
+			<p className="text-xs text-muted-foreground">{t('autonomy.rows.previewNote')}</p>
 		</Section>
 	)
 }
@@ -669,17 +709,33 @@ function FieldSelect({
 	)
 }
 
-function summarizeEffective(lines: string[]): string {
+function summarizeEffective(lines: string[], t: TFunction): string {
 	const unique = [...new Set(lines)]
 	if (unique.length === 1) return unique[0] as string
-	return unique.slice(0, 2).join(' · ') + (unique.length > 2 ? ` · ${unique.length - 2} more` : '')
+	return (
+		unique.slice(0, 2).join(' · ') +
+		(unique.length > 2 ? ` · ${t('autonomy.rows.more', { rest: unique.length - 2 })}` : '')
+	)
 }
 
-const percent = (rate: number | null): string =>
-	rate === null ? 'n/a' : `${(rate * 100).toFixed(1)}%`
+/** A share as a percent: 2.0% in English (as before), 2,0 % in Danish. */
+const formatPercent = (rate: number, digits: number): string =>
+	new Intl.NumberFormat(uiLocale('en-US'), {
+		style: 'percent',
+		minimumFractionDigits: digits,
+		maximumFractionDigits: digits,
+	}).format(rate)
 
-const barSummary = (bar: MandateRehearsalBar): string =>
-	`Rehearsal bar: ${bar.hardCases} of ${bar.needed} cases edited or rejected, false pass ${percent(bar.falsePassRate)}. ${bar.reason}`
+const percent = (rate: number | null, t: TFunction): string =>
+	rate === null ? t('autonomy.na') : formatPercent(rate, 1)
+
+const barSummary = (bar: MandateRehearsalBar, t: TFunction): string =>
+	t('autonomy.rows.bar', {
+		hard: bar.hardCases,
+		needed: bar.needed,
+		rate: percent(bar.falsePassRate, t),
+		reason: bar.reason,
+	})
 
 function OffersSection({
 	workspaceId,
@@ -688,6 +744,8 @@ function OffersSection({
 	workspaceId: string
 	data: MandatesOverviewResponse
 }) {
+	const { t } = useTranslation('area')
+	const labels = useLabels()
 	const save = useSaveMandateRow(workspaceId)
 	const accept = (offer: MandateStandingRuleOffer) =>
 		save.mutate({
@@ -701,14 +759,9 @@ function OffersSection({
 			source: 'earned',
 		})
 	return (
-		<Section
-			title="Standing rules the checker earned"
-			intro="After 10 approvals in a row where the checker agreed, the digest offers a standing rule. One tap writes it, marked earned."
-		>
+		<Section title={t('autonomy.offers.title')} intro={t('autonomy.offers.intro')}>
 			{data.offers.length === 0 ? (
-				<p className="text-sm text-muted-foreground">
-					No kind has 10 clean approvals where the checker agreed yet.
-				</p>
+				<p className="text-sm text-muted-foreground">{t('autonomy.offers.empty')}</p>
 			) : (
 				<div className="flex flex-col gap-2">
 					{data.offers.map((offer) => (
@@ -717,9 +770,11 @@ function OffersSection({
 							className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-4 py-3"
 						>
 							<span className="text-sm text-foreground">
-								{offer.agentName} · {offer.kindLabel} · {AUDIENCE_LABELS[offer.audience]}
+								{offer.agentName} · {offer.kindLabel} · {labels.audience(offer.audience)}
 							</span>
-							<Badge variant="secondary">{offer.clean} clean</Badge>
+							<Badge variant="secondary">
+								{t('autonomy.offers.clean', { clean: offer.clean })}
+							</Badge>
 							<Button
 								type="button"
 								size="sm"
@@ -727,7 +782,7 @@ function OffersSection({
 								onClick={() => accept(offer)}
 								disabled={!data.canEdit || save.isPending}
 							>
-								Make it a standing rule
+								{t('autonomy.offers.accept')}
 							</Button>
 						</div>
 					))}
@@ -738,18 +793,16 @@ function OffersSection({
 }
 
 function FloorsSection({ data }: { data: MandatesOverviewResponse }) {
+	const { t } = useTranslation('area')
 	return (
-		<Section
-			title="Fixed floors"
-			intro="No level, row, standing rule, chat Allow or window release lifts these. Only a person's tap on the exact text does."
-		>
+		<Section title={t('autonomy.floors.title')} intro={t('autonomy.floors.intro')}>
 			<div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
 				{data.floors.map((floor) => (
 					<div
 						key={floor.id}
 						className="flex items-center gap-2 rounded-lg border border-border-subtle px-3 py-2 text-sm text-foreground"
 					>
-						<Badge variant="destructive">Fixed</Badge>
+						<Badge variant="destructive">{t('autonomy.floors.fixed')}</Badge>
 						{floor.label}
 					</div>
 				))}
@@ -759,23 +812,21 @@ function FloorsSection({ data }: { data: MandatesOverviewResponse }) {
 }
 
 function CheckerSection({ data }: { data: MandatesOverviewResponse }) {
+	const { t } = useTranslation('area')
 	return (
-		<Section
-			title="How often the checker agreed"
-			intro="Per kind: the cases a person judged, how often the checker agreed, and where it passed what a person edited or failed what a person approved."
-		>
+		<Section title={t('autonomy.checker.title')} intro={t('autonomy.checker.intro')}>
 			{data.checker.length === 0 ? (
-				<p className="text-sm text-muted-foreground">No judged cases yet.</p>
+				<p className="text-sm text-muted-foreground">{t('autonomy.checker.empty')}</p>
 			) : (
 				<div className="overflow-x-auto rounded-xl border border-border">
 					<table className="w-full min-w-[28rem] text-sm">
 						<thead className="bg-secondary text-left text-xs text-muted-foreground">
 							<tr>
-								<th className="px-3 py-2 font-medium">Kind</th>
-								<th className="px-3 py-2 font-medium">Cases</th>
-								<th className="px-3 py-2 font-medium">Agreed</th>
-								<th className="px-3 py-2 font-medium">False passes</th>
-								<th className="px-3 py-2 font-medium">False blocks</th>
+								<th className="px-3 py-2 font-medium">{t('autonomy.kind')}</th>
+								<th className="px-3 py-2 font-medium">{t('autonomy.checker.cases')}</th>
+								<th className="px-3 py-2 font-medium">{t('autonomy.checker.agreed')}</th>
+								<th className="px-3 py-2 font-medium">{t('autonomy.falsePasses')}</th>
+								<th className="px-3 py-2 font-medium">{t('autonomy.checker.falseBlocks')}</th>
 							</tr>
 						</thead>
 						<tbody className="divide-y divide-border-subtle">
@@ -789,7 +840,9 @@ function CheckerSection({ data }: { data: MandatesOverviewResponse }) {
 											stat.cases > 0 ? 'text-foreground' : 'text-muted-foreground',
 										)}
 									>
-										{stat.cases > 0 ? `${Math.round((stat.agreement / stat.cases) * 100)}%` : '—'}
+										{stat.cases > 0
+											? formatPercent(Math.round((stat.agreement / stat.cases) * 100) / 100, 0)
+											: '—'}
 									</td>
 									<td className="px-3 py-2 text-muted-foreground">{stat.falsePasses}</td>
 									<td className="px-3 py-2 text-muted-foreground">{stat.falseBlocks}</td>
@@ -810,15 +863,13 @@ function RehearsalsSection({
 	workspaceId: string
 	data: MandatesOverviewResponse
 }) {
+	const { t } = useTranslation('area')
 	return (
-		<Section
-			title="Rehearsals"
-			intro="A flow in rehearsal captures each write instead of sending it. Per kind: how many runs he has judged and how often the checker passed one he then edited or rejected. Every run waiting for a verdict is below, with the exact text the agent would have sent."
-		>
+		<Section title={t('autonomy.rehearsals.title')} intro={t('autonomy.rehearsals.intro')}>
 			<RehearsalStatsTable stats={data.rehearsal} />
 			{data.canEdit ? (
 				data.rehearsals.length === 0 ? (
-					<p className="text-sm text-muted-foreground">Nothing waits for a verdict.</p>
+					<p className="text-sm text-muted-foreground">{t('autonomy.rehearsals.nothingWaits')}</p>
 				) : (
 					<div className="flex flex-col gap-2">
 						{data.rehearsals.map((item) => (
@@ -827,34 +878,33 @@ function RehearsalsSection({
 					</div>
 				)
 			) : (
-				<p className="text-sm text-muted-foreground">
-					Only an owner or admin can judge a rehearsed run.
-				</p>
+				<p className="text-sm text-muted-foreground">{t('autonomy.rehearsals.ownerOnly')}</p>
 			)}
 			<p className="text-xs text-muted-foreground">
-				The bar is fixed: a kind needs {data.rows[0]?.bar.needed ?? 30} cases a person edited or
-				rejected and a false pass rate under {percent(data.rows[0]?.bar.falsePassBar ?? 0.02)}{' '}
-				before a row can move off Ask. A verdict never sends anything and never releases a fixed
-				floor.
+				{t('autonomy.rehearsals.bar', {
+					needed: data.rows[0]?.bar.needed ?? 30,
+					rate: percent(data.rows[0]?.bar.falsePassBar ?? 0.02, t),
+				})}
 			</p>
 		</Section>
 	)
 }
 
 function RehearsalStatsTable({ stats }: { stats: MandateRehearsalStat[] }) {
+	const { t } = useTranslation('area')
 	if (stats.length === 0) {
-		return <p className="text-sm text-muted-foreground">No rehearsed runs yet.</p>
+		return <p className="text-sm text-muted-foreground">{t('autonomy.rehearsals.empty')}</p>
 	}
 	return (
 		<div className="overflow-x-auto rounded-xl border border-border">
 			<table className="w-full min-w-[28rem] text-sm">
 				<thead className="bg-secondary text-left text-xs text-muted-foreground">
 					<tr>
-						<th className="px-3 py-2 font-medium">Kind</th>
-						<th className="px-3 py-2 font-medium">Runs judged</th>
-						<th className="px-3 py-2 font-medium">Waiting</th>
-						<th className="px-3 py-2 font-medium">False passes</th>
-						<th className="px-3 py-2 font-medium">False pass rate</th>
+						<th className="px-3 py-2 font-medium">{t('autonomy.kind')}</th>
+						<th className="px-3 py-2 font-medium">{t('autonomy.rehearsals.runsJudged')}</th>
+						<th className="px-3 py-2 font-medium">{t('autonomy.rehearsals.waiting')}</th>
+						<th className="px-3 py-2 font-medium">{t('autonomy.falsePasses')}</th>
+						<th className="px-3 py-2 font-medium">{t('autonomy.rehearsals.falsePassRate')}</th>
 					</tr>
 				</thead>
 				<tbody className="divide-y divide-border-subtle">
@@ -864,7 +914,7 @@ function RehearsalStatsTable({ stats }: { stats: MandateRehearsalStat[] }) {
 							<td className="px-3 py-2 text-muted-foreground">{stat.cases}</td>
 							<td className="px-3 py-2 text-muted-foreground">{stat.pending}</td>
 							<td className="px-3 py-2 text-muted-foreground">{stat.falsePasses}</td>
-							<td className="px-3 py-2 text-muted-foreground">{percent(stat.falsePassRate)}</td>
+							<td className="px-3 py-2 text-muted-foreground">{percent(stat.falsePassRate, t)}</td>
 						</tr>
 					))}
 				</tbody>
@@ -880,6 +930,7 @@ function PendingRehearsalCard({
 	workspaceId: string
 	item: MandatePendingRehearsal
 }) {
+	const { t } = useTranslation('area')
 	const verdict = useRehearsalVerdict(workspaceId)
 	const [mode, setMode] = useState<'none' | 'edit' | 'reject'>('none')
 	const [editedText, setEditedText] = useState(item.proposedText)
@@ -893,7 +944,7 @@ function PendingRehearsalCard({
 		try {
 			await verdict.mutateAsync({ decision_event_id: item.decisionEventId, ...body })
 		} catch (err) {
-			toast.error((err as Error).message || 'Could not save the verdict')
+			toast.error((err as Error).message || t('autonomy.rehearsals.verdictFailed'))
 		}
 	}
 
@@ -910,7 +961,7 @@ function PendingRehearsalCard({
 						params={{ workspaceId, loopId: item.flowId }}
 						className="text-xs text-foreground underline-offset-2 hover:underline"
 					>
-						{item.flowTitle ?? 'Flow'}
+						{item.flowTitle ?? t('autonomy.rehearsals.flow')}
 					</Link>
 				) : null}
 				<span className="ml-auto text-xs text-muted-foreground">
@@ -919,7 +970,7 @@ function PendingRehearsalCard({
 			</div>
 			<div className="mt-2 max-h-60 overflow-auto rounded-lg bg-muted px-3 py-2">
 				<pre className="whitespace-pre-wrap break-words font-sans text-xs text-foreground">
-					{item.proposedText || 'No text, a tool call with no arguments.'}
+					{item.proposedText || t('autonomy.rehearsals.noText')}
 				</pre>
 			</div>
 			{mode === 'none' ? (
@@ -930,7 +981,7 @@ function PendingRehearsalCard({
 						onClick={() => void send({ verdict: 'good' })}
 						disabled={verdict.isPending}
 					>
-						Good
+						{t('autonomy.rehearsals.good')}
 					</Button>
 					<Button
 						type="button"
@@ -939,7 +990,7 @@ function PendingRehearsalCard({
 						onClick={() => setMode('edit')}
 						disabled={verdict.isPending}
 					>
-						Edit
+						{t('shared:action.edit')}
 					</Button>
 					<Button
 						type="button"
@@ -948,13 +999,13 @@ function PendingRehearsalCard({
 						onClick={() => setMode('reject')}
 						disabled={verdict.isPending}
 					>
-						Reject
+						{t('autonomy.rehearsals.reject')}
 					</Button>
 				</div>
 			) : mode === 'edit' ? (
 				<div className="mt-2 flex flex-col gap-2">
 					<Textarea
-						aria-label="Edited text"
+						aria-label={t('autonomy.rehearsals.editedText')}
 						value={editedText}
 						onChange={(e) => setEditedText(e.target.value)}
 						rows={4}
@@ -966,20 +1017,20 @@ function PendingRehearsalCard({
 							onClick={() => void send({ verdict: 'edit', edited_text: editedText })}
 							disabled={verdict.isPending || editedText.trim() === ''}
 						>
-							Save edit
+							{t('autonomy.rehearsals.saveEdit')}
 						</Button>
 						<Button type="button" size="sm" variant="ghost" onClick={() => setMode('none')}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 					</div>
 				</div>
 			) : (
 				<div className="mt-2 flex flex-col gap-2">
 					<Input
-						aria-label="Why reject it"
+						aria-label={t('autonomy.rehearsals.whyReject')}
 						value={reason}
 						onChange={(e) => setReason(e.target.value)}
-						placeholder="Why reject it (optional)"
+						placeholder={t('autonomy.rehearsals.whyRejectOptional')}
 					/>
 					<div className="flex items-center gap-2">
 						<Button
@@ -989,10 +1040,10 @@ function PendingRehearsalCard({
 							onClick={() => void send({ verdict: 'reject', reason: reason.trim() || undefined })}
 							disabled={verdict.isPending}
 						>
-							Reject run
+							{t('autonomy.rehearsals.rejectRun')}
 						</Button>
 						<Button type="button" size="sm" variant="ghost" onClick={() => setMode('none')}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 					</div>
 				</div>
@@ -1008,13 +1059,11 @@ function PilotSection({
 	workspaceId: string
 	data: MandatesOverviewResponse
 }) {
+	const { t } = useTranslation('area')
 	return (
-		<Section
-			title="The pilot cap"
-			intro="A flow in pilot holds its outbound steps. The cap lives on the flow and is not edited here."
-		>
+		<Section title={t('autonomy.pilot.title')} intro={t('autonomy.pilot.intro')}>
 			{data.pilot.length === 0 ? (
-				<p className="text-sm text-muted-foreground">No flow is in pilot.</p>
+				<p className="text-sm text-muted-foreground">{t('autonomy.pilot.empty')}</p>
 			) : (
 				<ul className="flex flex-col gap-1">
 					{data.pilot.map((flow) => (
@@ -1035,11 +1084,9 @@ function PilotSection({
 }
 
 function LimitsSection({ data }: { data: MandatesOverviewData }) {
+	const { t } = useTranslation('area')
 	return (
-		<Section
-			title="What the gate cannot reach"
-			intro="Stated plainly, so the page never promises more than the gate holds."
-		>
+		<Section title={t('autonomy.limits.title')} intro={t('autonomy.limits.intro')}>
 			<ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
 				{data.limits.map((limit) => (
 					<li key={limit}>{limit}</li>

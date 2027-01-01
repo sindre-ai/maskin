@@ -72,7 +72,7 @@ struct HoldReasonSheet: View {
 		MaskinComposer(
 			model: model,
 			config: MaskinComposerConfig(
-				variant: .inline, placeholder: "Not until\u{2026}", showsAttach: false, showsSend: false),
+				variant: .inline, placeholder: L10n.tr("Not until\u{2026}"), showsAttach: false, showsSend: false),
 			onSend: {})
 	}
 

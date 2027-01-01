@@ -68,9 +68,9 @@ public enum PresentationParser {
 		let seconds = Int(duration(of: slides))
 		let cards: String
 		if let total, total > slides.count {
-			cards = "\(slides.count) of \(total) cards"
+			cards = L10n.tr("{{count}} of {{total}} cards", ["count": String(slides.count), "total": String(total)])
 		} else {
-			cards = slides.count == 1 ? "1 card" : "\(slides.count) cards"
+			cards = slides.count == 1 ? L10n.tr("1 card") : L10n.tr("{{count}} cards", ["count": String(slides.count)])
 		}
 		return "\(cards) \u{00B7} \(seconds / 60):" + String(format: "%02d", seconds % 60)
 	}

@@ -60,7 +60,7 @@ public final class AccountDeletionStore {
 		} catch {
 			guard mine == generation else { return }
 			if preview == nil {
-				phase = .failed((error as? DeletionError)?.message ?? "Couldn't check your account.")
+				phase = .failed((error as? DeletionError)?.message ?? L10n.tr("Couldn't check your account."))
 			}
 		}
 	}
@@ -80,7 +80,7 @@ public final class AccountDeletionStore {
 			if e.isWrongPassword { password = "" }
 			return false
 		} catch {
-			self.error = "Couldn't delete your account."
+			self.error = L10n.tr("Couldn't delete your account.")
 			return false
 		}
 		password = ""

@@ -1,4 +1,8 @@
-import { ActionGroupRows } from '@/components/integrations/action-group-rows'
+import {
+	ActionGroupRows,
+	accessEffectLine,
+	accessLabel,
+} from '@/components/integrations/action-group-rows'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import {
@@ -25,11 +29,14 @@ import type {
 } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { sortByName } from '@/lib/sort'
+import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
-import { AGENT_ACCESS_LABELS, agentAccessChoices, agentAccessEffectLine } from '@maskin/shared'
+import { agentAccessChoices } from '@maskin/shared'
 import { ChevronRight } from 'lucide-react'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The levels offered for one agent, and for "All other agents": Read, Draft, Full access, then No
@@ -57,28 +64,28 @@ export function summarizeAgentAccess(
 ): string {
 	const count = (level: AgentGrantAccess) => grants.filter((g) => g.access === level).length
 	const blocked = count('none')
-	const noAccess = blocked > 0 ? `${blocked} ${blocked === 1 ? 'has' : 'have'} no access` : ''
+	const noAccess = blocked > 0 ? i18n.t('area:tools.agents.n_no_access', { count: blocked }) : ''
 	if (defaultAccess === 'none') {
 		const withAccess = grants.length - blocked
-		if (withAccess === 0) return 'No agents have access'
-		return `${withAccess} ${withAccess === 1 ? 'agent has' : 'agents have'} access`
+		if (withAccess === 0) return i18n.t('area:tools.agents.none_have_access')
+		return i18n.t('area:tools.agents.n_have_access', { count: withAccess })
 	}
 	const full = count('read_write')
 	const draft = count('draft')
 	const readers = count('read')
 	const parts: string[] = []
 	if (defaultAccess === 'read_write') {
-		parts.push('All agents have Full access')
-		if (draft > 0) parts.push(`${draft} can only draft`)
-		if (readers > 0) parts.push(`${readers} can only read`)
+		parts.push(i18n.t('area:tools.agents.all_full'))
+		if (draft > 0) parts.push(i18n.t('area:tools.agents.n_only_draft', { count: draft }))
+		if (readers > 0) parts.push(i18n.t('area:tools.agents.n_only_read', { count: readers }))
 	} else if (defaultAccess === 'draft') {
-		parts.push('All agents can draft')
-		if (full > 0) parts.push(`${full} ${full === 1 ? 'has' : 'have'} Full access`)
-		if (readers > 0) parts.push(`${readers} can only read`)
+		parts.push(i18n.t('area:tools.agents.all_draft'))
+		if (full > 0) parts.push(i18n.t('area:tools.agents.n_full', { count: full }))
+		if (readers > 0) parts.push(i18n.t('area:tools.agents.n_only_read', { count: readers }))
 	} else {
-		parts.push('All agents can read')
-		if (draft > 0) parts.push(`${draft} can also draft`)
-		if (full > 0) parts.push(`${full} ${full === 1 ? 'has' : 'have'} Full access`)
+		parts.push(i18n.t('area:tools.agents.all_read'))
+		if (draft > 0) parts.push(i18n.t('area:tools.agents.n_also_draft', { count: draft }))
+		if (full > 0) parts.push(i18n.t('area:tools.agents.n_full', { count: full }))
 	}
 	if (noAccess) parts.push(noAccess)
 	return parts.join(' · ')
@@ -92,11 +99,11 @@ export function accessChipLabel(
 	defaultAccess: DefaultAgentAccess,
 	grants: Pick<AgentGrant, 'access' | 'groupLevels'>[],
 ): string {
-	const base = AGENT_ACCESS_LABELS[defaultAccess]
+	const base = accessLabel(defaultAccess)
 	// An agent with its own level for an action group (LinkedIn posts) differs even at the same level.
 	const exceptions = grants.filter((g) => g.access !== defaultAccess || !!g.groupLevels).length
 	if (exceptions === 0) return base
-	return `${base} · ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}`
+	return i18n.t('area:tools.agents.chip_exceptions', { level: base, count: exceptions })
 }
 
 /** What a newly added agent starts with: the step up from the default. */
@@ -119,7 +126,6 @@ export function matchesDefault(
 }
 
 /** A saved key is on or off per agent, so these two are its only levels. */
-const KEY_ACCESS_LABELS = { read_write: 'Full access', none: 'No access' } as const
 const KEY_ACCESS_ORDER: AgentGrantAccess[] = ['read_write', 'none']
 const KEY_DEFAULT_ORDER: DefaultAgentAccess[] = ['read', 'none']
 
@@ -130,12 +136,14 @@ export function summarizeKeyAccess(
 ): string {
 	const blocked = grants.filter((g) => g.access === 'none').length
 	if (defaultAccess === 'read') {
-		const base = 'All agents have access'
-		return blocked > 0 ? `${base} · ${blocked} ${blocked === 1 ? 'has' : 'have'} no access` : base
+		const base = i18n.t('area:tools.agents.all_have_access')
+		return blocked > 0
+			? `${base} · ${i18n.t('area:tools.agents.n_no_access', { count: blocked })}`
+			: base
 	}
 	const withAccess = grants.length - blocked
-	if (withAccess === 0) return 'No agents have access'
-	return `${withAccess} ${withAccess === 1 ? 'agent has' : 'agents have'} access`
+	if (withAccess === 0) return i18n.t('area:tools.agents.none_have_access')
+	return i18n.t('area:tools.agents.n_have_access', { count: withAccess })
 }
 
 /**
@@ -158,6 +166,7 @@ export function AgentAccess({
 	/** Start with the panel open, e.g. when a link names this integration. */
 	defaultOpen?: boolean
 }) {
+	const { t } = useTranslation('area')
 	const isKey = kind === 'key'
 	const [open, setOpen] = useState(defaultOpen)
 	const panelRef = useRef<HTMLDivElement>(null)
@@ -264,7 +273,7 @@ export function AgentAccess({
 				<ChevronRight
 					className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-90')}
 				/>
-				<span className="settings-label shrink-0">Agent access</span>
+				<span className="settings-label shrink-0">{t('tools.agent_access.title')}</span>
 				<span className="min-w-0 text-muted-foreground">
 					{isKey
 						? summarizeKeyAccess(defaultAccess, grants)
@@ -277,9 +286,11 @@ export function AgentAccess({
 					<div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border bg-card">
 						<div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
 							<div className="min-w-0 flex-1 basis-40">
-								<p className="text-[15px] font-semibold text-foreground">All other agents</p>
+								<p className="text-[15px] font-semibold text-foreground">
+									{t('tools.agent_access.all_others')}
+								</p>
 								<p className="text-[13px] text-muted-foreground">
-									Agents without their own entry below
+									{t('tools.agent_access.all_others_hint')}
 								</p>
 							</div>
 							<ViewerTooltip className="flex">
@@ -288,7 +299,7 @@ export function AgentAccess({
 									onValueChange={(v) => changeDefault(v as DefaultAgentAccess)}
 									disabled={!canEdit}
 								>
-									<SelectTrigger size="pill" aria-label="Access for all other agents">
+									<SelectTrigger size="pill" aria-label={t('tools.agent_access.aria_all_others')}>
 										<SelectValue />
 									</SelectTrigger>
 									<SelectContent>
@@ -299,11 +310,9 @@ export function AgentAccess({
 											<SelectItem
 												key={a}
 												value={a}
-												description={
-													isKey ? undefined : agentAccessEffectLine(a, integration.provider)
-												}
+												description={isKey ? undefined : accessEffectLine(a, integration.provider)}
 											>
-												{isKey && a === 'read' ? 'Full access' : AGENT_ACCESS_LABELS[a]}
+												{isKey && a === 'read' ? accessLabel('read_write') : accessLabel(a)}
 											</SelectItem>
 										))}
 									</SelectContent>
@@ -315,7 +324,7 @@ export function AgentAccess({
 								access={defaultAccess}
 								onChange={changeDefaultGroups}
 								disabled={!canEdit}
-								subject="all other agents"
+								subject={t('tools.agent_access.all_others_subject')}
 							/>
 						</div>
 
@@ -332,7 +341,10 @@ export function AgentAccess({
 											onValueChange={(v) => changeAgent(agent.id, v as AgentGrantAccess)}
 											disabled={!canEdit}
 										>
-											<SelectTrigger aria-label={`Access for ${agent.name}`} size="pill">
+											<SelectTrigger
+												aria-label={t('tools.agent_access.aria_agent', { name: agent.name })}
+												size="pill"
+											>
 												<SelectValue />
 											</SelectTrigger>
 											<SelectContent>
@@ -344,12 +356,10 @@ export function AgentAccess({
 														key={a}
 														value={a}
 														description={
-															isKey ? undefined : agentAccessEffectLine(a, integration.provider)
+															isKey ? undefined : accessEffectLine(a, integration.provider)
 														}
 													>
-														{isKey && (a === 'read_write' || a === 'none')
-															? KEY_ACCESS_LABELS[a]
-															: AGENT_ACCESS_LABELS[a]}
+														{accessLabel(a)}
 													</SelectItem>
 												))}
 											</SelectContent>
@@ -371,8 +381,8 @@ export function AgentAccess({
 					{(canEdit || !canWrite) && addable.length > 0 && (
 						<ViewerTooltip className="flex">
 							<Select value="" onValueChange={addAgent} disabled={!canWrite}>
-								<SelectTrigger size="pill" aria-label="Add an agent">
-									<SelectValue placeholder="Add an agent…" />
+								<SelectTrigger size="pill" aria-label={t('tools.agent_access.add_agent')}>
+									<SelectValue placeholder={t('tools.agent_access.add_agent_placeholder')} />
 								</SelectTrigger>
 								<SelectContent>
 									{addable.map((a) => (
@@ -387,26 +397,25 @@ export function AgentAccess({
 
 					{chatGrants.length > 0 && (
 						<div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border bg-card">
-							<p className="settings-label px-3 py-2">Allowed in a chat</p>
+							<p className="settings-label px-3 py-2">{t('tools.agent_access.chat_title')}</p>
 							{chatGrants.map((grant) => {
 								const agent = agents.find((a) => a.id === grant.actorId)
 								return (
 									<div key={grant.id} className="flex flex-wrap items-center gap-2 px-3 py-2.5">
 										<div className="min-w-0 flex-1 basis-40">
 											<p className="truncate text-[15px] font-semibold text-foreground">
-												{agent?.name ?? 'An agent'}
+												{agent?.name ?? t('tools.agent_access.an_agent')}
 											</p>
 											<p className="text-[13px] text-muted-foreground">
 												{grant.expiresAt
-													? `Only in one chat · expires ${new Date(grant.expiresAt).toLocaleString(
-															undefined,
-															{
+													? t('tools.agent_access.chat_expires', {
+															time: new Date(grant.expiresAt).toLocaleString(uiLocale(), {
 																weekday: 'short',
 																hour: '2-digit',
 																minute: '2-digit',
-															},
-														)}`
-													: 'Only in one chat'}
+															}),
+														})
+													: t('tools.agent_access.chat_only')}
 											</p>
 										</div>
 										<ViewerTooltip className="flex">
@@ -414,10 +423,12 @@ export function AgentAccess({
 												type="button"
 												className="text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50 max-md:min-h-11"
 												disabled={!canEdit || busy}
-												aria-label={`Remove chat access for ${agent?.name ?? 'this agent'}`}
+												aria-label={t('tools.agent_access.chat_remove_aria', {
+													name: agent?.name ?? t('tools.agent_access.this_agent'),
+												})}
 												onClick={() => removeChatGrant.mutate(grant.id)}
 											>
-												Remove
+												{t('tools.action.remove')}
 											</button>
 										</ViewerTooltip>
 									</div>
@@ -429,11 +440,11 @@ export function AgentAccess({
 					<p className="text-xs text-muted-foreground">
 						{canEdit
 							? isKey
-								? 'Applies to new sessions. A session already running keeps the key until it ends.'
-								: 'Applies to new sessions. A session already running keeps the access it started with.'
+								? t('tools.agent_access.note_key_editable')
+								: t('tools.agent_access.note_editable')
 							: isKey
-								? 'Only the person who saved this key or a workspace admin can change who can use it.'
-								: 'Only the person who connected this or a workspace admin can change agent access.'}
+								? t('tools.agent_access.note_key_locked')
+								: t('tools.agent_access.note_locked')}
 					</p>
 				</div>
 			)}

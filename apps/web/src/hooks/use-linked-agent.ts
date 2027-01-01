@@ -2,6 +2,7 @@ import { useActorRecheck, useActors } from '@/hooks/use-actors'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
 import { deriveAgentDisplay, isRunning } from '@/lib/agent-status'
 import type { ActorListItem } from '@/lib/api'
+import i18n from '@/lib/i18n'
 
 /**
  * What the app knows of a linked agent, read from the workspace's actor list and the sessions list
@@ -39,7 +40,8 @@ export function useLinkedAgent(workspaceId: string, agentId: string) {
 	}
 }
 
-export const agentName = (actor: ActorListItem) => actor.name?.trim() || 'Untitled agent'
+export const agentName = (actor: ActorListItem) =>
+	actor.name?.trim() || i18n.t('chats:linkedObjectReference.untitledAgent')
 
 /** A linked agent that is on the workspace's list. */
 export type KnownLinkedAgent = Extract<ReturnType<typeof useLinkedAgent>, { state: 'known' }>

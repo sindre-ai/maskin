@@ -26,6 +26,7 @@ import { useQueries } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { Search } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/marketplace/')({
 	component: MarketplaceRoute,
@@ -38,16 +39,18 @@ type FilterValue = TypeFilter | string
 interface FilterItem {
 	value: FilterValue
 	label: string
+	/** Set when the label is a wording key; a use-case name is data and has none. */
+	labelKey?: string
 }
 
 const TYPE_VALUES = new Set<FilterValue>(['loops', 'actor', 'trigger', 'skill', 'integration'])
 
 const TYPE_ITEMS: FilterItem[] = [
-	{ value: 'actor', label: 'Agents' },
-	{ value: 'integration', label: 'Integrations' },
-	{ value: 'loops', label: 'Flows' },
-	{ value: 'skill', label: 'Skills' },
-	{ value: 'trigger', label: 'Triggers' },
+	{ value: 'actor', label: 'Agents', labelKey: 'marketplace.section.actor' },
+	{ value: 'integration', label: 'Integrations', labelKey: 'marketplace.section.integration' },
+	{ value: 'loops', label: 'Flows', labelKey: 'marketplace.section.flows' },
+	{ value: 'skill', label: 'Skills', labelKey: 'marketplace.section.skill' },
+	{ value: 'trigger', label: 'Triggers', labelKey: 'marketplace.section.trigger' },
 ]
 
 function buildUseCaseItems(counts: MarketplaceLoopCounts | undefined): FilterItem[] {
@@ -58,7 +61,8 @@ function buildUseCaseItems(counts: MarketplaceLoopCounts | undefined): FilterIte
 }
 
 function MarketplaceRoute() {
-	useDocumentTitle('Marketplace')
+	const { t } = useTranslation('leftovers')
+	useDocumentTitle(t('marketplace.title'))
 	const { workspaceId } = useWorkspace()
 	const [activeFilter, setActiveFilter] = useState<FilterValue>('all')
 	const [query, setQuery] = useState('')
@@ -113,7 +117,7 @@ function MarketplaceRoute() {
 			const count = countForFilter(item.value, counts, itemCountsByType)
 			return count === undefined || count > 0
 		})
-		return [{ value: 'all', label: 'All' }, ...dynamicItems]
+		return [{ value: 'all', label: 'All', labelKey: 'marketplace.filter.all' }, ...dynamicItems]
 	}, [useCaseItems, counts, itemCountsByType])
 
 	// A selected filter is either a type ('loops' / 'actor' / ...) or a use-case
@@ -184,7 +188,7 @@ function MarketplaceRoute() {
 			/>
 
 			<nav
-				aria-label="Marketplace filters"
+				aria-label={t('marketplace.filter.navAria')}
 				className="mb-3 flex flex-col gap-2 lg:flex-row lg:items-start"
 			>
 				<div className="min-w-0 flex-1" data-testid="marketplace-filter-chips">
@@ -203,8 +207,8 @@ function MarketplaceRoute() {
 						type="search"
 						value={query}
 						onChange={(e) => setQuery(e.target.value)}
-						placeholder="Filter the catalog…"
-						aria-label="Filter marketplace"
+						placeholder={t('marketplace.filter.placeholder')}
+						aria-label={t('marketplace.filter.inputAria')}
 						className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
 					/>
 				</label>
@@ -215,25 +219,25 @@ function MarketplaceRoute() {
 				    chips and counts below understate what's actually available. */}
 				{!isError && itemsFailed ? (
 					<p className="mb-3 text-[11.5px] text-muted-foreground">
-						Some catalogue items couldn't be loaded, so these counts may be incomplete.
+						{t('marketplace.error.itemsIncomplete')}
 					</p>
 				) : null}
 				{isError ? (
 					<QueryStateError
-						title="Couldn't load the marketplace"
-						error={error ?? new Error('Try refreshing.')}
+						title={t('marketplace.error.loadFailed')}
+						error={error ?? new Error(t('marketplace.error.tryRefreshing'))}
 						onRetry={refetch ? () => refetch() : undefined}
 					/>
 				) : isLoading ? (
 					<ListSkeleton rows={8} />
 				) : isMarketplaceEmpty ? (
 					<EmptyState
-						title="No flows yet"
-						description="Check back once Maskin publishes the first one."
+						title={t('marketplace.empty.title')}
+						description={t('marketplace.empty.description')}
 					/>
 				) : isFilterEmpty ? (
 					<EmptyState
-						title="Nothing in the catalog matches those filters."
+						title={t('marketplace.empty.noMatch')}
 						action={
 							<Button
 								type="button"
@@ -244,7 +248,7 @@ function MarketplaceRoute() {
 									setActiveFilter('all')
 								}}
 							>
-								Clear filters
+								{t('marketplace.filter.clear')}
 							</Button>
 						}
 					/>
@@ -276,14 +280,15 @@ function ChipStrip({
 	counts: MarketplaceLoopCounts | undefined
 	itemCounts: Partial<Record<MarketplaceItemType, number>>
 }) {
+	const { t } = useTranslation('leftovers')
 	const tabs = items.map((item) => ({
-		label: item.label,
+		label: item.labelKey ? t(item.labelKey) : item.label,
 		value: item.value,
 		count: countForFilter(item.value, counts, itemCounts),
 	}))
 	return (
 		<FilterTabs
-			aria-label="Catalog filters"
+			aria-label={t('marketplace.filter.chipsAria')}
 			variant="chip"
 			tabs={tabs}
 			value={active}

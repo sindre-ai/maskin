@@ -16,7 +16,7 @@ import {
 } from '@/hooks/use-sessions'
 import { useTriggerSummaries } from '@/hooks/use-triggers'
 import { deriveAgentDisplay } from '@/lib/agent-status'
-import { type ActorResponse, ApiError, type SessionResponse } from '@/lib/api'
+import type { ActorResponse, SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { errorSentence } from '@/lib/error-sentence'
 import { formatDurationCoarse } from '@/lib/format-duration'
@@ -35,6 +35,7 @@ import {
 	XCircle,
 } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { SessionPanel } from './session-panel'
 
@@ -141,11 +142,11 @@ function isActive(state: SessionState): boolean {
 /** The Sessions tab's chips: everything, still going (or held), finished, failed. */
 type SessionFilter = 'running' | 'done' | 'failed' | undefined
 
-const SESSION_FILTERS: Array<{ label: string; value: SessionFilter }> = [
-	{ label: 'All', value: undefined },
-	{ label: 'Running', value: 'running' },
-	{ label: 'Done', value: 'done' },
-	{ label: 'Failed', value: 'failed' },
+const SESSION_FILTERS: Array<{ labelKey: string; value: SessionFilter }> = [
+	{ labelKey: 'agentSessions.filter.all', value: undefined },
+	{ labelKey: 'agentSessions.filter.running', value: 'running' },
+	{ labelKey: 'agentSessions.filter.done', value: 'done' },
+	{ labelKey: 'agentSessions.filter.failed', value: 'failed' },
 ]
 
 function matchesFilter(state: SessionState, filter: SessionFilter): boolean {
@@ -197,6 +198,7 @@ export function AgentSessionsSection({
 	 */
 	recent?: { pageSize: number; interlude?: { after: number; node: React.ReactNode } }
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const { data: sessions, isLoading } = useActorSessions(agent.id, workspaceId)
 	const [visible, setVisible] = useState(recent?.pageSize ?? 0)
@@ -209,7 +211,7 @@ export function AgentSessionsSection({
 
 	const { data: triggers } = useTriggerSummaries(workspaceId)
 	const triggerNames = useMemo(
-		() => new Map((triggers ?? []).map((t) => [t.id, t.name])),
+		() => new Map((triggers ?? []).map((trigger) => [trigger.id, trigger.name])),
 		[triggers],
 	)
 
@@ -262,9 +264,7 @@ export function AgentSessionsSection({
 	// Mockup 2427: the note tells you what you can do here, and turns amber to
 	// explain why nothing is moving while the agent itself is paused.
 	const isAgentPaused = agent.agentState === 'paused'
-	const note = isAgentPaused
-		? 'held where they stopped — enable the agent to resume'
-		: 'open, pause or restart'
+	const note = isAgentPaused ? t('agentSessions.noteHeld') : t('agentSessions.noteActions')
 
 	return (
 		<section aria-labelledby="agent-sessions-heading" className="flex flex-col gap-2.5">
@@ -272,7 +272,13 @@ export function AgentSessionsSection({
 			    readers and the Overview's "Recent sessions" keeps the visible one. */}
 			<AgentSectionHeading
 				id="agent-sessions-heading"
-				title={recent ? 'Recent' : compact ? 'Recent sessions' : 'Sessions'}
+				title={
+					recent
+						? t('agentSessions.titleRecentShort')
+						: compact
+							? t('agentSessions.titleRecent')
+							: t('agentSessions.title')
+				}
 				note={compact || recent ? undefined : note}
 				noteClassName={
 					isAgentPaused
@@ -298,7 +304,7 @@ export function AgentSessionsSection({
 										setVisible(recent.pageSize)
 									}}
 								>
-									{failed ? 'Failed' : 'All'}
+									{failed ? t('agentList.status.failed') : t('agentList.all')}
 								</Button>
 							))}
 						</div>
@@ -309,7 +315,7 @@ export function AgentSessionsSection({
 							className="h-7 shrink-0 px-2 text-[13px] font-semibold text-brand"
 							onClick={onSeeAll}
 						>
-							See all
+							{t('agentSessions.seeAll')}
 						</Button>
 					) : undefined
 				}
@@ -318,9 +324,9 @@ export function AgentSessionsSection({
 			{!compact && !recent && agentSessions.length > 0 && (
 				<FilterTabs
 					variant="chip"
-					aria-label="Filter sessions by state"
+					aria-label={t('agentSessions.filterLabel')}
 					className="mb-1.5 flex-wrap overflow-visible"
-					tabs={SESSION_FILTERS}
+					tabs={SESSION_FILTERS.map(({ labelKey, value }) => ({ label: t(labelKey), value }))}
 					value={filter}
 					onChange={(next) => {
 						setFilter(next)
@@ -334,12 +340,12 @@ export function AgentSessionsSection({
 					<Spinner />
 				</div>
 			) : agentSessions.length === 0 ? (
-				<p className="py-4 text-center text-sm text-muted-foreground">
-					No sessions yet. Runs will show up here.
-				</p>
+				<p className="py-4 text-center text-sm text-muted-foreground">{t('agentSessions.empty')}</p>
 			) : filteredSessions.length === 0 ? (
 				<p className="py-4 text-center text-sm text-muted-foreground">
-					{recent && !failedOnly ? 'No finished runs yet.' : 'No sessions in that state.'}
+					{recent && !failedOnly
+						? t('agentSessions.emptyRecent')
+						: t('agentSessions.emptyFiltered')}
 				</p>
 			) : (
 				<ul className="flex flex-col border-t border-border">
@@ -377,7 +383,10 @@ export function AgentSessionsSection({
 			{recent && filteredSessions.length > 0 && (
 				<div className="flex items-center gap-3 px-1">
 					<span className="text-[13px] text-muted-foreground">
-						Showing {Math.min(visible, filteredSessions.length)} of {filteredSessions.length}
+						{t('agentSessions.showing', {
+							shown: Math.min(visible, filteredSessions.length),
+							total: filteredSessions.length,
+						})}
 					</span>
 					{visible < filteredSessions.length && (
 						<Button
@@ -386,7 +395,7 @@ export function AgentSessionsSection({
 							className="h-7 px-2 text-[13px] font-semibold text-muted-foreground"
 							onClick={() => setVisible((n) => n + recent.pageSize)}
 						>
-							Load more
+							{t('agentSessions.loadMore')}
 						</Button>
 					)}
 				</div>
@@ -400,7 +409,9 @@ export function AgentSessionsSection({
 					aria-expanded={showAll}
 					onClick={() => setShowAll((v) => !v)}
 				>
-					{showAll ? 'Show fewer' : `Show all ${filteredSessions.length}`}
+					{showAll
+						? t('agentSessions.showFewer')
+						: t('agentSessions.showAll', { total: filteredSessions.length })}
 				</Button>
 			)}
 
@@ -417,18 +428,21 @@ export function AgentSessionsSection({
 }
 
 function RunningFor({ startedAt }: { startedAt: string | null }) {
+	const { t } = useTranslation('agents')
 	const duration = useDuration(startedAt, formatDurationCoarse)
-	return <>{duration ? `Running for ${duration}` : 'Running'}</>
+	return (
+		<>{duration ? t('agentSessions.runningFor', { duration }) : t('agentSessions.state.running')}</>
+	)
 }
 
 const COMPACT_LABEL: Record<SessionState, string> = {
-	running: 'Running',
-	queued: 'Queued',
-	waiting: 'Waiting',
-	paused: 'Paused',
-	completed: 'Done',
-	stopped: 'Stopped',
-	failed: 'Failed',
+	running: 'agentSessions.state.running',
+	queued: 'agentSessions.state.queued',
+	waiting: 'agentSessions.state.waiting',
+	paused: 'agentSessions.state.paused',
+	completed: 'agentSessions.state.done',
+	stopped: 'agentSessions.state.stopped',
+	failed: 'agentSessions.state.failed',
 }
 
 function SessionCard({
@@ -458,6 +472,7 @@ function SessionCard({
 	selected: boolean
 	onOpen: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const state = deriveState(thread.status)
 	const meta = STATE_META[state]
 	const active = isActive(state)
@@ -490,9 +505,10 @@ function SessionCard({
 
 	const handleRestart = () =>
 		restartSession.mutate(session.id, {
-			onSuccess: () => toast.success('Session restarted'),
+			onSuccess: () => toast.success(t('agentSessions.restarted')),
 			onError: (err) => {
-				if (!isViewerRefusal(err)) toast.error(`Couldn't restart this session for ${agent.name}`)
+				if (!isViewerRefusal(err))
+					toast.error(errorSentence(err, t('agentSessions.restartFailed', { name: agent.name })))
 			},
 		})
 
@@ -508,17 +524,17 @@ function SessionCard({
 	const handlePauseResume = () => {
 		if (canPause) {
 			pauseSession.mutate(thread.latestId, {
-				onSuccess: () => toast.success('Session paused'),
+				onSuccess: () => toast.success(t('agentSessions.paused')),
 				onError: (err) => {
-					if (!isViewerRefusal(err)) toast.error(errorSentence(err, "Couldn't pause this session"))
+					if (!isViewerRefusal(err)) toast.error(errorSentence(err, t('agentSessions.pauseFailed')))
 				},
 			})
 			return
 		}
 		resumeSession.mutate(thread.latestId, {
-			onSuccess: () => toast.success('Session resumed'),
+			onSuccess: () => toast.success(t('agentSessions.resumed')),
 			onError: (err) => {
-				if (!isViewerRefusal(err)) toast.error("Couldn't resume this session")
+				if (!isViewerRefusal(err)) toast.error(t('agentSessions.resumeFailed'))
 			},
 		})
 	}
@@ -533,7 +549,9 @@ function SessionCard({
 				disabled={isPauseResumePending || !canWrite}
 			>
 				{canPause ? <Pause size={12} aria-hidden /> : <Play size={12} aria-hidden />}
-				<span className="sr-only md:not-sr-only">{canPause ? 'Pause' : 'Resume'}</span>
+				<span className="sr-only md:not-sr-only">
+					{canPause ? t('agentSessions.pause') : t('agentSessions.resume')}
+				</span>
 			</Button>
 		</ViewerTooltip>
 	)
@@ -547,7 +565,7 @@ function SessionCard({
 				onClick={() => stopSession.mutate(thread.latestId)}
 				disabled={stopSession.isPending || !canWrite}
 			>
-				{stopSession.isPending ? 'Stopping…' : 'Stop'}
+				{stopSession.isPending ? t('agentSessions.stopping') : t('agentSessions.stop')}
 			</Button>
 		</ViewerTooltip>
 	)
@@ -565,11 +583,11 @@ function SessionCard({
 				<span className="sr-only md:not-sr-only">
 					{runsOnAgentServer
 						? restartSession.isPending
-							? 'Restarting…'
-							: 'Restart'
+							? t('agentSessions.restarting')
+							: t('agentSessions.restart')
 						: restartSession.isPending
-							? 'Retrying…'
-							: 'Retry'}
+							? t('agentSessions.retrying')
+							: t('agentSessions.retry')}
 				</span>
 			</Button>
 		</ViewerTooltip>
@@ -592,7 +610,7 @@ function SessionCard({
 				rowStyle.pill,
 			)}
 		>
-			{COMPACT_LABEL[state]}
+			{t(COMPACT_LABEL[state])}
 		</span>
 	)
 	const label = (
@@ -624,7 +642,7 @@ function SessionCard({
 				type="button"
 				onClick={onOpen}
 				aria-pressed={selected}
-				aria-label={`Open ${name}`}
+				aria-label={t('agentSessions.open', { name })}
 				className={cn(rowClass, 'w-full border-b border-border')}
 			>
 				{label}
@@ -642,7 +660,7 @@ function SessionCard({
 				type="button"
 				onClick={onOpen}
 				aria-pressed={selected}
-				aria-label={`Open ${name}`}
+				aria-label={t('agentSessions.open', { name })}
 				className={cn(rowClass, 'min-w-0 flex-1')}
 			>
 				{label}

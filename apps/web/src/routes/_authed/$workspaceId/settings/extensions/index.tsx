@@ -2,6 +2,7 @@ import { CustomExtensionsSection } from '@/components/extensions/custom-extensio
 import { ExtensionsManager } from '@/components/extensions/extensions-manager'
 import { RouteError } from '@/components/shared/route-error'
 import { createFileRoute } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/extensions/')({
 	component: ExtensionsPage,
@@ -9,11 +10,11 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/extensions/
 })
 
 function ExtensionsPage() {
+	const { t } = useTranslation('area')
 	return (
 		<div className="max-w-[580px]">
 			<p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-				Extensions add item types and tabs for this workspace. Turning one off hides its items — it
-				never deletes them.
+				{t('extensions.page.intro')}
 			</p>
 			<ExtensionsManager />
 			<CustomExtensionsSection />

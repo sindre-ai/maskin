@@ -34,7 +34,7 @@ struct LoopRow: View {
 				}
 				HStack(alignment: .center, spacing: MaskinSpace.s4) {
 					if loop.waitingCount > 0 {
-						Text("\(loop.waitingCount) \(loop.waitingCount == 1 ? "needs" : "need") you")
+						Text(waitingLine)
 							.maskinText(.subhead)
 							.foregroundStyle(MaskinColor.sigInk)
 							.lineLimit(1)
@@ -55,11 +55,18 @@ struct LoopRow: View {
 		.accessibilityLabel(accessibilityLabel)
 	}
 
+	/// "1 needs you" / "3 need you": two whole sentences, never built from pieces.
+	private var waitingLine: String {
+		loop.waitingCount == 1
+			? L10n.tr("{{count}} needs you", ["count": "1"])
+			: L10n.tr("{{count}} need you", ["count": String(loop.waitingCount)])
+	}
+
 	private var accessibilityLabel: String {
 		var parts = [loop.displayName, loop.pill.label, loop.statsLine]
-		if loop.waitingCount > 0 { parts.append("\(loop.waitingCount) \(loop.waitingCount == 1 ? "needs" : "need") you") }
-		if !agentNames.isEmpty { parts.append("Agents: " + agentNames.joined(separator: ", ")) }
-		if hasUpdate { parts.append("update available") }
+		if loop.waitingCount > 0 { parts.append(waitingLine) }
+		if !agentNames.isEmpty { parts.append(L10n.tr("Agents: {{names}}", ["names": agentNames.joined(separator: ", ")])) }
+		if hasUpdate { parts.append(L10n.tr("update available")) }
 		return parts.joined(separator: ", ")
 	}
 }

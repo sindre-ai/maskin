@@ -1,5 +1,6 @@
 import type { VoiceCallAgent } from '@/components/agents/voice-call-dialog'
 import type { VoiceCallState } from '@/hooks/use-voice-call'
+import i18n from '@/lib/i18n'
 import { useSyncExternalStore } from 'react'
 
 // What the live-call surfaces (panel, bar, header capsule) read. The call
@@ -90,14 +91,14 @@ export function useVoiceCallComposerSlot(): HTMLElement | null {
 export function voiceCallStatus(state: VoiceCallState): string {
 	switch (state) {
 		case 'live-user-speaking':
-			return 'Listening'
+			return i18n.t('leftovers:sweep.voice.listening')
 		case 'live-agent-thinking':
-			return 'Working on it'
+			return i18n.t('leftovers:sweep.voice.working')
 		case 'live-muted':
-			return 'Microphone off'
+			return i18n.t('leftovers:sweep.voice.muted')
 		case 'reconnecting':
-			return 'Reconnecting'
+			return i18n.t('leftovers:sweep.voice.reconnecting')
 		default:
-			return 'Speaking'
+			return i18n.t('leftovers:sweep.voice.speaking')
 	}
 }

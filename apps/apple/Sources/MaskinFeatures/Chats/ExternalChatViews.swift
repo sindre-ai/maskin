@@ -19,7 +19,7 @@ struct ExternalPill: View {
 				action()
 			} label: {
 				HStack(spacing: MaskinSpace.s4 - 1) {
-					Text(ExternalChatCopy.pill)
+					Text(L10n.tr(ExternalChatCopy.pill))
 						.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: .semibold, relativeTo: .subheadline))
 					if !selected, hasUnread {
 						Circle()
@@ -45,7 +45,8 @@ struct ExternalPill: View {
 
 	/// What VoiceOver says: the dot is spoken as "unread", since it is hidden itself.
 	static func accessibilityLabel(selected: Bool, hasUnread: Bool) -> String {
-		!selected && hasUnread ? "\(ExternalChatCopy.pill), unread" : ExternalChatCopy.pill
+		let pill = L10n.tr(ExternalChatCopy.pill)
+		return !selected && hasUnread ? L10n.tr("{{pill}}, unread", ["pill": pill]) : pill
 	}
 }
 
@@ -55,7 +56,7 @@ struct ExternalNoticeLine: View {
 	var body: some View {
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
 			Image(systemName: "info.circle").maskinSymbol(MaskinFontSize.t13, weight: .regular)
-			Text(ExternalChatCopy.notice)
+			Text(L10n.tr(ExternalChatCopy.notice))
 				.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .regular, relativeTo: .footnote))
 				.fixedSize(horizontal: false, vertical: true)
 		}

@@ -1,3 +1,4 @@
+import MaskinCore
 import MaskinDesign
 import MaskinUI
 import SwiftUI
@@ -83,7 +84,7 @@ struct DisplayChoice<Value: Hashable>: View {
 			}
 		}
 		.accessibilityElement(children: .contain)
-		.accessibilityLabel(label)
+		.accessibilityLabel(L10n.tr(label))
 	}
 }
 
@@ -110,7 +111,7 @@ struct DisplayToggles: View {
 			}
 		}
 		.accessibilityElement(children: .contain)
-		.accessibilityLabel(label)
+		.accessibilityLabel(L10n.tr(label))
 	}
 }
 
@@ -125,7 +126,7 @@ struct DisplayChip: View {
 			MaskinHaptics.play(.selection)
 			action()
 		} label: {
-			Text(title)
+			Text(L10n.tr(title))
 				.maskinText(.body)
 				.fontWeight(.semibold)
 				.foregroundStyle(isOn ? MaskinSurface.onInverse : MaskinColor.ink)

@@ -15,6 +15,7 @@ import { shortActorName, snippetAuthorLabel } from '@/lib/conversation-snippet'
 import { plainPreview } from '@/lib/linked-objects'
 import { Link } from '@tanstack/react-router'
 import { MoreHorizontal } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { ConversationAvatarStack } from './conversation-avatar-stack'
 
 interface ConversationListRowProps {
@@ -39,6 +40,7 @@ export function ConversationListRow({
 	threadUnread = 0,
 	onOpen,
 }: ConversationListRowProps) {
+	const { t } = useTranslation('chats')
 	// Counterparts first, the viewer last: a one-to-one thread reads as "the
 	// agent's row". A thread with nobody else falls back to its own participants.
 	const self = getStoredActor()
@@ -64,8 +66,8 @@ export function ConversationListRow({
 		workingNames.length === 0 || latestFromAgent
 			? null
 			: workingNames.length === 1
-				? `${workingNames[0]} is working…`
-				: `${workingNames.length} agents are working…`
+				? t('conversationListRow.nameIsWorking', { name: workingNames[0] })
+				: t('conversationListRow.agentsAreWorking', { count: workingNames.length })
 	// The title rendered below is `title`; compare against exactly that.
 	const snippetAuthor = snippetAuthorLabel(conversation, title, self?.id)
 
@@ -107,7 +109,9 @@ export function ConversationListRow({
 						{isUnread ? (
 							<span
 								role="img"
-								aria-label={`${conversation.unread_count} unread`}
+								aria-label={t('conversationListRow.unreadCount', {
+									count: conversation.unread_count,
+								})}
 								className="size-1.5 shrink-0 rounded-full bg-brand"
 							/>
 						) : null}
@@ -136,7 +140,7 @@ export function ConversationListRow({
 									)}
 								</>
 							) : (
-								'No messages yet'
+								t('conversationListRow.noMessagesYet')
 							)}
 						</span>
 						<RelativeTime
@@ -147,7 +151,7 @@ export function ConversationListRow({
 					</div>
 					{threadUnread > 0 ? (
 						<span className="mt-0.5 block text-[11px] font-medium text-brand">
-							{threadUnread} unread {threadUnread === 1 ? 'reply' : 'replies'} in threads
+							{t('conversationListRow.unreadRepliesInThreads', { count: threadUnread })}
 						</span>
 					) : null}
 				</div>
@@ -156,7 +160,7 @@ export function ConversationListRow({
 				<DropdownMenuTrigger asChild>
 					<button
 						type="button"
-						aria-label={`Actions for ${title}`}
+						aria-label={t('conversationListRow.actionsFor', { title })}
 						className="absolute top-[9px] right-2 grid h-[22px] w-6 place-items-center rounded-full text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 					>
 						<MoreHorizontal size={14} aria-hidden />
@@ -168,19 +172,21 @@ export function ConversationListRow({
 							updateMe.mutate({ id: conversation.id, data: { pinned: !conversation.pinned } })
 						}
 					>
-						{conversation.pinned ? 'Unpin' : 'Pin'}
+						{conversation.pinned ? t('conversationListRow.unpin') : t('conversationListRow.pin')}
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						onSelect={() => updateMe.mutate({ id: conversation.id, data: { mark_unread: true } })}
 					>
-						Mark unread
+						{t('conversationListRow.markUnread')}
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						onSelect={() =>
 							updateMe.mutate({ id: conversation.id, data: { archived: !conversation.archived } })
 						}
 					>
-						{conversation.archived ? 'Unarchive' : 'Archive'}
+						{conversation.archived
+							? t('conversationListRow.unarchive')
+							: t('conversationListRow.archive')}
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>

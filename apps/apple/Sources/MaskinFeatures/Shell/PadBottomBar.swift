@@ -115,7 +115,7 @@ private struct PadBarFullItem: View {
 					.overlay(alignment: .topTrailing) {
 						RailBadge(badge: badge).offset(x: MaskinSpace.s4, y: -MaskinSpace.s2)
 					}
-				Text(tab.title).maskinText(.caption).lineLimit(1)
+				Text(L10n.tr(tab.title)).maskinText(.caption).lineLimit(1)
 			}
 			.foregroundStyle(isSelected ? MaskinColor.ink : MaskinColor.ink4)
 			.frame(width: Self.width, height: Self.height)
@@ -125,7 +125,7 @@ private struct PadBarFullItem: View {
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
-		.accessibilityLabel(tab.title)
+		.accessibilityLabel(L10n.tr(tab.title))
 		.accessibilityValue(badge.spokenValue(needsYou: tab == .forYou) ?? "")
 		.accessibilityAddTraits(isSelected ? .isSelected : [])
 	}
@@ -161,7 +161,7 @@ private struct PadBarCompactItem: View {
 				.contentShape(Circle())
 		}
 		.buttonStyle(.plain)
-		.accessibilityLabel(tab.title)
+		.accessibilityLabel(L10n.tr(tab.title))
 		.accessibilityValue(badge.spokenValue(needsYou: tab == .forYou) ?? "")
 		.accessibilityAddTraits(isSelected ? .isSelected : [])
 	}

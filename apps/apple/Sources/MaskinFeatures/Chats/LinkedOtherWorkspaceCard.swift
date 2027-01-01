@@ -38,7 +38,7 @@ struct LinkedOtherWorkspaceCard: View {
 		}
 		.buttonStyle(.maskinPressed(.shrink))
 		.accessibilityLabel(title)
-		.accessibilityHint(workspaceName == nil ? "" : "Opens in Maskin")
+		.accessibilityHint(workspaceName == nil ? "" : L10n.tr("Opens in Maskin"))
 		.accessibilityAddTraits(.isLink)
 	}
 }

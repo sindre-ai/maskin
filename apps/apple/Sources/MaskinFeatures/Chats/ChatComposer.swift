@@ -115,7 +115,7 @@ extension ChatComposer {
 			try audio.activate(voice: controller)
 			liveAudio = audio
 		} catch {
-			voiceProblem = "Couldn't open the audio session (\(error.localizedDescription))."
+			voiceProblem = L10n.tr("Couldn't open the audio session ({{reason}}).", ["reason": error.localizedDescription])
 			return
 		}
 		live = controller

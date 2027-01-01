@@ -88,7 +88,7 @@ struct McpServerRequestCard: View {
 
 	private var who: String {
 		let trimmed = agentName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		return trimmed.isEmpty ? "this agent" : trimmed
+		return trimmed.isEmpty ? L10n.tr("this agent") : trimmed
 	}
 
 	/// Who gets the server: the pick, else the agent that asked.
@@ -96,7 +96,7 @@ struct McpServerRequestCard: View {
 
 	private func nameOfAgent(_ id: String) -> String {
 		if id == agentID { return who }
-		return agents.first { $0.id == id }?.name ?? "the chosen agent"
+		return agents.first { $0.id == id }?.name ?? L10n.tr("the chosen agent")
 	}
 
 	/// The agents to choose from, A to Z; the asker is always there, even before the list has loaded.
@@ -115,19 +115,19 @@ struct McpServerRequestCard: View {
 
 	/// What to say once the card has been answered; nil while it asks.
 	private var settledLine: String? {
-		if let addedName { return "\(addedName) allowed for \(nameOfAgent(targetAgentID))." }
+		if let addedName { return L10n.tr("{{name}} allowed for {{agent}}.", ["name": addedName, "agent": nameOfAgent(targetAgentID)]) }
 		// Only "given" counts as done: a server saved whose grant failed offers to give it instead.
-		if let earlier, let givenTo = earlier.givenTo { return "\(earlier.name) allowed for \(nameOfAgent(givenTo))." }
-		if answered == .done { return "\(request.name) allowed for \(nameOfAgent(targetAgentID))." }
-		if declined { return "\(request.name) declined for \(who)." }
+		if let earlier, let givenTo = earlier.givenTo { return L10n.tr("{{name}} allowed for {{agent}}.", ["name": earlier.name, "agent": nameOfAgent(givenTo)]) }
+		if answered == .done { return L10n.tr("{{name}} allowed for {{agent}}.", ["name": request.name, "agent": nameOfAgent(targetAgentID)]) }
+		if declined { return L10n.tr("{{name}} declined for {{agent}}.", ["name": request.name, "agent": who]) }
 		return nil
 	}
 
 	@ViewBuilder
 	private var form: some View {
 		RequestCardTitle(
-			title: "Add the \(request.name) tool server?",
-			subtitle: [agentName.flatMap { $0.isEmpty ? nil : "Asked for by \($0)." }, request.hint]
+			title: L10n.tr("Add the {{name}} tool server?", ["name": request.name]),
+			subtitle: [agentName.flatMap { $0.isEmpty ? nil : L10n.tr("Asked for by {{name}}.", ["name": $0]) }, request.hint]
 				.compactMap { $0 }.joined(separator: " "),
 			symbol: "puzzlepiece.extension")
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
@@ -140,7 +140,7 @@ struct McpServerRequestCard: View {
 			ForEach(request.givenValues, id: \.self) { line in
 				RequestCardRow(label: "Given", value: line, monospaced: true)
 			}
-			RequestCardRow(label: "Access", value: "Full access")
+			RequestCardRow(label: "Access", value: L10n.tr("Full access"))
 		}
 		HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s4) {
 			Text("Give to").maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)
@@ -155,7 +155,7 @@ struct McpServerRequestCard: View {
 			Text("The server is added. Give it to the agent you picked to finish; nothing more to type.")
 				.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 		} else {
-			field("Name") {
+			field(L10n.tr("Name")) {
 				TextField("Name", text: $name).plainInput()
 			}
 			ForEach(request.secretEnv, id: \.self) { key in
@@ -206,7 +206,7 @@ struct McpServerRequestCard: View {
 			MaskinHaptics.play(.light)
 			Task { await action() }
 		} label: {
-			Text(title)
+			Text(LocalizedStringKey(title))
 				.maskinText(.subhead).fontWeight(.semibold)
 				.foregroundStyle(primary ? MaskinSurface.onInverse : MaskinColor.ink)
 				.frame(maxWidth: .infinity, minHeight: MaskinSpace.touchMin)
@@ -290,7 +290,7 @@ struct McpServerRequestCard: View {
 		} catch let failure as KeychainAccessError {
 			error = failure.message
 		} catch {
-			self.error = "Couldn't add. Try again."
+			self.error = L10n.tr("Couldn't add. Try again.")
 		}
 	}
 
@@ -311,7 +311,7 @@ struct McpServerRequestCard: View {
 		} catch let failure as KeychainAccessError {
 			error = failure.message
 		} catch {
-			self.error = "Couldn't tell the agent. Try again."
+			self.error = L10n.tr("Couldn't tell the agent. Try again.")
 		}
 	}
 }

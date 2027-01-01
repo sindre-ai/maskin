@@ -36,7 +36,7 @@ public struct APIDeviceRegistrar: DeviceRegistering {
 			unregisterSecret: unregisterSecret)
 		let data = try await send(request)
 		guard let device = try? JSONDecoder().decode(Device.self, from: data), !device.id.isEmpty else {
-			throw NotificationsError("Maskin sent a reply this version can't read.")
+			throw NotificationsError(L10n.tr("Maskin sent a reply this version can't read."))
 		}
 		return device.id
 	}
@@ -107,16 +107,16 @@ public struct APIDeviceRegistrar: DeviceRegistering {
 			data = body
 			status = (response as? HTTPURLResponse)?.statusCode ?? 0
 		} catch {
-			throw NotificationsError("Couldn't reach Maskin. Check your connection and try again.")
+			throw NotificationsError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
 		switch status {
 		case 200..<300: return data
 		case 404 where acceptingNotFound: return data
 		case 404 where routeMayBeMissing: throw DeviceUnregisterRouteMissing()
 		case 405 where routeMayBeMissing: throw DeviceUnregisterRouteMissing()
-		case 401, 403: throw NotificationsError("Maskin didn't accept this sign-in. Sign in again to turn on notifications.")
-		case 400..<500: throw NotificationsError("Maskin couldn't register this device for notifications.")
-		default: throw NotificationsError("Maskin had a problem registering this device. Try again later.")
+		case 401, 403: throw NotificationsError(L10n.tr("Maskin didn't accept this sign-in. Sign in again to turn on notifications."))
+		case 400..<500: throw NotificationsError(L10n.tr("Maskin couldn't register this device for notifications."))
+		default: throw NotificationsError(L10n.tr("Maskin had a problem registering this device. Try again later."))
 		}
 	}
 

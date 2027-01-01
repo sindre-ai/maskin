@@ -1,4 +1,5 @@
 import { useDraftEdit } from '@/hooks/use-draft-editor'
+import i18n from '@/lib/i18n'
 import type { ObjectPreview } from '@maskin/shared'
 
 /**
@@ -17,7 +18,7 @@ export function postLimitOf(
 
 /** The one over-limit line, on every card that shows a post. */
 export function overLimitMessage(over: number): string {
-	return `This is ${over} ${over === 1 ? 'character' : 'characters'} over the limit. Shorten it to approve.`
+	return i18n.t('leftovers:sweep.postLimit.over', { count: over })
 }
 
 /** The label an Instagram post without a picture carries on the preview's missing list. */
@@ -26,6 +27,11 @@ const PICTURE_MISSING = 'Picture'
 /** Instagram cannot publish text only: the post is missing its picture and cannot be approved. */
 export const NO_PICTURE_MESSAGE =
 	'No picture. Ask the agent to attach one before this can be approved.'
+
+/** The same sentence in the interface language. Prefer this over the constant in anything a person reads. */
+export function noPictureMessage(): string {
+	return i18n.t('leftovers:sweep.postLimit.noPicture')
+}
 
 export function lacksPicture(preview: Pick<ObjectPreview, 'missing'> | null | undefined): boolean {
 	return Boolean(preview?.missing.includes(PICTURE_MISSING))

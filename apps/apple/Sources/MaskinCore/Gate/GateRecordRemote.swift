@@ -54,7 +54,7 @@ public struct URLSessionGateRecords: GateRecordRemote {
 
 	private func get<Answer: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> Answer {
 		guard let creds = await credentials(), let workspace = creds.workspaceId else {
-			throw GateRecordsError("Sign in again to see this.")
+			throw GateRecordsError(L10n.tr("Sign in again to see this."))
 		}
 		let request = try Self.request(
 			path: path, query: query, baseURL: baseURL, clientSource: clientSource, apiKey: creds.apiKey,
@@ -64,10 +64,10 @@ public struct URLSessionGateRecords: GateRecordRemote {
 		do {
 			(data, response) = try await session.data(for: request)
 		} catch {
-			throw GateRecordsError("Couldn't reach the server. Check your connection.")
+			throw GateRecordsError(L10n.tr("Couldn't reach the server. Check your connection."))
 		}
 		guard let http = response as? HTTPURLResponse else {
-			throw GateRecordsError("Couldn't load the record.")
+			throw GateRecordsError(L10n.tr("Couldn't load the record."))
 		}
 		guard (200..<300).contains(http.statusCode) else {
 			throw GateRecordsError(Self.message(status: http.statusCode))
@@ -75,7 +75,7 @@ public struct URLSessionGateRecords: GateRecordRemote {
 		do {
 			return try JSONDecoder().decode(Answer.self, from: data)
 		} catch {
-			throw GateRecordsError("The server's answer could not be read.")
+			throw GateRecordsError(L10n.tr("The server's answer could not be read."))
 		}
 	}
 
@@ -86,7 +86,7 @@ public struct URLSessionGateRecords: GateRecordRemote {
 		var components = URLComponents(
 			url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)
 		if !query.isEmpty { components?.queryItems = query }
-		guard let url = components?.url else { throw GateRecordsError("Couldn't load the record.") }
+		guard let url = components?.url else { throw GateRecordsError(L10n.tr("Couldn't load the record.")) }
 		var request = URLRequest(url: url)
 		request.httpMethod = "GET"
 		request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -99,9 +99,9 @@ public struct URLSessionGateRecords: GateRecordRemote {
 
 	static func message(status: Int) -> String {
 		switch status {
-		case 401: "Sign in again to see this."
-		case 404: "No record with that number."
-		default: "Couldn't load the record."
+		case 401: L10n.tr("Sign in again to see this.")
+		case 404: L10n.tr("No record with that number.")
+		default: L10n.tr("Couldn't load the record.")
 		}
 	}
 }

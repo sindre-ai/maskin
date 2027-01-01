@@ -115,7 +115,7 @@ final class SearchRowActions {
 			let done = await chats.setArchived([result.entityId], true)
 			guard done.succeeded > 0 else { return }
 			search.remove(result)
-			undoOffer = UndoOffer(message: "Archived 1. Undo.") { [self] in
+			undoOffer = UndoOffer(message: L10n.tr("Archived 1. Undo.")) { [self] in
 				_ = await chats.setArchived([result.entityId], false)
 				await search.retry()
 			}
@@ -137,7 +137,7 @@ final class SearchRowActions {
 		MaskinHaptics.play(.selection)
 		Task { await objects.delete(object.id, holdFor: .seconds(6)) }
 		search.remove(result)
-		undoOffer = UndoOffer(message: "Deleted. Undo.") { [self] in
+		undoOffer = UndoOffer(message: L10n.tr("Deleted. Undo.")) { [self] in
 			objects.undoDelete(object.id)
 			await search.retry()
 		}

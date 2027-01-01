@@ -35,6 +35,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Check, MoreHorizontal, Pause, Play, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export const Route = createFileRoute('/_authed/$workspaceId/triggers/$triggerId')({
@@ -43,6 +44,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/triggers/$triggerId'
 })
 
 function TriggerDetailRoute() {
+	const { t } = useTranslation('agents')
 	const { triggerId } = Route.useParams()
 	const { workspaceId, workspace } = useWorkspace()
 	const canWrite = useCanWrite()
@@ -94,8 +96,8 @@ function TriggerDetailRoute() {
 		return (
 			<div className="max-w-3xl mx-auto">
 				<QueryStateError
-					title="Couldn't load this trigger"
-					error={error ?? new Error('Something went wrong.')}
+					title={t('trigger.detail.loadError')}
+					error={error ?? new Error(t('trigger.common.somethingWrong'))}
 					onRetry={() => refetch()}
 				/>
 			</div>
@@ -115,7 +117,7 @@ function TriggerDetailRoute() {
 				config: payload.config as never,
 				enabled: payload.enabled,
 			})
-			toast.success('Trigger created')
+			toast.success(t('trigger.detail.created'))
 		} catch {
 			isCreatedRef.current = false
 		}
@@ -191,7 +193,7 @@ function TriggerDetailRoute() {
 								}`}
 							>
 								<Check size={13} />
-								Saved
+								{t('trigger.detail.saved')}
 							</span>
 							<EditLockToggle
 								itemLabel="trigger"
@@ -200,7 +202,7 @@ function TriggerDetailRoute() {
 								onChange={(next) =>
 									updateTrigger.mutate(
 										{ id: triggerId, data: { edit_locked: next } },
-										{ onError: () => toast.error("Couldn't change the lock") },
+										{ onError: () => toast.error(t('trigger.detail.lockFailed')) },
 									)
 								}
 							/>
@@ -211,7 +213,7 @@ function TriggerDetailRoute() {
 											variant="ghost"
 											size="icon"
 											className="h-7 w-7 text-muted-foreground"
-											aria-label="More"
+											aria-label={t('trigger.detail.more')}
 											disabled={!canWrite}
 										>
 											<MoreHorizontal size={15} />
@@ -222,7 +224,7 @@ function TriggerDetailRoute() {
 									<DropdownMenuItem disabled={!canWrite} onSelect={handleToggleEnabled}>
 										{trigger?.enabled ? (
 											<>
-												<Pause size={14} /> Pause trigger
+												<Pause size={14} /> {t('trigger.detail.pause')}
 											</>
 										) : (
 											<>
@@ -238,7 +240,7 @@ function TriggerDetailRoute() {
 									size="icon"
 									className="h-7 w-7 text-muted-foreground hover:text-error"
 									onClick={handleDelete}
-									aria-label="Delete trigger"
+									aria-label={t('trigger.detail.delete')}
 									disabled={!canWrite}
 								>
 									<Trash2 size={15} />

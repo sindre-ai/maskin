@@ -25,6 +25,7 @@ import { webPushSubscriptions } from '@maskin/db/schema'
 import { isAllowedWebPushEndpoint } from '@maskin/shared'
 import { eq } from 'drizzle-orm'
 import webpush from 'web-push'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import type { PushChannel, PushMessage } from './push-types'
 
@@ -133,7 +134,9 @@ export function buildWebPushPayload(msg: PushMessage): WebPushPayload {
 		tag: msg.collapseKey?.trim() || msg.notificationId,
 		silent: interruption === 'passive',
 		requireInteraction: interruption === 'time-sensitive',
-		...(chatReply ? { actions: [{ action: REPLY_ACTION, title: REPLY_TITLE }] } : {}),
+		...(chatReply
+			? { actions: [{ action: REPLY_ACTION, title: t(msg.language ?? 'en', 'push.reply') }] }
+			: {}),
 	}
 }
 

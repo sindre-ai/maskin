@@ -13,7 +13,6 @@ import {
 	FLOW_TIME_ZONE,
 	type FlowPeriod,
 	PERIOD_IDS,
-	PERIOD_LABELS,
 	type PeriodId,
 	customRangeProblem,
 	formatRange,
@@ -25,6 +24,7 @@ import {
 import { CalendarIcon, Check, ChevronDown, ChevronLeft } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import type { DateRange } from 'react-day-picker'
+import { useTranslation } from 'react-i18next'
 
 /** The list is grouped: days, weeks, months, then the custom range. */
 const GROUPS: PeriodId[][] = [
@@ -62,17 +62,23 @@ export function PeriodPicker({
 	/** For tests. */
 	now?: Date
 }) {
+	const { t } = useTranslation('agents')
 	const isMobile = useIsMobile()
 	const fieldId = useId()
 	const [open, setOpen] = useState(false)
 	const [custom, setCustom] = useState(false)
 	const [draft, setDraft] = useState<{ from?: string; to?: string }>({})
 
+	const periodLabel = (id: PeriodId) => t(`flow.period.label.${id}`)
 	const range = resolvePeriod(value, now)
 	const today = todayIn(now ?? new Date())
 	const dates = range ? formatRange(range) : ''
 	const tooltip = range
-		? `${range.from} to ${range.to}, ${FLOW_TIME_ZONE.replace('_', ' ')}, weeks start Monday`
+		? t('flow.period.tooltip', {
+				from: range.from,
+				to: range.to,
+				zone: FLOW_TIME_ZONE.replace('_', ' '),
+			})
 		: undefined
 
 	const rangeOf = (id: PeriodId): DayRange | null => resolvePeriod({ id }, now)
@@ -121,13 +127,13 @@ export function PeriodPicker({
 					className={cn('h-8 gap-2 rounded-[10px] px-2.5', className)}
 					aria-haspopup="dialog"
 					aria-expanded={open}
-					aria-label={`Period: ${PERIOD_LABELS[value.id]} ${dates}`}
+					aria-label={t('flow.period.aria', { period: periodLabel(value.id), dates })}
 					title={tooltip}
 					data-testid="period-picker-trigger"
 				>
 					<CalendarIcon size={14} aria-hidden="true" />
 					<span className={cn('text-[13px] font-semibold', isMobile && 'sr-only')}>
-						{PERIOD_LABELS[value.id]}
+						{periodLabel(value.id)}
 					</span>
 					<span className="text-[13px] text-muted-foreground">{dates}</span>
 					<ChevronDown size={14} aria-hidden="true" className="text-muted-foreground" />
@@ -135,13 +141,13 @@ export function PeriodPicker({
 			</ResponsivePopoverTrigger>
 			<ResponsivePopoverContent
 				align="end"
-				accessibleTitle="Choose a period"
+				accessibleTitle={t('flow.period.choose')}
 				className="md:w-auto md:p-0"
 			>
 				<div className="flex flex-col md:flex-row">
 					{(!custom || !isMobile) && (
 						<div
-							aria-label="Periods"
+							aria-label={t('flow.period.periods')}
 							className="flex flex-col py-1 md:w-[264px]"
 							data-testid="period-list"
 						>
@@ -168,7 +174,7 @@ export function PeriodPicker({
 												<span className="flex w-4 justify-center" aria-hidden="true">
 													{isSelected && <Check size={14} />}
 												</span>
-												<span className="flex-1">{PERIOD_LABELS[id]}</span>
+												<span className="flex-1">{periodLabel(id)}</span>
 												{dayRange && (
 													<span className="text-[12px] text-muted-foreground">
 														{formatRange(dayRange)}
@@ -190,7 +196,7 @@ export function PeriodPicker({
 									className="m-1 gap-1"
 									onClick={() => setCustom(false)}
 								>
-									<ChevronLeft size={14} aria-hidden="true" /> Periods
+									<ChevronLeft size={14} aria-hidden="true" /> {t('flow.period.periods')}
 								</Button>
 							)}
 							<Calendar
@@ -213,7 +219,7 @@ export function PeriodPicker({
 									htmlFor={`${fieldId}-from`}
 									className="flex flex-1 flex-col gap-1 text-[12px] text-muted-foreground"
 								>
-									From
+									{t('flow.period.from')}
 									<Input
 										id={`${fieldId}-from`}
 										type="date"
@@ -231,7 +237,7 @@ export function PeriodPicker({
 									htmlFor={`${fieldId}-to`}
 									className="flex flex-1 flex-col gap-1 text-[12px] text-muted-foreground"
 								>
-									To
+									{t('flow.period.to')}
 									<Input
 										id={`${fieldId}-to`}
 										type="date"
@@ -253,10 +259,10 @@ export function PeriodPicker({
 							)}
 							<div className="flex justify-end gap-2 px-3 pb-3">
 								<Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-									Cancel
+									{t('flow.period.cancel')}
 								</Button>
 								<Button size="sm" disabled={!canApply} onClick={apply}>
-									Apply
+									{t('flow.period.apply')}
 								</Button>
 							</div>
 						</div>

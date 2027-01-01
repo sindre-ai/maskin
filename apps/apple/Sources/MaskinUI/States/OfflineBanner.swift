@@ -25,10 +25,10 @@ public struct OfflineBanner: View {
 		if isVisible {
 			HStack(spacing: MaskinSpace.s4) {
 				Image(systemName: symbol).accessibilityHidden(true)
-				Text(message).maskinText(.subhead)
+				Text(MaskinWording.tr(message)).maskinText(.subhead)
 				if let retry {
 					Spacer(minLength: MaskinSpace.s3)
-					Button(actionTitle, action: retry)
+					Button(MaskinWording.tr(actionTitle), action: retry)
 						.maskinText(.subhead)
 						.fontWeight(.semibold)
 						.frame(minHeight: MaskinSpace.touchMin)

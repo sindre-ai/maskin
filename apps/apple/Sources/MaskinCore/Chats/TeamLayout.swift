@@ -47,15 +47,15 @@ public protocol FlowRoomsSource: Sendable {
 public struct TeamDisplayOptions: Codable, Equatable, Sendable {
 	public enum Layout: String, Codable, CaseIterable, Sendable {
 		case sections, oneList
-		public var label: String { self == .sections ? "Grouped" : "Single list" }
+		public var label: String { self == .sections ? L10n.tr("Grouped") : L10n.tr("Single list") }
 	}
 	public enum Grouping: String, Codable, CaseIterable, Sendable {
 		case byTime, byPerson, newestFirst
 		public var label: String {
 			switch self {
-			case .byTime: "By date"
-			case .byPerson: "By person"
-			case .newestFirst: "Newest first"
+			case .byTime: L10n.tr("By date")
+			case .byPerson: L10n.tr("By person")
+			case .newestFirst: L10n.tr("Newest first")
 			}
 		}
 	}
@@ -101,13 +101,13 @@ public enum TeamFilterChip: String, CaseIterable, Sendable, Codable {
 
 	public var label: String {
 		switch self {
-		case .all: "All"
-		case .unread: "Unread"
-		case .pinned: "Pinned"
-		case .people: "People"
-		case .agents: "Agents"
-		case .groups: "Groups"
-		case .flows: "Flows"
+		case .all: L10n.tr("All")
+		case .unread: L10n.tr("Unread")
+		case .pinned: L10n.tr("Pinned")
+		case .people: L10n.tr("People")
+		case .agents: L10n.tr("Agents")
+		case .groups: L10n.tr("Groups")
+		case .flows: L10n.tr("Flows")
 		}
 	}
 }
@@ -268,27 +268,32 @@ public struct TeamLayout: Equatable, Sendable {
 
 		public var title: String {
 			switch self {
-			case .nothing: "No conversations yet"
-			case .noResults(let q): "No results for “\(q)”"
-			case .caughtUp: "You're all caught up"
-			case .noKind(.groups): "No group chats yet"
-			case .noKind(let chip): "No \(chip.label.lowercased()) here yet"
+			case .nothing: L10n.tr("No conversations yet")
+			case .noResults(let q): L10n.tr("No results for “{{query}}”", ["query": q])
+			case .caughtUp: L10n.tr("You're all caught up")
+			case .noKind(.groups): L10n.tr("No group chats yet")
+			case .noKind(.all): L10n.tr("No all here yet")
+			case .noKind(.unread): L10n.tr("No unread here yet")
+			case .noKind(.pinned): L10n.tr("No pinned here yet")
+			case .noKind(.people): L10n.tr("No people here yet")
+			case .noKind(.agents): L10n.tr("No agents here yet")
+			case .noKind(.flows): L10n.tr("No flows here yet")
 			}
 		}
 		public var message: String {
 			switch self {
-			case .nothing: "Ask your Chief of Staff to get started, or message a teammate."
-			case .noResults: "Check the spelling, or search everything in Maskin."
-			case .caughtUp: "Nothing unread. New messages show up here first."
-			case .noKind(.groups): "Start one from New conversation by adding two or more people."
-			case .noKind: "They'll show up here once you have some."
+			case .nothing: L10n.tr("Ask your Chief of Staff to get started, or message a teammate.")
+			case .noResults: L10n.tr("Check the spelling, or search everything in Maskin.")
+			case .caughtUp: L10n.tr("Nothing unread. New messages show up here first.")
+			case .noKind(.groups): L10n.tr("Start one from New conversation by adding two or more people.")
+			case .noKind: L10n.tr("They'll show up here once you have some.")
 			}
 		}
 		public var action: String {
 			switch self {
-			case .nothing: "New conversation"
-			case .noResults: "Search all of Maskin"
-			case .caughtUp, .noKind: "Show all"
+			case .nothing: L10n.tr("New conversation")
+			case .noResults: L10n.tr("Search all of Maskin")
+			case .caughtUp, .noKind: L10n.tr("Show all")
 			}
 		}
 	}
@@ -341,7 +346,7 @@ public struct TeamLayout: Equatable, Sendable {
 				subtitle: ChatPreviewText.plain(c.title), unreadCount: c.unreadCount)
 		}
 		tiles += input.flowRooms.filter { pinnedFlowKeys.contains($0.pinKey) }.map { f in
-			Tile(id: f.pinKey, kind: .flow(f), title: f.name, subtitle: "Flow", unreadCount: f.unreadCount)
+			Tile(id: f.pinKey, kind: .flow(f), title: f.name, subtitle: L10n.tr("Flow"), unreadCount: f.unreadCount)
 		}
 		tiles = order(tiles, by: input.pinOrder) { $0.id } recency: { tile in
 			switch tile.kind {
@@ -379,14 +384,14 @@ public struct TeamLayout: Equatable, Sendable {
 			let rows = (unpinned.map(conversationRow) + flows.map(flowRow)).filter(\.isUnread)
 			sections = [
 				Section(
-					id: "unread", kind: .unread, label: "Unread", count: rows.count, rows: byRecency(rows),
+					id: "unread", kind: .unread, label: L10n.tr("Unread"), count: rows.count, rows: byRecency(rows),
 					showsMarkAllRead: !rows.isEmpty)
 			]
 		case .pinned:
 			let rows = byRecency(
 				active.filter(\.pinned).map(conversationRow)
 					+ input.flowRooms.filter { pinnedFlowKeys.contains($0.pinKey) }.map(flowRow))
-			sections = [Section(id: "pinned", kind: .filtered, label: "Pinned", count: rows.count, rows: rows)]
+			sections = [Section(id: "pinned", kind: .filtered, label: L10n.tr("Pinned"), count: rows.count, rows: rows)]
 		case .people, .agents:
 			let wanted: ParticipantKind = input.chip == .people ? .person : .agent
 			let rows = personRows(unpinned.filter { kind(of: $0, me: me) == wanted }, me: me)
@@ -397,7 +402,7 @@ public struct TeamLayout: Equatable, Sendable {
 			sections = timeSections(unpinned.filter { kind(of: $0, me: me) == .group }, input: input)
 		case .flows:
 			let rows = byRecency(flows.map(flowRow))
-			sections = [Section(id: "flows", kind: .flows, label: "Flows", count: rows.count, rows: rows)]
+			sections = [Section(id: "flows", kind: .flows, label: L10n.tr("Flows"), count: rows.count, rows: rows)]
 		}
 		if !query.isEmpty {
 			sections = sections.map { section in
@@ -449,7 +454,7 @@ public struct TeamLayout: Equatable, Sendable {
 		if !working.isEmpty {
 			sections.append(
 				Section(
-					id: "working", kind: .working, label: "Working", count: working.count,
+					id: "working", kind: .working, label: L10n.tr("Working"), count: working.count,
 					rows: byRecency(working.map(conversationRow))))
 		}
 
@@ -464,7 +469,7 @@ public struct TeamLayout: Equatable, Sendable {
 		if !unread.isEmpty {
 			sections.append(
 				Section(
-					id: "unread", kind: .unread, label: "Unread", count: unread.count, rows: unread,
+					id: "unread", kind: .unread, label: L10n.tr("Unread"), count: unread.count, rows: unread,
 					showsMarkAllRead: true))
 		}
 
@@ -475,8 +480,9 @@ public struct TeamLayout: Equatable, Sendable {
 			let capped = open ? restFlows : Array(restFlows.prefix(sectionCap))
 			sections.append(
 				Section(
-					id: "flows", kind: .flows, label: "Flows", count: restFlows.count, rows: capped,
-					moreLabel: capped.count < restFlows.count ? "All \(restFlows.count) flows" : nil,
+					id: "flows", kind: .flows, label: L10n.tr("Flows"), count: restFlows.count, rows: capped,
+					moreLabel: capped.count < restFlows.count
+						? L10n.tr("All {{count}} flows", ["count": String(restFlows.count)]) : nil,
 					canCollapse: !isFiltering && open && restFlows.count > sectionCap))
 		}
 
@@ -492,8 +498,9 @@ public struct TeamLayout: Equatable, Sendable {
 				let capped = open ? rows : Array(rows.prefix(sectionCap))
 				sections.append(
 					Section(
-						id: "people", kind: .people, label: "People", count: rows.count, rows: capped,
-						moreLabel: capped.count < rows.count ? "All \(rows.count) people & agents" : nil,
+						id: "people", kind: .people, label: L10n.tr("People"), count: rows.count, rows: capped,
+						moreLabel: capped.count < rows.count
+							? L10n.tr("All {{count}} people & agents", ["count": String(rows.count)]) : nil,
 						canCollapse: !isFiltering && open && rows.count > sectionCap))
 			}
 		case .newestFirst:
@@ -503,8 +510,9 @@ public struct TeamLayout: Equatable, Sendable {
 				let capped = open ? rows : Array(rows.prefix(sectionCap))
 				sections.append(
 					Section(
-						id: "people", kind: .people, label: "Conversations", count: rows.count, rows: capped,
-						moreLabel: capped.count < rows.count ? "All \(rows.count) conversations" : nil,
+						id: "people", kind: .people, label: L10n.tr("Conversations"), count: rows.count, rows: capped,
+						moreLabel: capped.count < rows.count
+							? L10n.tr("All {{count}} conversations", ["count": String(rows.count)]) : nil,
 						canCollapse: !isFiltering && open && rows.count > sectionCap))
 			}
 		}
@@ -522,7 +530,7 @@ public struct TeamLayout: Equatable, Sendable {
 		guard !rows.isEmpty else { return [] }
 		return [
 			Section(
-				id: "all", kind: .all, label: "All", count: rows.count, rows: rows,
+				id: "all", kind: .all, label: L10n.tr("All"), count: rows.count, rows: rows,
 				showsMarkAllRead: rows.contains(where: \.isUnread))
 		]
 	}
@@ -553,8 +561,12 @@ public struct TeamLayout: Equatable, Sendable {
 		let rest = conversation.others(excluding: me)
 		let names = rest.prefix(3).map { firstName($0.name) }
 		let extra = rest.count - names.count
-		return "\(conversation.participants.count) people · \(names.joined(separator: ", "))"
-			+ (extra > 0 ? " +\(extra)" : "")
+		return L10n.tr(
+			"{{count}} people · {{names}}",
+			[
+				"count": String(conversation.participants.count),
+				"names": names.joined(separator: ", ") + (extra > 0 ? " +\(extra)" : ""),
+			])
 	}
 
 	public static func firstName(_ name: String) -> String {
@@ -640,7 +652,7 @@ public struct TeamLayout: Equatable, Sendable {
 			only.rows = rows
 			return [only]
 		}
-		return [Section(id: "results", kind: .filtered, label: "Results", count: rows.count, rows: rows)]
+		return [Section(id: "results", kind: .filtered, label: L10n.tr("Results"), count: rows.count, rows: rows)]
 	}
 
 	/// Lower is better: see `ChatSearchOrder.tier`.
@@ -688,10 +700,12 @@ public enum NewConversationCopy {
 	/// "Message Sam and Chief of Staff", "Message Sam, Chief of Staff +2": first names for people,
 	/// full names for agents, "A and B" for two, "+n" after two. "Pick someone first" with nobody.
 	public static func placeholder(for recipients: [ChatParticipant]) -> String {
-		guard !recipients.isEmpty else { return "Pick someone first" }
+		guard !recipients.isEmpty else { return L10n.tr("Pick someone first") }
 		let names = recipients.map { $0.kind == .agent ? $0.name : TeamLayout.firstName($0.name) }
-		if names.count <= 2 { return "Message " + names.joined(separator: " and ") }
-		return "Message \(names.prefix(2).joined(separator: ", ")) +\(names.count - 2)"
+		if names.count == 1 { return L10n.tr("Message {{names}}", ["names": names[0]]) }
+		if names.count == 2 { return L10n.tr("Message {{first}} and {{second}}", ["first": names[0], "second": names[1]]) }
+		return L10n.tr(
+			"Message {{names}}", ["names": "\(names.prefix(2).joined(separator: ", ")) +\(names.count - 2)"])
 	}
 
 	/// Candidates for the To field, matched on name and role.

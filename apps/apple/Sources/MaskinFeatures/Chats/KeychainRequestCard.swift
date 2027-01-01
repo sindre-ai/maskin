@@ -51,13 +51,15 @@ struct KeychainRequestCard: View {
 				if stillRunning {
 					Text(
 						request.replyToSession
-							? "Saved, but the agent didn't pick it up. Ask it to carry on from its own thread."
-							: "The agent is still running without it. Stop it from the chat, then send a message to start it again with the credential.")
+							? L10n.tr("Saved, but the agent didn't pick it up. Ask it to carry on from its own thread.")
+							: L10n.tr(
+								"The agent is still running without it. Stop it from the chat, then send a message to start it again with the credential."
+							))
 						.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 				}
 			} else if dismissed {
 				RequestCardDeclined(
-					symbol: "lock", text: "\(displayName) not saved.", onAskAgain: { dismissed = false })
+					symbol: "lock", text: notSavedLine, onAskAgain: { dismissed = false })
 			} else {
 				form
 			}
@@ -82,20 +84,27 @@ struct KeychainRequestCard: View {
 	/// card adds.
 	private var title: String {
 		if let agent = agents.first?.name, agents.count == 1, let key = request.suggestedName, !key.isEmpty {
-			return "\(agent) needs \(key)"
+			return L10n.tr("{{agent}} needs {{key}}", ["agent": agent, "key": key])
 		}
-		return isLogin ? "Add a login to your Keychain" : "Add a key to your Keychain"
+		return isLogin ? L10n.tr("Add a login to your Keychain") : L10n.tr("Add a key to your Keychain")
 	}
 
 	private var isLogin: Bool { request.kind == .login }
+
+	/// The hint the agent gave, then what the card does with the value, one sentence after another.
+	private var subtitle: String {
+		var parts: [String] = []
+		if let hint = request.hint { parts.append(hint) }
+		if agents.count == 1 { parts.append(L10n.tr("Stored in your Keychain. Only this agent can read it.")) }
+		parts.append(L10n.tr("Goes to your encrypted vault. The agent never sees it in the chat."))
+		return parts.joined(separator: " ")
+	}
 
 	@ViewBuilder
 	private var form: some View {
 		RequestCardTitle(
 			title: title,
-			subtitle: (request.hint.map { $0 + " " } ?? "")
-				+ (agents.count == 1 ? "Stored in your Keychain. Only this agent can read it. " : "")
-				+ "Goes to your encrypted vault. The agent never sees it in the chat.",
+			subtitle: subtitle,
 			symbol: "lock")
 		// The name stands in the title when the agent suggested a valid one; otherwise it is a field.
 		if !suggestedNameIsValid {
@@ -139,7 +148,7 @@ struct KeychainRequestCard: View {
 					.lineLimit(1)
 				Spacer(minLength: MaskinSpace.s3)
 				if agents.count > 1 {
-					Button(changingAgents ? "Done" : "Change") {
+					Button(changingAgents ? L10n.tr("Done") : L10n.tr("Change")) {
 						withAnimation(MaskinMotion.quick) { changingAgents.toggle() }
 					}
 					.maskinText(.subhead).fontWeight(.semibold)
@@ -158,7 +167,7 @@ struct KeychainRequestCard: View {
 
 	/// "Developer, Code Reviewer, +1": the first two names and how many more.
 	static func summary(of names: [String]) -> String {
-		guard !names.isEmpty else { return "No one" }
+		guard !names.isEmpty else { return L10n.tr("No one") }
 		let shown = names.prefix(2).joined(separator: ", ")
 		return names.count > 2 ? "\(shown), +\(names.count - 2)" : shown
 	}
@@ -168,13 +177,15 @@ struct KeychainRequestCard: View {
 		return KeychainCredentialName.problem(suggested) == nil
 	}
 
-	private var displayName: String {
-		suggestedNameIsValid ? name.trimmingCharacters(in: .whitespaces) : (isLogin ? "The login" : "The key")
+	/// Said once the card is dismissed: the name when the agent suggested a valid one, else what it asked for.
+	private var notSavedLine: String {
+		if suggestedNameIsValid { return L10n.tr("{{name}} not saved.", ["name": name.trimmingCharacters(in: .whitespaces)]) }
+		return isLogin ? L10n.tr("The login not saved.") : L10n.tr("The key not saved.")
 	}
 
 	private func field<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s2) {
-			Text(title).maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)
+			Text(L10n.tr(title)).maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)
 			content()
 				.maskinText(.body)
 				.padding(.horizontal, MaskinSpace.s6)
@@ -239,7 +250,7 @@ struct KeychainRequestCard: View {
 				let reply = request.savedReply(name: displayName)
 				if request.replyToSession {
 					do {
-						guard let helper = helper() else { throw KeychainAccessError("Couldn't reach the agent.") }
+						guard let helper = helper() else { throw KeychainAccessError(L10n.tr("Couldn't reach the agent.")) }
 						try await helper.continueSession(sessionID: request.sessionID, content: reply)
 					} catch {
 						// The credential is saved; only the agent's restart failed.
@@ -255,7 +266,7 @@ struct KeychainRequestCard: View {
 		} catch let failure as KeychainAccessError {
 			error = failure.message
 		} catch {
-			self.error = "Couldn't save. Check the name and the value, then try again."
+			self.error = L10n.tr("Couldn't save. Check the name and the value, then try again.")
 		}
 	}
 }

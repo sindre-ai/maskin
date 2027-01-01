@@ -1,4 +1,6 @@
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
+import { uiLocale } from '@/lib/ui-language'
 import { useMemo } from 'react'
 import {
 	Area,
@@ -31,18 +33,18 @@ export interface ChartParseFailure {
 	reason: string
 }
 
-const compactNumber = new Intl.NumberFormat('en-US', {
+const compactNumber = new Intl.NumberFormat(uiLocale('en-US'), {
 	notation: 'compact',
 	maximumFractionDigits: 1,
 })
-const fullNumber = new Intl.NumberFormat('en-US')
+const fullNumber = new Intl.NumberFormat(uiLocale('en-US'))
 
 const SUPPORTED_TYPES = new Set(['bar', 'line', 'area'])
 
 export function parseChartSpec(raw: string): ChartParseSuccess | ChartParseFailure {
 	const trimmed = (raw ?? '').trim()
 	if (trimmed.length === 0) {
-		return { ok: false, reason: 'the chart source is empty' }
+		return { ok: false, reason: i18n.t('leftovers:sweep.chart.empty') }
 	}
 	let parsed: unknown
 	try {
@@ -51,19 +53,22 @@ export function parseChartSpec(raw: string): ChartParseSuccess | ChartParseFailu
 		// Never surface the raw JSON.parse message ("Unexpected EOF", "Unexpected
 		// token <" …) — it is meaningless to a reader and reads as a crash. The
 		// upstream cause is almost always a truncated or partial fenced block.
-		return { ok: false, reason: 'the chart data is incomplete or malformed' }
+		return { ok: false, reason: i18n.t('leftovers:sweep.chart.malformed') }
 	}
 	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-		return { ok: false, reason: 'chart spec must be a JSON object' }
+		return { ok: false, reason: i18n.t('leftovers:sweep.chart.notObject') }
 	}
 	const obj = parsed as Record<string, unknown>
 	const type = obj.type
 	if (typeof type !== 'string' || !SUPPORTED_TYPES.has(type)) {
-		return { ok: false, reason: `unknown chart type "${String(type)}"` }
+		return {
+			ok: false,
+			reason: i18n.t('leftovers:sweep.chart.unknownType', { type: String(type) }),
+		}
 	}
 	const x = obj.x
 	if (typeof x !== 'string' || x.length === 0) {
-		return { ok: false, reason: 'chart spec is missing the "x" field' }
+		return { ok: false, reason: i18n.t('leftovers:sweep.chart.missingX') }
 	}
 	const series = obj.series
 	if (
@@ -71,11 +76,11 @@ export function parseChartSpec(raw: string): ChartParseSuccess | ChartParseFailu
 		series.length === 0 ||
 		!series.every((s) => typeof s === 'string' && s.length > 0)
 	) {
-		return { ok: false, reason: 'chart spec needs a non-empty "series" array of strings' }
+		return { ok: false, reason: i18n.t('leftovers:sweep.chart.badSeries') }
 	}
 	const data = obj.data
 	if (!Array.isArray(data)) {
-		return { ok: false, reason: 'chart spec needs a "data" array' }
+		return { ok: false, reason: i18n.t('leftovers:sweep.chart.badData') }
 	}
 	const cleanedData = data.filter(
 		(row): row is Record<string, unknown> =>
@@ -100,7 +105,7 @@ function CommentChartFallback({ reason }: { reason: string }) {
 			role="note"
 			className="my-1 rounded-lg border border-dashed border-border bg-muted px-3 py-2 text-xs text-muted-foreground"
 		>
-			Couldn’t render chart — {reason}.
+			{i18n.t('leftovers:sweep.chart.fallback', { reason })}
 		</div>
 	)
 }

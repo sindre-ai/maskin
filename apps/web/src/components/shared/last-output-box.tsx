@@ -2,6 +2,7 @@ import { getLatestActivityPreview } from '@/components/agents/session-log-transc
 import { useSessionLogs } from '@/hooks/use-sessions'
 import { cn } from '@/lib/cn'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface LastOutputBoxProps {
 	sessionId: string
@@ -25,6 +26,7 @@ export function LastOutputBox({
 	live = false,
 	className,
 }: LastOutputBoxProps) {
+	const { t } = useTranslation('leftovers')
 	const { data: logs } = useSessionLogs(sessionId, workspaceId, logsKept, { live })
 	const preview = useMemo(
 		() => (logsKept ? getLatestActivityPreview(logs ?? []) : null),
@@ -38,7 +40,7 @@ export function LastOutputBox({
 				className,
 			)}
 		>
-			<span className="font-semibold text-foreground">Last output</span>
+			<span className="font-semibold text-foreground">{t('mergechat.lastOutput')}</span>
 			<span className="mx-1.5" aria-hidden="true">
 				·
 			</span>

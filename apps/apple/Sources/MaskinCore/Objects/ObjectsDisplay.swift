@@ -10,9 +10,9 @@ public enum ObjectsSort: String, Sendable, CaseIterable, Identifiable, Codable {
 	public var id: String { rawValue }
 	public var title: String {
 		switch self {
-		case .needsYou: "Needs you"
-		case .updated: "Last updated"
-		case .name: "Title"
+		case .needsYou: L10n.tr("Needs you")
+		case .updated: L10n.tr("Last updated")
+		case .name: L10n.tr("Title")
 		}
 	}
 
@@ -27,7 +27,7 @@ public enum ObjectsLayout: String, Sendable, CaseIterable, Identifiable, Codable
 	case board
 
 	public var id: String { rawValue }
-	public var title: String { self == .list ? "List" : "Board" }
+	public var title: String { self == .list ? L10n.tr("List") : L10n.tr("Board") }
 }
 
 /// A property a row or card can show. The workspace's objects carry no flow on the list payload,
@@ -40,9 +40,9 @@ public enum ObjectsProperty: String, Sendable, CaseIterable, Identifiable, Codab
 	public var id: String { rawValue }
 	public var title: String {
 		switch self {
-		case .driver: "Driver"
-		case .status: "Status"
-		case .updated: "Updated"
+		case .driver: L10n.tr("Driver")
+		case .status: L10n.tr("Status")
+		case .updated: L10n.tr("Updated")
 		}
 	}
 }

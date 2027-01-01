@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/cn'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface SecretInputProps {
 	id: string
@@ -29,6 +30,7 @@ export function SecretInput({
 	required = true,
 	placeholder,
 }: SecretInputProps) {
+	const { t } = useTranslation('area')
 	const [reveal, setReveal] = useState(false)
 	return (
 		<div className="relative">
@@ -53,7 +55,7 @@ export function SecretInput({
 				aria-pressed={reveal}
 				onClick={() => setReveal((r) => !r)}
 			>
-				{reveal ? 'Hide' : 'Show'}
+				{reveal ? t('access.keychain.hide') : t('access.keychain.show')}
 			</Button>
 		</div>
 	)

@@ -1,10 +1,13 @@
 import { ConnectWizard } from '@/components/integrations/drive/connect-wizard'
-import { DisconnectDriveModal } from '@/components/integrations/drive/disconnect-modal'
+import {
+	DisconnectDriveModal,
+	driveDisconnectCallout,
+} from '@/components/integrations/drive/disconnect-modal'
 import { FirstCallState } from '@/components/integrations/drive/first-call-state'
 import { FolderWatches } from '@/components/integrations/drive/folder-watches'
 import { McpTag } from '@/components/integrations/drive/mcp-tag'
 import { ScopeDriftBanner } from '@/components/integrations/drive/scope-drift-banner'
-import { ScopeChip, ScopeRow } from '@/components/integrations/drive/scope-row'
+import { ScopeChip, ScopeRow, driveScopeLabel } from '@/components/integrations/drive/scope-row'
 import { StatusPill, type StatusPillTone } from '@/components/integrations/drive/status-pill'
 import { ListSkeleton } from '@/components/shared/loading-skeleton'
 import { RouteError } from '@/components/shared/route-error'
@@ -15,13 +18,11 @@ import {
 	useDisconnectGoogle,
 	useIntegrations,
 } from '@/hooks/use-integrations'
-import { DRIVE_COPY } from '@/lib/drive-copy'
 import {
 	type DriveDisconnectScope,
 	connectedGoogleProviders,
 	remainingProviders,
 } from '@/lib/drive-disconnect'
-import { DRIVE_DISCONNECT_COPY } from '@/lib/drive-disconnect-copy'
 import { hasDriveIngested } from '@/lib/drive-first-call'
 import {
 	DRIVE_PROVIDER,
@@ -31,11 +32,11 @@ import {
 	deriveDriveHumans,
 	pickDriveVariant,
 } from '@/lib/drive-humans'
-import { DRIVE_WIZARD_COPY } from '@/lib/drive-wizard-copy'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { ChevronLeft } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/integrations_/google-drive')({
 	component: DriveDetail,
@@ -48,6 +49,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/settings/integration
 })
 
 function BackToIntegrations() {
+	const { t } = useTranslation('area')
 	const { workspaceId } = useWorkspace()
 	return (
 		<Button asChild variant="ghost" size="sm">
@@ -62,7 +64,7 @@ function BackToIntegrations() {
 				}}
 			>
 				<ChevronLeft aria-hidden="true" />
-				Integrations
+				{t('tools.drive.back')}
 			</Link>
 		</Button>
 	)
@@ -72,14 +74,15 @@ function BackToIntegrations() {
 // consent screen lands back here.
 const DRIVE_ORIGIN = 'google-drive'
 
-const PILL_BY_VARIANT: Record<DriveDetailVariant, { tone: StatusPillTone; label: string }> = {
-	connected: { tone: 'ok', label: DRIVE_COPY.statusPill.connected },
-	'scope-add': { tone: 'warn', label: DRIVE_COPY.statusPill.partial },
-	'needs-reconnect': { tone: 'warn', label: DRIVE_COPY.statusPill.attention },
-	'all-disconnected': { tone: 'err', label: DRIVE_COPY.statusPill.attention },
+const PILL_BY_VARIANT: Record<DriveDetailVariant, { tone: StatusPillTone; key: string }> = {
+	connected: { tone: 'ok', key: 'tools.drive.pill.connected' },
+	'scope-add': { tone: 'warn', key: 'tools.drive.pill.partial' },
+	'needs-reconnect': { tone: 'warn', key: 'tools.drive.pill.attention' },
+	'all-disconnected': { tone: 'err', key: 'tools.drive.pill.attention' },
 }
 
 function DriveDetail() {
+	const { t } = useTranslation('area')
 	const { workspaceId } = useWorkspace()
 	const { data: integrations, isLoading } = useIntegrations(workspaceId)
 	const { data: actors } = useActors(workspaceId)
@@ -146,15 +149,24 @@ function DriveDetail() {
 					/>
 					<div className="min-w-0 flex-1">
 						<div className="flex items-center gap-2">
-							<h2 className="text-lg font-semibold text-foreground">{DRIVE_COPY.pageTitle}</h2>
-							<StatusPill tone={pill.tone}>{pill.label}</StatusPill>
+							<h2 className="text-lg font-semibold text-foreground">
+								{t('tools.drive.page_title')}
+							</h2>
+							<StatusPill tone={pill.tone}>{t(pill.key)}</StatusPill>
 						</div>
 						<p className="text-sm text-muted-foreground" data-testid="drive-mline">
 							{variant === 'connected'
-								? DRIVE_COPY.connectedMline(humans.length)
+								? t('tools.drive.mline_connected', { count: humans.length })
 								: variant === 'needs-reconnect'
-									? DRIVE_COPY.needsReconnectMline(humans.length, needReconnect.length)
-									: DRIVE_COPY.scopeAddMline(humans.length, withDrive, needAdd.length)}
+									? [
+											t('tools.drive.mline_connected', { count: humans.length }),
+											t('tools.drive.mline_needs_reconnect', { count: needReconnect.length }),
+										].join(' · ')
+									: [
+											t('tools.drive.mline_on_google', { count: humans.length }),
+											t('tools.drive.mline_has_drive', { count: withDrive }),
+											t('tools.drive.mline_needs_drive', { count: needAdd.length }),
+										].join(' · ')}
 						</p>
 					</div>
 				</div>
@@ -167,15 +179,15 @@ function DriveDetail() {
 					className="rounded-md border border-error/40 bg-error/10 p-3 text-sm text-error"
 					data-testid="drive-cancelled-alert"
 				>
-					{DRIVE_WIZARD_COPY.error}
+					{t('tools.drive.wizard.error')}
 				</p>
 			)}
 
 			{variant === 'scope-add' && (
-				<p className="text-sm text-muted-foreground">{DRIVE_COPY.pageDescription}</p>
+				<p className="text-sm text-muted-foreground">{t('tools.drive.page_description')}</p>
 			)}
 			{variant === 'connected' && hasDriveIngested(integrations) && (
-				<p className="text-sm text-muted-foreground">{DRIVE_COPY.connectedDescription}</p>
+				<p className="text-sm text-muted-foreground">{t('tools.drive.connected_description')}</p>
 			)}
 
 			{done && (
@@ -184,7 +196,7 @@ function DriveDetail() {
 					aria-live="polite"
 					data-testid="post-disconnect-callout"
 				>
-					{DRIVE_DISCONNECT_COPY.callout(
+					{driveDisconnectCallout(
 						done.scope,
 						done.name,
 						remainingProviders(connectedGoogleProviders(integrations, done.email), done.scope),
@@ -215,9 +227,12 @@ function DriveDetail() {
 				<>
 					{variant === 'scope-add' && (
 						<ScopeDriftBanner
-							title={DRIVE_COPY.scopeAddBannerTitle(needAdd.length)}
-							body={DRIVE_COPY.scopeAddBannerBody(names(needAdd))}
-							ctaLabel={DRIVE_COPY.scopeAddBannerCta}
+							title={t('tools.drive.scope_add_title', { count: needAdd.length })}
+							body={t('tools.drive.scope_add_body', {
+								names: names(needAdd),
+								count: needAdd.length,
+							})}
+							ctaLabel={t('tools.drive.connect_cta')}
 							onCta={startConnect}
 							ctaPending={connect.isPending}
 							testId="scope-add-banner"
@@ -225,9 +240,9 @@ function DriveDetail() {
 					)}
 					{variant === 'needs-reconnect' && (
 						<ScopeDriftBanner
-							title={DRIVE_COPY.reconnectBannerTitle}
-							body={DRIVE_COPY.reconnectBannerBody(names(needReconnect))}
-							ctaLabel={DRIVE_COPY.reconnectBannerCta}
+							title={t('tools.drive.reconnect_title')}
+							body={t('tools.drive.reconnect_body', { names: names(needReconnect) })}
+							ctaLabel={t('tools.drive.reconnect_cta')}
 							onCta={startConnect}
 							ctaPending={connect.isPending}
 							testId="reconnect-banner"
@@ -235,7 +250,7 @@ function DriveDetail() {
 					)}
 					<ul
 						className="space-y-2"
-						aria-label="Google Drive status per human"
+						aria-label={t('tools.drive.status_aria')}
 						data-testid="scope-list"
 					>
 						{humans.map((human) => (
@@ -247,15 +262,15 @@ function DriveDetail() {
 								needsAttention={human.state !== 'connected'}
 								actionLabel={
 									human.state === 'add-drive'
-										? DRIVE_COPY.humanCta
+										? t('tools.drive.human_cta')
 										: human.state === 'needs-reconnect'
-											? DRIVE_COPY.humanReconnectCta
+											? t('tools.drive.reconnect_cta')
 											: undefined
 								}
 								onAction={startConnect}
 								actionPending={connect.isPending}
 								disconnectLabel={
-									human.driveIntegrationId ? DRIVE_DISCONNECT_COPY.disconnectCta : undefined
+									human.driveIntegrationId ? t('tools.drive.disconnect_cta') : undefined
 								}
 								onDisconnect={() => {
 									disconnect.reset()
@@ -266,7 +281,7 @@ function DriveDetail() {
 								{DRIVE_SCOPES.map((s) => (
 									<ScopeChip
 										key={s.scope}
-										label={s.label}
+										label={driveScopeLabel(s.scope, s.label)}
 										sublabel={s.sublabel}
 										state={human.grantedScopes.includes(s.scope) ? 'granted' : 'missing'}
 									/>
@@ -278,8 +293,11 @@ function DriveDetail() {
 						className="rounded-md border border-border bg-bg-surface p-3 text-xs text-muted-foreground"
 						data-testid="callout"
 					>
-						<strong className="font-medium text-foreground">{DRIVE_COPY.calloutLead}</strong>
-						{DRIVE_COPY.calloutBody}
+						<Trans
+							t={t}
+							i18nKey="tools.drive.callout_body"
+							components={{ strong: <strong className="font-medium text-foreground" /> }}
+						/>
 					</div>
 					<FolderWatches
 						nameForAccount={(account) => {

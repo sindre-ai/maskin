@@ -17,14 +17,14 @@ private extension View {
 enum OutcomeLabels {
 	static func kind(_ kind: FileContentKind) -> String {
 		switch kind {
-		case .html: "Page"
+		case .html: L10n.tr("Page")
 		case .pdf: "PDF"
-		case .markdown: "Document"
-		case .image: "Image"
-		case .text: "Text"
-		case .audio: "Audio"
+		case .markdown: L10n.tr("Document")
+		case .image: L10n.tr("Image")
+		case .text: L10n.tr("Text")
+		case .audio: L10n.tr("Audio")
 		case .video: "Video"
-		case .source, .other: "File"
+		case .source, .other: L10n.tr("File")
 		}
 	}
 }
@@ -35,8 +35,8 @@ enum OutcomePreviewState: Equatable {
 	case ready(html: String)
 	case unavailable
 
-	static let unavailableLine = "Preview not available"
-	static let openLabel = "Open"
+	static var unavailableLine: String { L10n.tr("Preview not available") }
+	static var openLabel: String { L10n.tr("Open") }
 	/// A preview still loading after this many seconds shows the file card instead.
 	static let loadingTimeout: Double = 10
 

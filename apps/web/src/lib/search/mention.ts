@@ -5,6 +5,7 @@
 
 import { SEARCH_MAX_PARTICIPANTS } from '@maskin/shared'
 import { type SearchParts, addPill, hasPill, pillValues } from './parts'
+import { st } from './t'
 import type { ParticipantOption, Vocabulary } from './vocabulary'
 
 export const MAX_MENU_ROWS = 8
@@ -85,17 +86,17 @@ const ITEM_KEYS = ['bet', 'task', 'insight']
 /** The "Search in" rows the vocabulary supports, in menu order. */
 function typeOptions(vocab: Vocabulary): TypeOption[] {
 	const label = (key: string, fallback: string) => vocab.typeLabels.get(key) ?? fallback
-	const scopes: [string, string, string, string][] = [
-		['chat', 'Chats', 'chat', 'Search only chats'],
-		['loop', 'Flows', 'flow', 'Search only flows'],
-		['agent', 'Agents', 'agent', 'Search only agents'],
-		['person', 'People', 'person', 'Search only people'],
+	const scopes: [string, string, string][] = [
+		['chat', 'Chats', 'chat'],
+		['loop', 'Flows', 'flow'],
+		['agent', 'Agents', 'agent'],
+		['person', 'People', 'person'],
 	]
-	const options: TypeOption[] = scopes.map(([key, fallback, alias, hint]) => ({
+	const options: TypeOption[] = scopes.map(([key, fallback, alias]) => ({
 		id: `type:${key}`,
 		label: label(key, fallback),
 		alias: `@${alias}`,
-		hint,
+		hint: st(`mention.hint.${key}`),
 		keys: [key],
 		needsQuery: false,
 	}))
@@ -103,9 +104,9 @@ function typeOptions(vocab: Vocabulary): TypeOption[] {
 	if (itemKeys.length > 0) {
 		options.push({
 			id: 'type:items',
-			label: 'Items',
+			label: st('mention.items'),
 			alias: '@item',
-			hint: 'Bets, tasks, insights',
+			hint: st('mention.hint.items'),
 			keys: itemKeys,
 			needsQuery: false,
 		})
@@ -114,7 +115,7 @@ function typeOptions(vocab: Vocabulary): TypeOption[] {
 		id: 'type:automation',
 		label: label('automation', 'Automations'),
 		alias: '@automation',
-		hint: 'Search only automations',
+		hint: st('mention.hint.automation'),
 		keys: ['automation'],
 		needsQuery: false,
 	})
@@ -122,13 +123,13 @@ function typeOptions(vocab: Vocabulary): TypeOption[] {
 		id: 'type:file',
 		label: label('file', 'Files'),
 		alias: '@file',
-		hint: 'Pages, images, documents',
+		hint: st('mention.hint.file'),
 		keys: ['file'],
 		needsQuery: false,
 	})
 	const fileKinds: [string, string, string][] = [
 		['file_image', '@image', 'PNG, JPG, SVG, GIF'],
-		['file_html', '@html', 'HTML files'],
+		['file_html', '@html', st('mention.hint.html')],
 		['file_document', '@pdf', 'PDF, Word, Markdown'],
 	]
 	for (const [key, alias, hint] of fileKinds) {

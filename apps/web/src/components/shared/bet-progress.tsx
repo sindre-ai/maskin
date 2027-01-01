@@ -1,10 +1,12 @@
 import { MicroHeading } from '@/components/shared/micro-heading'
 import type { BetProgress } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
+import { useTranslation } from 'react-i18next'
 
 /** "4 of 9 tasks done", the one sentence both the row bar and the page card read aloud. */
 export function betProgressLabel({ done, total }: BetProgress): string {
-	return `${done} of ${total} tasks done`
+	return i18n.t('leftovers:mergechat.betProgress.tasksDone', { done, total })
 }
 
 function pct(part: number, total: number): string {
@@ -48,20 +50,25 @@ export function BetProgressCell({
 
 /** The phone version of the row progress: one muted line under the title. */
 export function BetProgressLine({ progress }: { progress: BetProgress }) {
+	const { t } = useTranslation('leftovers')
 	if (progress.total === 0) return null
 	return (
 		<p className="text-xs leading-snug tabular-nums text-muted-foreground sm:hidden">
-			{progress.done}/{progress.total} done
+			{t('mergechat.betProgress.doneOver', { done: progress.done, total: progress.total })}
 		</p>
 	)
 }
 
 const SEGMENTS = [
-	{ key: 'done', label: 'done', className: 'bg-success' },
-	{ key: 'working', label: 'working', className: 'bg-violet' },
-	{ key: 'waiting', label: 'waiting on a person', className: 'bg-error' },
-	{ key: 'stalled', label: 'stalled', className: 'bg-warning' },
-	{ key: 'notStarted', label: 'not started', className: 'bg-muted-foreground/30' },
+	{ key: 'done', label: 'mergechat.betProgress.done', className: 'bg-success' },
+	{ key: 'working', label: 'mergechat.betProgress.working', className: 'bg-violet' },
+	{ key: 'waiting', label: 'mergechat.betProgress.waiting', className: 'bg-error' },
+	{ key: 'stalled', label: 'mergechat.betProgress.stalled', className: 'bg-warning' },
+	{
+		key: 'notStarted',
+		label: 'mergechat.betProgress.notStarted',
+		className: 'bg-muted-foreground/30',
+	},
 ] as const
 
 /**
@@ -77,14 +84,15 @@ export function BetProgressCard({
 	progress: BetProgress
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<section
 			aria-labelledby="bet-progress-heading"
 			className={cn('flex flex-col gap-2', className)}
 		>
-			<MicroHeading id="bet-progress-heading">Progress</MicroHeading>
+			<MicroHeading id="bet-progress-heading">{t('mergechat.betProgress.heading')}</MicroHeading>
 			{progress.total === 0 ? (
-				<p className="text-sm text-muted-foreground">No tasks yet</p>
+				<p className="text-sm text-muted-foreground">{t('mergechat.betProgress.noTasks')}</p>
 			) : (
 				<div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card px-4 py-3">
 					<p className="text-sm font-medium text-foreground">{betProgressLabel(progress)}</p>
@@ -108,7 +116,7 @@ export function BetProgressCard({
 							progress[key] > 0 ? (
 								<li key={key} className="flex items-center gap-1.5">
 									<span aria-hidden="true" className={cn('size-2 rounded-full', segmentClass)} />
-									{progress[key]} {label}
+									{progress[key]} {t(label)}
 								</li>
 							) : null,
 						)}

@@ -14,6 +14,7 @@ import { useObject } from '@/hooks/use-objects'
 import { cn } from '@/lib/cn'
 import { showsObjectCard, showsTextCard } from '@/lib/linked-objects'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export interface LinkedFocus {
 	kind: 'object' | 'file'
@@ -46,12 +47,13 @@ function ItemTypeLabel({ item }: { item: LinkedItem }) {
 }
 
 function ItemHeader({ item, onJump }: { item: LinkedItem; onJump: (messageId: number) => void }) {
+	const { t } = useTranslation('chats')
 	return (
 		<div className="mb-1 flex items-center justify-between gap-2">
 			<div className="flex min-w-0 items-center gap-2">
 				<ItemTypeLabel item={item} />
 				<p className="min-w-0 truncate text-xs text-muted-foreground">
-					from {item.actorName} · <RelativeTime date={item.createdAt} />
+					{t('linkedPane.from', { name: item.actorName })} · <RelativeTime date={item.createdAt} />
 				</p>
 			</div>
 			<Button
@@ -61,7 +63,7 @@ function ItemHeader({ item, onJump }: { item: LinkedItem; onJump: (messageId: nu
 				className="shrink-0"
 				onClick={() => onJump(item.messageId)}
 			>
-				Jump to message
+				{t('linkedPane.jumpToMessage')}
 			</Button>
 		</div>
 	)
@@ -180,6 +182,7 @@ export function LinkedPane({
 	onJumpToMessage,
 	className,
 }: LinkedPaneProps) {
+	const { t } = useTranslation('chats')
 	// An item that is both linked and produced shows once, as its linked card.
 	const linkedKeys = new Set(items.map((i) => `${i.kind}:${i.id}`))
 	const unlinkedObjects = producedObjects.filter((o) => !linkedKeys.has(`object:${o.entityId}`))
@@ -193,8 +196,8 @@ export function LinkedPane({
 					<Skeleton className="h-14 w-full rounded-md" />
 				) : (
 					<EmptyState
-						title="Nothing here yet"
-						description="Items and files that messages link to, or that agents produce in this chat, will appear here."
+						title={t('linkedPane.nothingHereYet')}
+						description={t('linkedPane.itemsAndFilesThatMessages')}
 					/>
 				)
 			) : (
@@ -202,7 +205,7 @@ export function LinkedPane({
 					{items.length > 0 ? (
 						// The cards here are already in the panel, so they must not offer "Show in panel".
 						<LinkedPanelContext.Provider value={null}>
-							<ul className="flex flex-col gap-3" aria-label="Linked items">
+							<ul className="flex flex-col gap-3" aria-label={t('linkedPane.linkedItems')}>
 								{items.map((item) => (
 									<LinkedItemRow
 										key={`${item.kind}:${item.id}`}

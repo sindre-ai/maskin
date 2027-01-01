@@ -9,6 +9,8 @@
  * client that drops it still shows the full light layout. Colours are the web app's own tokens
  * (apps/web/src/app.css), light in the inline styles and dark in the <style> block.
  */
+import type { UiLanguage } from '@maskin/shared'
+import { t } from '../lib/i18n/translate'
 
 export function escapeHtml(value: string): string {
 	return value
@@ -337,8 +339,8 @@ export function moreWaitingLink(url: string, label: string): string {
 }
 
 /** The two feedback links: "Was this useful? Yes · No". */
-export function feedbackLine(yesUrl: string, noUrl: string): string {
-	return `<p class="m-muted" style="margin: 0 0 6px; font-family: ${FONT}; font-size: 14px; line-height: 44px; color: ${C.muted};">Was this useful? <a class="m-lk" href="${escapeHtml(yesUrl)}" style="display: inline-block; min-height: 44px; padding: 0 8px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">Yes</a> &middot; <a class="m-lk" href="${escapeHtml(noUrl)}" style="display: inline-block; min-height: 44px; padding: 0 8px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">No</a></p>`
+export function feedbackLine(yesUrl: string, noUrl: string, language: UiLanguage = 'en'): string {
+	return `<p class="m-muted" style="margin: 0 0 6px; font-family: ${FONT}; font-size: 14px; line-height: 44px; color: ${C.muted};">${t(language, 'brief.wasUseful')} <a class="m-lk" href="${escapeHtml(yesUrl)}" style="display: inline-block; min-height: 44px; padding: 0 8px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">${t(language, 'brief.yes')}</a> &middot; <a class="m-lk" href="${escapeHtml(noUrl)}" style="display: inline-block; min-height: 44px; padding: 0 8px; font-weight: 700; color: ${BRAND.blue}; text-decoration: underline;">${t(language, 'brief.no')}</a></p>`
 }
 
 /** Footer links under the reason: "Change when · Stop these emails", each 44 px tall. */
@@ -355,6 +357,8 @@ export interface EmailLayoutInput {
 	footerNote?: string
 	/** Signed stop link for the footer. Left out for a mail about the account itself, which has no stop link. */
 	stopUrl?: string
+	/** The reader's language: the page language and the footer link text. English when left out. */
+	language?: UiLanguage
 	/** Replaces the whole footer line (footerNote and stop link) with this HTML, for the briefing mail's own footer. */
 	footerHtml?: string
 }
@@ -369,15 +373,16 @@ export function renderEmail({
 	blocks,
 	footerNote,
 	stopUrl,
+	language = 'en',
 	footerHtml,
 }: EmailLayoutInput): string {
 	// Padding after the preheader keeps the client from pulling body text into the inbox preview.
 	const hidden = `<div style="display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: ${C.page};">${escapeHtml(preheader)}${'&nbsp;&zwnj;'.repeat(40)}</div>`
 	const header = `<tr><td class="m-pad" style="padding: 0 6px 18px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td valign="middle" style="padding-right: 10px;"><a href="${HOME_URL}" style="text-decoration: none;"><img class="m-logo" src="${LOGO_URL}" width="30" height="30" alt="Maskin" border="0" style="display: block; width: 30px; height: 30px; border: 0; border-radius: 7px;"></a></td><td valign="middle" style="font-family: ${FONT}; font-size: 19px; line-height: 24px; font-weight: 700; letter-spacing: -0.02em;"><a class="m-text" href="${HOME_URL}" style="color: ${C.text}; text-decoration: none;">Maskin</a></td></tr></table></td></tr>`
-	const footer = `<tr><td class="m-pad m-muted" style="padding: 22px 6px 0; font-family: ${FONT}; font-size: 13px; line-height: 20px; color: ${C.muted};">${footerHtml ?? `${footerNote ? `${escapeHtml(footerNote)} ` : ''}${stopUrl ? `${quietLink(stopUrl, 'Stop these emails')}<br>` : footerNote ? '<br>' : ''}`}<a class="m-link" href="${HOME_URL}" style="color: ${C.muted}; text-decoration: underline;">maskin.io</a></td></tr>`
+	const footer = `<tr><td class="m-pad m-muted" style="padding: 22px 6px 0; font-family: ${FONT}; font-size: 13px; line-height: 20px; color: ${C.muted};">${footerHtml ?? `${footerNote ? `${escapeHtml(footerNote)} ` : ''}${stopUrl ? `${quietLink(stopUrl, t(language, 'layout.stop'))}<br>` : footerNote ? '<br>' : ''}`}<a class="m-link" href="${HOME_URL}" style="color: ${C.muted}; text-decoration: underline;">maskin.io</a></td></tr>`
 	return [
 		'<!doctype html>',
-		'<html lang="en">',
+		`<html lang="${language}">`,
 		'<head>',
 		'<meta charset="utf-8">',
 		'<meta name="viewport" content="width=device-width, initial-scale=1">',

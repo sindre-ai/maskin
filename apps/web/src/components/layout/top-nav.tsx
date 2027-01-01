@@ -2,6 +2,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 import { ChevronDown, MoreHorizontal } from 'lucide-react'
 import type * as React from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * v2 top navigation — the replacement for the old header/breadcrumb bar.
@@ -49,7 +50,7 @@ export function TopNav({
 	activeTabKey,
 	onTabChange,
 	filters,
-	moreLabel = 'More',
+	moreLabel,
 	menuLabel,
 	menuIcon,
 	onMoreClick,
@@ -58,6 +59,8 @@ export function TopNav({
 	className,
 	...rest
 }: TopNavProps) {
+	const { t } = useTranslation()
+	const moreText = moreLabel ?? t('nav.more')
 	return (
 		<div
 			className={cn('flex flex-none justify-center px-3 pb-1 pt-3 sm:px-6 md:px-7', className)}
@@ -89,8 +92,8 @@ export function TopNav({
 						type="button"
 						variant="outline"
 						size="icon"
-						aria-label={moreLabel}
-						title={moreLabel}
+						aria-label={moreText}
+						title={moreText}
 						onClick={onMoreClick}
 						className="h-[30px] w-[30px] rounded-lg border-border text-muted-foreground hover:border-border-strong hover:text-foreground"
 					>

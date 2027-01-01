@@ -549,7 +549,7 @@ public final class ObjectsStore {
 					phase = .failed(Self.message(error))
 				} else if !isOffline {
 					// Don't let live updates stop silently.
-					actionError = "Couldn't refresh the list. \(Self.message(error))"
+					actionError = L10n.tr("Couldn't refresh the list. {{reason}}", ["reason": Self.message(error)])
 				}
 			}
 		} while refreshQueued
@@ -928,9 +928,9 @@ public enum ObjectsQuickFilter: String, CaseIterable, Identifiable, Sendable {
 
 	public var label: String {
 		switch self {
-		case .starred: "Starred"
-		case .newThisWeek: "New last 7 days"
-		case .working: "Working now"
+		case .starred: L10n.tr("Starred")
+		case .newThisWeek: L10n.tr("New last 7 days")
+		case .working: L10n.tr("Working now")
 		}
 	}
 

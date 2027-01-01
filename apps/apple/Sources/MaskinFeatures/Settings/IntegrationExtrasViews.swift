@@ -16,15 +16,17 @@ struct AddToolServerView: View {
 	}
 
 	var body: some View {
-		WorkspacePage(title: "Add tool server") {
-			PageGroupLabel(text: "Name")
+		WorkspacePage(title: L10n.tr("Add tool server")) {
+			PageGroupLabel(text: L10n.tr("Name"))
 			PageTextField(title: "linear-mcp", text: $store.draft.name)
-			PageGroupLabel(text: "URL")
+			PageGroupLabel(text: L10n.tr("URL"))
 			PageTextField(title: "https://mcp.example.com/mcp", text: $store.draft.url, isURL: true)
-			PageGroupLabel(text: "Key (optional)")
-			PageTextField(title: "Bearer key", text: $store.draft.key, mono: true, isURL: true, secure: true)
+			PageGroupLabel(text: L10n.tr("Key (optional)"))
+			PageTextField(title: L10n.tr("Bearer key"), text: $store.draft.key, mono: true, isURL: true, secure: true)
 			PageFootnote(
-				text: "The key is stored encrypted and never shown again. No agent can use the server until you give it access.")
+				text: L10n.tr(
+						"The key is stored encrypted and never shown again. No agent can use the server until you give it access."
+					))
 			if let problem = store.draft.keyProblem { FormError(problem) }
 			if let error = store.error { FormError(error) }
 			Button("Add server") {
@@ -55,17 +57,19 @@ struct ConnectWithKeyView: View {
 	}
 
 	var body: some View {
-		WorkspacePage(title: "Connect \(store.providerName)") {
-			PageGroupLabel(text: "\(store.providerName) key")
-			PageTextField(title: "Paste your key", text: $store.key, mono: true, isURL: true, secure: true)
-			PageFootnote(text: "The key is stored encrypted and never shown again.")
+		WorkspacePage(title: L10n.tr("Connect {{name}}", ["name": store.providerName])) {
+			PageGroupLabel(text: L10n.tr("{{name}} key", ["name": store.providerName]))
+			PageTextField(title: L10n.tr("Paste your key"), text: $store.key, mono: true, isURL: true, secure: true)
+			PageFootnote(text: L10n.tr("The key is stored encrypted and never shown again."))
 			if store.takesProject {
-				PageGroupLabel(text: "Project id (optional)")
-				PageTextField(title: "For example 12345", text: $store.projectID, mono: true)
+				PageGroupLabel(text: L10n.tr("Project id (optional)"))
+				PageTextField(title: L10n.tr("For example 12345"), text: $store.projectID, mono: true)
 				PageFootnote(
 					text: store.projectIDIsValid
-						? "Agents start in this project. Leave it empty to use the one PostHog picks. You can find the number in the PostHog address after /project/."
-						: "The project id is a number, like 12345.")
+						? L10n.tr(
+							"Agents start in this project. Leave it empty to use the one PostHog picks. You can find the number in the PostHog address after /project/."
+						)
+						: L10n.tr("The project id is a number, like 12345."))
 			}
 			if let error = store.error { FormError(error) }
 			Button("Connect") {
@@ -94,19 +98,21 @@ struct ClaudeAccountView: View {
 	}
 
 	var body: some View {
-		WorkspacePage(title: "Import from Claude") {
+		WorkspacePage(title: L10n.tr("Import from Claude")) {
 			switch store.phase {
 			case .loaded(let status):
 				if status.slots.isEmpty {
-					PageStatus(text: "No Claude subscription is connected.")
+					PageStatus(text: L10n.tr("No Claude subscription is connected."))
 				} else {
-					PageGroupLabel(text: "Account")
+					PageGroupLabel(text: L10n.tr("Account"))
 					PageCard(rows: status.slots.map(row))
 				}
 				PageFootnote(
-					text: "Agents run on your Claude plan, so their work does not draw on credits. Importing needs the Claude sign-in from a computer.")
+					text: L10n.tr(
+						"Agents run on your Claude plan, so their work does not draw on credits. Importing needs the Claude sign-in from a computer."
+					))
 			case .failed(let message): PageStatus(text: message)
-			default: PageStatus(text: "Loading your Claude account")
+			default: PageStatus(text: L10n.tr("Loading your Claude account"))
 			}
 		}
 		.task { await store.load() }
@@ -117,6 +123,8 @@ struct ClaudeAccountView: View {
 		PageRowModel(
 			id: slot.id, title: slot.title,
 			subtitle: slot.nickname?.isEmpty == false ? slot.planLabel : nil,
-			accessory: .state(slot.isFailing ? PageState("Needs attention", .notice) : PageState("Connected", .active)))
+			accessory: .state(
+				slot.isFailing
+					? PageState(L10n.tr("Needs attention"), .notice) : PageState(L10n.tr("Connected"), .active)))
 	}
 }

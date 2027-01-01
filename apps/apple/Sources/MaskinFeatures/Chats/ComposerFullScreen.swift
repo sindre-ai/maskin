@@ -30,7 +30,7 @@ struct ComposerFullScreen: View {
 	@State private var sendPending = false
 	@State private var sentCount = 0
 
-	static let placeholder = "Write or paste your message…"
+	static var placeholder: String { L10n.tr("Write or paste your message…") }
 
 	var body: some View {
 		NavigationStack {
@@ -95,7 +95,7 @@ struct ComposerFullScreen: View {
 			) { send() }
 			.disabled(!enabled)
 			.opacity(enabled ? 1 : 0.35)
-			.accessibilityHint(sendHint ?? "")
+			.accessibilityHint(sendHint.map { L10n.tr($0) } ?? "")
 		}
 	}
 

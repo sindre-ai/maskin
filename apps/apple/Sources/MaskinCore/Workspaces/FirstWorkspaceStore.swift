@@ -20,7 +20,7 @@ public final class FirstWorkspaceStore {
 	/// same write to the server rather than a second workspace.
 	@ObservationIgnored private var pendingKey: (name: String, key: String)?
 
-	static let offlineMessage = "You're offline. Connect to the internet to create a workspace."
+	static var offlineMessage: String { L10n.tr("You're offline. Connect to the internet to create a workspace.") }
 
 	public init(
 		api: any WorkspaceAdminAPI, isOnline: @escaping @Sendable () -> Bool = { true },
@@ -62,7 +62,7 @@ public final class FirstWorkspaceStore {
 			error = e.message
 		} catch {
 			self.error = RemoteFailure.describe(error).isOffline
-				? Self.offlineMessage : "Couldn't create the workspace. Try again."
+				? Self.offlineMessage : L10n.tr("Couldn't create the workspace. Try again.")
 		}
 		return false
 	}

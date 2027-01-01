@@ -26,6 +26,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { Plus, Store } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 import { NavUser } from './nav-user'
 import { SidebarActivity } from './sidebar-activity'
 import { SidebarNavItem } from './sidebar-nav-item'
@@ -46,6 +47,7 @@ const marketplaceItem: NavItemDef = {
 }
 
 export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
+	const { t } = useTranslation()
 	const { workspaceId } = useWorkspace()
 	const hasObjectTypes = useHasObjectsNavItem()
 	// The badge counts what the For You page lists (the Chief of Staff's curated items),
@@ -75,8 +77,8 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
 					    controls sharing one accessible name is ambiguous to a screen
 					    reader (and to any role-based query). */}
 					<SidebarTrigger
-						aria-label="Collapse sidebar"
-						title="Collapse sidebar"
+						aria-label={t('nav.collapseSidebar')}
+						title={t('nav.collapseSidebar')}
 						className="size-[30px] shrink-0 rounded-lg text-muted-foreground hover:text-foreground group-data-[collapsible=icon]:hidden"
 					/>
 				</div>
@@ -120,11 +122,11 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
 							to="/$workspaceId/chats/new"
 							params={{ workspaceId }}
 							search={{}}
-							aria-label="New chat"
-							title="New chat"
+							aria-label={t('nav.newChat')}
+							title={t('nav.newChat')}
 						>
 							<Plus size={17} strokeWidth={2.4} aria-hidden />
-							<span className="group-data-[collapsible=icon]:hidden">New chat</span>
+							<span className="group-data-[collapsible=icon]:hidden">{t('nav.newChat')}</span>
 						</Link>
 					</Button>
 				</SidebarGroup>

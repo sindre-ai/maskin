@@ -18,15 +18,15 @@ public enum ObjectTypeCatalog {
 	/// "Bets", "People", "Knowledge"; a custom type uses its display name with a plain "s".
 	public static func pluralLabel(for type: String, displayName: String? = nil) -> String {
 		switch canonical(type) {
-		case "bet": return "Bets"
-		case "insight": return "Insights"
-		case "task": return "Tasks"
-		case "knowledge": return "Knowledge"
-		case "doc", "file", "document": return "Docs"
-		case "person": return "People"
-		case "company": return "Companies"
-		case "article": return "Articles"
-		case "meeting": return "Meetings"
+		case "bet": return L10n.tr("Bets")
+		case "insight": return L10n.tr("Insights")
+		case "task": return L10n.tr("Tasks")
+		case "knowledge": return L10n.tr("Knowledge")
+		case "doc", "file", "document": return L10n.tr("Docs")
+		case "person": return L10n.tr("People")
+		case "company": return L10n.tr("Companies")
+		case "article": return L10n.tr("Articles")
+		case "meeting": return L10n.tr("Meetings")
 		default:
 			let base = displayName ?? type.replacingOccurrences(of: "_", with: " ").capitalized
 			return base.hasSuffix("s") ? base : base + "s"
@@ -71,13 +71,13 @@ public enum ObjectsScope: Hashable, Sendable, Codable {
 	/// The large title: "Objects", "Insights", "Needs you"…
 	public func title(schema: ObjectsSchema, savedViewName: (String) -> String? = { _ in nil }) -> String {
 		switch self {
-		case .needsYou: "Needs you"
-		case .all: "Items"
-		case .favourites: "Favourites"
+		case .needsYou: L10n.tr("Needs you")
+		case .all: L10n.tr("Items")
+		case .favourites: L10n.tr("Favourites")
 		case .type(let type):
 			ObjectTypeCatalog.pluralLabel(for: type, displayName: schema.displayName(for: type))
-		case .saved(let id): savedViewName(id) ?? "Saved view"
-		case .files: "Files"
+		case .saved(let id): savedViewName(id) ?? L10n.tr("Saved view")
+		case .files: L10n.tr("Files")
 		}
 	}
 

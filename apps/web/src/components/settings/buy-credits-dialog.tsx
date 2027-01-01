@@ -19,6 +19,7 @@ import {
 	formatKroner,
 } from '@maskin/shared'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface BuyCreditsDialogProps {
 	open: boolean
@@ -28,6 +29,7 @@ interface BuyCreditsDialogProps {
 
 /** The amount being bought is the one place a kroner figure is shown: it is a price, not usage. */
 export function BuyCreditsDialog({ open, onOpenChange, workspaceId }: BuyCreditsDialogProps) {
+	const { t } = useTranslation('area')
 	const buyCredits = useBuyCredits(workspaceId)
 	const [amount, setAmount] = useState<number>(CREDIT_TOPUP_PRESETS_DKK[1])
 
@@ -64,11 +66,8 @@ export function BuyCreditsDialog({ open, onOpenChange, workspaceId }: BuyCredits
 		<ResponsiveDialog open={open} onOpenChange={onOpenChange}>
 			<ResponsiveDialogContent>
 				<ResponsiveDialogHeader>
-					<ResponsiveDialogTitle>Buy a top-up</ResponsiveDialogTitle>
-					<ResponsiveDialogDescription>
-						Add more usage whenever you need it. It is used once your plan's included usage runs
-						out, and it is added as soon as the payment goes through.
-					</ResponsiveDialogDescription>
+					<ResponsiveDialogTitle>{t('billing.buy.title')}</ResponsiveDialogTitle>
+					<ResponsiveDialogDescription>{t('billing.buy.description')}</ResponsiveDialogDescription>
 				</ResponsiveDialogHeader>
 
 				<div className="space-y-3">
@@ -88,7 +87,7 @@ export function BuyCreditsDialog({ open, onOpenChange, workspaceId }: BuyCredits
 
 					<div>
 						<Label htmlFor="credit-amount" className="mb-1">
-							Amount (kr)
+							{t('billing.buy.amountLabel')}
 						</Label>
 						<Input
 							id="credit-amount"
@@ -101,14 +100,14 @@ export function BuyCreditsDialog({ open, onOpenChange, workspaceId }: BuyCredits
 							className={cn(!valid && 'border-error')}
 						/>
 						<p className="mt-1 text-xs text-muted-foreground">
-							At least {formatKroner(CREDIT_TOPUP_MIN_DKK)}, excluding VAT.
+							{t('billing.buy.minimum', { amount: formatKroner(CREDIT_TOPUP_MIN_DKK) })}
 						</p>
 					</div>
 
 					<FormError
 						error={
 							buyCredits.isError
-								? (buyCredits.error?.message ?? 'Could not start checkout.')
+								? (buyCredits.error?.message ?? t('billing.error.checkout'))
 								: undefined
 						}
 					/>
@@ -120,14 +119,14 @@ export function BuyCreditsDialog({ open, onOpenChange, workspaceId }: BuyCredits
 						onClick={() => onOpenChange(false)}
 						disabled={buyCredits.isPending}
 					>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button onClick={handleBuy} disabled={!valid || buyCredits.isPending}>
 						{buyCredits.isPending
-							? 'Redirecting…'
+							? t('billing.buy.redirecting')
 							: valid
-								? `Buy ${formatKroner(amount)}`
-								: 'Buy top-up'}
+								? t('billing.buy.buyAmount', { amount: formatKroner(amount) })
+								: t('billing.buy.buy')}
 					</Button>
 				</ResponsiveDialogFooter>
 			</ResponsiveDialogContent>

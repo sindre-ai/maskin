@@ -25,7 +25,7 @@ public enum LiveMeetingRequest: Identifiable {
 extension LiveMeetingRequest {
 	/// The Live button's accessibility label.
 	var buttonLabel: String {
-		if case .dailyBriefing = self { "Live briefing" } else { "Live" }
+		if case .dailyBriefing = self { L10n.tr("Live briefing") } else { L10n.tr("Live") }
 	}
 }
 

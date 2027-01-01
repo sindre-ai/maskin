@@ -23,7 +23,7 @@ struct ObjectSessionActions {
 enum ObjectSessionCopy {
 	/// "Developer is thinking"; without a resolvable agent, "An agent is thinking". Same words as web.
 	static func thinkingTitle(agentName: String?) -> String {
-		agentName.map { "\($0) is thinking" } ?? "An agent is thinking"
+		agentName.map { L10n.tr("{{name}} is thinking", ["name": $0]) } ?? L10n.tr("An agent is thinking")
 	}
 
 	/// "12s" under a minute, then "1m 5s"; nil before the session has a start time.
@@ -35,23 +35,23 @@ enum ObjectSessionCopy {
 
 	/// "Forge asks:"; without a name, "Open question:" (web's words).
 	static func askLead(askedBy: String?) -> String {
-		guard let askedBy, !askedBy.isEmpty else { return "Open question:" }
-		return "\(askedBy) asks:"
+		guard let askedBy, !askedBy.isEmpty else { return L10n.tr("Open question:") }
+		return L10n.tr("{{name}} asks:", ["name": askedBy])
 	}
 
 	/// The words before the age in "Spawned by Forge, 2h ago".
 	static func spawnedBy(agentName: String?) -> String {
-		"Spawned by \(agentName ?? "an agent")"
+		L10n.tr("Spawned by {{name}}", ["name": agentName ?? L10n.tr("an agent")])
 	}
 
 	/// "Developer stopped: 403 from Search Console"; the server's reason or a plain fallback.
 	static func failedTitle(agentName: String?, reason: String?) -> String {
-		let who = agentName ?? "The agent"
-		guard let reason, !reason.isEmpty else { return "\(who) stopped" }
-		return "\(who) stopped: \(reason)"
+		let who = agentName ?? L10n.tr("The agent")
+		guard let reason, !reason.isEmpty else { return L10n.tr("{{who}} stopped", ["who": who]) }
+		return L10n.tr("{{who}} stopped: {{reason}}", ["who": who, "reason": reason])
 	}
 
-	static let failedFallback = "The run ended before it finished."
+	static var failedFallback: String { L10n.tr("The run ended before it finished.") }
 
 	/// A failed card shows only for a failed last session with nothing running now.
 	static func showsFailed(_ session: ObjectSession?, hasActiveSession: Bool) -> Bool {
@@ -81,7 +81,7 @@ struct FailedSessionBanner: View {
 				.fixedSize(horizontal: false, vertical: true)
 			HStack(spacing: MaskinSpace.s8) {
 				if let retry = actions.onRetry {
-					Button(actions.isRetrying ? "Retrying…" : "Retry") { retry(session) }
+					Button(actions.isRetrying ? L10n.tr("Retrying…") : L10n.tr("Retry")) { retry(session) }
 						.disabled(actions.isRetrying)
 						.foregroundStyle(MaskinColor.sigInk)
 				}
@@ -108,10 +108,10 @@ struct ObjectOriginPanel: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 			if let chat = origin.chatId, let openChat = actions.onOpenChat {
-				row("Chat", symbol: "message") { openChat(chat) }
+				row(L10n.tr("Chat"), symbol: "message") { openChat(chat) }
 			}
 			if let open = actions.onOpenOriginSession {
-				row("Session", symbol: "terminal") { open(origin) }
+				row(L10n.tr("Session"), symbol: "terminal") { open(origin) }
 			}
 			Text("Written by the system. Not editable.")
 				.maskinText(.caption).foregroundStyle(MaskinColor.ink5)
@@ -152,21 +152,22 @@ enum ObjectComposerMode: Equatable {
 
 	/// The comment box's own words: "Type / for commands or @ to mention", shorter on a phone.
 	static func commentPlaceholder(compact: Bool) -> String {
-		compact ? "Type / or @" : "Type / for commands or @ to mention"
+		compact ? L10n.tr("Type / or @") : L10n.tr("Type / for commands or @ to mention")
 	}
 
 	/// "Comment", "Message Forge"; on a phone in message mode just "Message".
 	static func chipTitle(_ mode: ObjectComposerMode, agentName: String, compact: Bool) -> String {
 		switch mode {
-		case .comment: "Comment"
-		case .message: compact ? "Message" : "Message \(agentName)"
+		case .comment: L10n.tr("Comment")
+		case .message: compact ? L10n.tr("Message") : L10n.tr("Message {{name}}", ["name": agentName])
 		}
 	}
 
 	/// In message mode the field reads "Message Forge" ("Message" on a phone, where the chip is as short).
 	func placeholder(commentPlaceholder: String, agentName: String?, compact: Bool = false) -> String {
 		switch (self, agentName) {
-		case (.message, let name?): return compact ? "Message" : "Message \(name)"
+		case (.message, let name?):
+			return compact ? L10n.tr("Message") : L10n.tr("Message {{name}}", ["name": name])
 		default: return commentPlaceholder
 		}
 	}
@@ -181,8 +182,8 @@ struct ObjectComposerModeChip: View {
 
 	var body: some View {
 		Menu {
-			choice("Comment", .comment)
-			choice("Message \(agentName)", .message)
+			choice(L10n.tr("Comment"), .comment)
+			choice(L10n.tr("Message {{name}}", ["name": agentName]), .message)
 		} label: {
 			HStack(spacing: MaskinSpace.s2) {
 				Text(ObjectComposerMode.chipTitle(mode, agentName: agentName, compact: compact))
@@ -218,8 +219,8 @@ struct ObjectComposerModeToggle: View {
 
 	var body: some View {
 		HStack(spacing: MaskinSpace.s3) {
-			pill("Comment", .comment)
-			pill("Message \(agentName)", .message)
+			pill(L10n.tr("Comment"), .comment)
+			pill(L10n.tr("Message {{name}}", ["name": agentName]), .message)
 			Spacer(minLength: 0)
 		}
 		.padding(.horizontal, MaskinSpace.s5)

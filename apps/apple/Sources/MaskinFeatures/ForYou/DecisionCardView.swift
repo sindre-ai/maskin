@@ -260,7 +260,7 @@ struct DecisionCardView: View {
 			.buttonStyle(.maskinPressed)
 			.disabled(actions.open == nil)
 			.accessibilityLabel(title)
-			.accessibilityHint(actions.open == nil ? "" : "Opens \(title)")
+			.accessibilityHint(actions.open == nil ? "" : L10n.tr("Opens {{title}}", ["title": title]))
 		}
 	}
 
@@ -294,9 +294,11 @@ struct DecisionCardView: View {
 	@ViewBuilder private var statusChips: some View {
 		if isWaiting || shownUrgency != nil || entry.backFromLater {
 			HStack(spacing: MaskinSpace.s3) {
-				if entry.backFromLater { chip("Back again", hot: false, dot: false) }
+				if entry.backFromLater { chip(L10n.tr("Back again"), hot: false, dot: false) }
 				if isWaiting {
-					chip("Waiting for \(agent?.name ?? sender ?? "an agent")", hot: false, dot: true)
+					chip(
+						L10n.tr("Waiting for {{name}}", ["name": agent?.name ?? sender ?? L10n.tr("an agent")]),
+						hot: false, dot: true)
 				} else if let urgency = shownUrgency {
 					chip(urgency.text, hot: urgency.isHot, dot: true)
 				}
@@ -464,7 +466,8 @@ struct DecisionCardView: View {
 		.focusEffectDisabled()
 		.maskinHover(.fill, cornerRadius: MaskinRadius.card2xl)
 		.disabled(isHeldBack(option))
-		.accessibilityLabel(option.recommended ? "\(option.label), recommended" : option.label)
+		.accessibilityLabel(
+			option.recommended ? L10n.tr("{{label}}, recommended", ["label": option.label]) : option.label)
 		.accessibilityHint(
 			isHeldBack(option) ? (unsentEditNote ?? "") : option.consequences.joined(separator: ". "))
 	}
@@ -526,7 +529,7 @@ struct DecisionCardView: View {
 				MaskinComposer(
 					model: model,
 					config: MaskinComposerConfig(
-						placeholder: "Message \(whoName)",
+						placeholder: L10n.tr("Message {{name}}", ["name": whoName]),
 						suggestions: { chief.suggestions(for: $0, excluding: Set(model.mentions.map(\.id))) },
 						inConversation: [], roster: runtime?.mentionRoster()?.roster,
 						onFocusChange: { composerFocused = $0 }),
@@ -550,7 +553,7 @@ struct DecisionCardView: View {
 			onSend: sendReply)
 	}
 
-	private var replyPrompt: String { "Message" }
+	private var replyPrompt: String { L10n.tr("Message") }
 
 	private func sendReply() {
 		let text = fallbackComposer.trimmedText
@@ -591,9 +594,10 @@ struct DecisionCardView: View {
 	private func doneReceipt(_ record: DecisionRecord) -> some View {
 		let title: String
 		switch record.kind {
-		case .option(let label): title = "You chose \(label)"
-		case .reply: title = sender.map { "Reply sent to \($0)" } ?? "Reply sent"
-		case .dismissed: title = "Marked as read"
+		case .option(let label): title = L10n.tr("You chose {{label}}", ["label": label])
+		case .reply:
+			title = sender.map { L10n.tr("Reply sent to {{name}}", ["name": $0]) } ?? L10n.tr("Reply sent")
+		case .dismissed: title = L10n.tr("Marked as read")
 		}
 		let sending: Bool = {
 			if case .sending = record.phase { return true }
@@ -670,10 +674,10 @@ struct DecisionCardView: View {
 		var label = ""
 		switch record.kind {
 		case .option(let option): label = option
-		case .reply: label = "Your reply"
-		case .dismissed: label = "Mark read"
+		case .reply: label = L10n.tr("Your reply")
+		case .dismissed: label = L10n.tr("Mark read")
 		}
-		return "Queued offline \u{2014} \(label) sends when you\u{2019}re back."
+		return L10n.tr("Queued offline \u{2014} {{label}} sends when you\u{2019}re back.", ["label": label])
 	}
 
 	private func queuedNote(_ record: DecisionRecord) -> some View {
@@ -754,11 +758,12 @@ extension DecisionCardView {
 	/// The status dot and word: why it is urgent, "Update", "Waiting for X", "Back again". A plain ask
 	/// carries no word: the section header already says "Needs you".
 	fileprivate var rowStatus: (text: String?, hot: Bool)? {
-		if entry.backFromLater { return ("Back again", true) }
+		if entry.backFromLater { return (L10n.tr("Back again"), true) }
 		switch entry.bucket {
 		case .needs: return shownUrgency.map { ($0.shownText, $0.isHot) }
-		case .fyi: return ("Update", false)
-		case .waiting: return ("Waiting for \(agent?.name ?? sender ?? "an agent")", false)
+		case .fyi: return (L10n.tr("Update"), false)
+		case .waiting:
+			return (L10n.tr("Waiting for {{name}}", ["name": agent?.name ?? sender ?? L10n.tr("an agent")]), false)
 		case .done: return nil
 		}
 	}
@@ -773,7 +778,7 @@ extension DecisionCardView {
 		if !statusStatesAge, let date = card.latestActivityAt ?? card.mention?.createdAt {
 			parts.append(RelativeTimeFormatter.string(for: date, now: now, style: .relative))
 		}
-		if !isExpanded, hasReplyDraft { parts.append("Draft kept") }
+		if !isExpanded, hasReplyDraft { parts.append(L10n.tr("Draft kept")) }
 		return parts.joined(separator: " \u{00B7} ")
 	}
 
@@ -829,7 +834,7 @@ extension DecisionCardView {
 					}
 				} label: { label }
 				.buttonStyle(.maskinPressed)
-				.accessibilityHint(isExpanded ? "Shows less" : "Shows the options")
+				.accessibilityHint(L10n.tr(isExpanded ? "Shows less" : "Shows the options"))
 			} else {
 				label
 			}
@@ -953,27 +958,28 @@ extension DecisionCardView.Actions {
 		let agent = store.agent(of: card)?.name ?? store.senderName(of: card)
 		func announce(_ text: String) { AccessibilityNotification.Announcement(text).post() }
 		func receipt(_ label: String) -> String {
-			agent.map { "\(label) \u{00B7} \($0) carries on." } ?? "\(label) \u{00B7} sent."
+			agent.map { L10n.tr("{{label}} \u{00B7} {{agent}} carries on.", ["label": label, "agent": $0]) }
+				?? L10n.tr("{{label}} \u{00B7} sent.", ["label": label])
 		}
 		var actions = Self()
 		actions.choose = { option in
 			MaskinHaptics.play(.success)
 			withAnimation(MaskinMotion.standard) { store.choose(option, on: card) }
-			announce("You chose \(option.label). Undo is available for a few seconds.")
+			announce(L10n.tr("You chose {{label}}. Undo is available for a few seconds.", ["label": option.label]))
 			offerUndo?(receipt(option.label)) { withAnimation(MaskinMotion.standard) { _ = store.undo(card) } }
 		}
 		actions.actOnDraft = { draft, action in
 			let queued = store.actOnDraft(draft, action: action, on: card)
 			if queued {
 				MaskinHaptics.play(.success)
-				announce(action == .send ? "Told the agent to send it." : "Skipped.")
+				announce(L10n.tr(action == .send ? "Told the agent to send it." : "Skipped."))
 			}
 			return queued
 		}
 		actions.reply = { text in
 			MaskinHaptics.play(.light)
 			withAnimation(MaskinMotion.standard) { store.reply(text, on: card) }
-			announce("Reply sent.")
+			announce(L10n.tr("Reply sent."))
 		}
 		actions.undo = {
 			MaskinHaptics.play(.selection)
@@ -982,7 +988,7 @@ extension DecisionCardView.Actions {
 		actions.dismiss = {
 			MaskinHaptics.play(.selection)
 			withAnimation(MaskinMotion.standard) { store.dismiss(card) }
-			offerUndo?("Marked read \u{2014} it stays on the timeline.") {
+			offerUndo?(L10n.tr("Marked read \u{2014} it stays on the timeline.")) {
 				withAnimation(MaskinMotion.standard) { _ = store.undo(card) }
 			}
 		}

@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import './app.css'
 import { initBackNavTracker } from './lib/back-nav-tracker'
 import { initFaro, setFaroView } from './lib/faro'
+import { i18nReady } from './lib/i18n'
 import { consumeMagicLink } from './lib/magic-link'
 import { initPosthog } from './lib/posthog'
 import { queryClient } from './lib/query'
@@ -52,13 +53,16 @@ declare module '@tanstack/react-router' {
 	}
 }
 
-// biome-ignore lint/style/noNonNullAssertion: root element is guaranteed to exist in index.html
-createRoot(document.getElementById('root')!).render(
-	<StrictMode>
-		<ThemeProvider>
-			<QueryClientProvider client={queryClient}>
-				<RouterProvider router={router} />
-			</QueryClientProvider>
-		</ThemeProvider>
-	</StrictMode>,
-)
+// Wait for the first language (a small chunk when Danish) so the first paint is already right.
+void i18nReady.then(() => {
+	// biome-ignore lint/style/noNonNullAssertion: root element is guaranteed to exist in index.html
+	createRoot(document.getElementById('root')!).render(
+		<StrictMode>
+			<ThemeProvider>
+				<QueryClientProvider client={queryClient}>
+					<RouterProvider router={router} />
+				</QueryClientProvider>
+			</ThemeProvider>
+		</StrictMode>,
+	)
+})

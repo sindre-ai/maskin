@@ -20,12 +20,13 @@ import { EMPTY_CHAT_SELECTION } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
 import { getTypeColor } from '@/lib/constants'
 import { formatSize } from '@/lib/file-utils'
+import i18n from '@/lib/i18n'
 import { useDraft } from '@/lib/pending-comments-context'
 import type { TagValue } from '@/lib/tag-input-model'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
 import { COMMENT_MAX_ATTACHMENTS, COMMENT_MAX_LENGTH } from '@maskin/shared'
 import { ArrowUp, AtSign, Box, Mic, Paperclip, Plus, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../shared/actor-avatar'
 import { UploadProgress } from '../shared/upload-progress'
 
@@ -110,6 +111,7 @@ const COUNTER_VISIBILITY_THRESHOLD = 0.9
  * they can see where comments go without being offered a post that would fail.
  */
 export function CommentInput(props: CommentInputProps) {
+	const { t } = useTranslation('objects')
 	const canWrite = useCanWrite()
 	if (!canWrite) {
 		return (
@@ -117,8 +119,8 @@ export function CommentInput(props: CommentInputProps) {
 				<Textarea
 					disabled
 					rows={1}
-					aria-label="Comment"
-					placeholder={VIEWER_READ_ONLY_MESSAGE}
+					aria-label={t('related.comments.input.comment')}
+					placeholder={t('related.comments.input.viewerReadOnly')}
 					className="min-h-[36px] w-full resize-none text-sm"
 				/>
 			</ViewerTooltip>
@@ -147,6 +149,7 @@ function CommentInputForm({
 	submitLabel,
 	touchTargets,
 }: CommentInputProps) {
+	const { t } = useTranslation('objects')
 	const isBar = variant === 'bar'
 	const actor = getStoredActor()
 	const createComment = useCreateComment(workspaceId, objectId)
@@ -204,19 +207,22 @@ function CommentInputForm({
 		),
 	)
 
-	const handleObjectPicked = useCallback((result: SlashPickerResult) => {
-		if (result.kind === 'object') {
-			const picked = {
-				id: result.ref.id,
-				title: result.ref.title?.trim() || 'Untitled',
-				type: result.ref.type ?? 'object',
+	const handleObjectPicked = useCallback(
+		(result: SlashPickerResult) => {
+			if (result.kind === 'object') {
+				const picked = {
+					id: result.ref.id,
+					title: result.ref.title?.trim() || t('related.comments.input.untitled'),
+					type: result.ref.type ?? 'object',
+				}
+				setReferences((prev) => (prev.some((r) => r.id === picked.id) ? prev : [...prev, picked]))
+			} else if (result.kind === 'agent' && result.ref.name) {
+				tagRef.current?.insertTag({ id: result.ref.id, name: result.ref.name })
 			}
-			setReferences((prev) => (prev.some((r) => r.id === picked.id) ? prev : [...prev, picked]))
-		} else if (result.kind === 'agent' && result.ref.name) {
-			tagRef.current?.insertTag({ id: result.ref.id, name: result.ref.name })
-		}
-		setObjectPickerOpen(false)
-	}, [])
+			setObjectPickerOpen(false)
+		},
+		[t],
+	)
 
 	// Opens the same picker the field opens when you type "@": one mention path.
 	// It waits for the menu to close and decide where focus goes, then takes focus
@@ -453,7 +459,7 @@ function CommentInputForm({
 							'size-8 shrink-0 rounded-full text-muted-foreground',
 							touchTargets && 'max-md:size-11',
 						)}
-						aria-label="Add a file, item, or mention"
+						aria-label={t('related.comments.input.addMenu')}
 					>
 						<Plus size={15} aria-hidden />
 					</Button>
@@ -475,7 +481,7 @@ function CommentInputForm({
 						onSelect={() => fileInputRef.current?.click()}
 					>
 						<Paperclip size={15} aria-hidden />
-						Attach a file
+						{t('related.comments.input.attachFile')}
 					</DropdownMenuItem>
 					<DropdownMenuItem
 						// Opened on the next tick: the menu closes first, and its
@@ -484,11 +490,11 @@ function CommentInputForm({
 						onSelect={() => window.setTimeout(() => setObjectPickerOpen(true), 0)}
 					>
 						<Box size={15} aria-hidden />
-						Reference an item
+						{t('related.comments.input.referenceItem')}
 					</DropdownMenuItem>
 					<DropdownMenuItem onSelect={startMention}>
 						<AtSign size={15} aria-hidden />
-						Mention an agent
+						{t('related.comments.input.mentionAgent')}
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>
@@ -525,16 +531,19 @@ function CommentInputForm({
 			aria-label={
 				showDictate
 					? dictation.transcribing
-						? 'Transcribing'
+						? t('related.comments.input.transcribing')
 						: dictation.recording
-							? 'Stop dictating'
-							: 'Dictate a comment'
-					: (submitLabel ?? 'Send comment')
+							? t('related.comments.input.stopDictating')
+							: t('related.comments.input.dictate')
+					: (submitLabel ?? t('related.comments.input.sendComment'))
 			}
 			title={
 				showDictate
 					? undefined
-					: (submitLabel ?? (isUploadingAny ? 'Send (uploads continue in background)' : 'Send'))
+					: (submitLabel ??
+						(isUploadingAny
+							? t('related.comments.input.sendUploads')
+							: t('related.comments.input.send')))
 			}
 		>
 			{showDictate ? (
@@ -567,7 +576,11 @@ function CommentInputForm({
 					/>
 					{!isBar && (
 						<span className="font-mono text-[8px] font-bold uppercase tracking-[0.09em] text-muted-foreground">
-							{ref.type}
+							{i18n
+								.t([`shared:objectType.${ref.type}`, `objects:objectType.${ref.type}`], {
+									defaultValue: ref.type,
+								})
+								.toLowerCase()}
 						</span>
 					)}
 					<span
@@ -580,7 +593,7 @@ function CommentInputForm({
 					</span>
 					<button
 						type="button"
-						aria-label={`Remove reference to ${ref.title}`}
+						aria-label={t('related.comments.input.removeReference', { title: ref.title })}
 						onClick={() => setReferences((prev) => prev.filter((r) => r.id !== ref.id))}
 						className={cn(
 							'transition-colors',
@@ -647,7 +660,7 @@ function CommentInputForm({
 										<button
 											type="button"
 											onClick={() => draft.remove(file.tempId)}
-											aria-label={`Remove ${file.name}`}
+											aria-label={t('related.comments.input.removeFile', { name: file.name })}
 											className="text-muted-foreground hover:text-foreground"
 										>
 											<X size={12} />
@@ -664,10 +677,12 @@ function CommentInputForm({
 								selfActorId={actor.id}
 								initialSegments={initialText ? [{ kind: 'text', text: initialText }] : []}
 								handleRef={setTagHandle}
-								ariaLabel="Comment"
+								ariaLabel={t('related.comments.input.comment')}
 								placeholder={
 									placeholder ??
-									(isMobile ? 'Write a comment...' : 'Write a comment... Use @ to mention an agent')
+									(isMobile
+										? t('related.comments.input.placeholderMobile')
+										: t('related.comments.input.placeholder'))
 								}
 								className={cn(
 									// Collect mode sits in a narrow panel where the longer placeholder wraps to two lines.
@@ -694,7 +709,10 @@ function CommentInputForm({
 					{!isBar && (
 						// Under the round box, as under the chat box: keys and who reads it, not inside it.
 						<p className="mt-1.5 truncate px-3 text-xs text-muted-foreground">
-							{hint ?? (isMobile ? 'Tap ↑ to send' : 'Enter to send · @ to mention · + to attach')}
+							{hint ??
+								(isMobile
+									? t('related.comments.input.hintMobile')
+									: t('related.comments.input.hint'))}
 						</p>
 					)}
 					{showCounter && (

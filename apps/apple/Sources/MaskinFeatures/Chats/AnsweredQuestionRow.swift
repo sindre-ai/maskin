@@ -36,8 +36,8 @@ struct AnsweredQuestionRow: View {
 	/// "Staging, recommended, chosen": the flag speaks for the tag, which VoiceOver skips.
 	private static func optionSpoken(_ option: ChatQuestionItem.Option, chosen: Bool) -> String {
 		var parts = [option.label]
-		if option.recommended { parts.append("recommended") }
-		if chosen { parts.append("chosen") }
+		if option.recommended { parts.append(L10n.tr("recommended")) }
+		if chosen { parts.append(L10n.tr("chosen")) }
 		return parts.joined(separator: ", ")
 	}
 
@@ -48,10 +48,16 @@ struct AnsweredQuestionRow: View {
 
 	/// "Answered by you at 14:03", "Answered by Sigrid at 14:03" or "Dismissed by you at 14:03".
 	private var byline: String {
-		if outcome == .noLongerNeeded { return "The agent no longer needs an answer." }
-		let who = note?.byViewer == true ? "you" : (note?.actorName.isEmpty == false ? (note?.actorName ?? "") : "someone")
-		let verb = outcome == .dismissed ? "Dismissed" : "Answered"
-		return time.map { "\(verb) by \(who) at \($0)" } ?? "\(verb) by \(who)"
+		if outcome == .noLongerNeeded { return L10n.tr("The agent no longer needs an answer.") }
+		let who =
+			note?.byViewer == true
+			? L10n.tr("you") : (note?.actorName.isEmpty == false ? (note?.actorName ?? "") : L10n.tr("someone"))
+		if outcome == .dismissed {
+			guard let time else { return L10n.tr("Dismissed by {{who}}", ["who": who]) }
+			return L10n.tr("Dismissed by {{who}} at {{time}}", ["who": who, "time": time])
+		}
+		guard let time else { return L10n.tr("Answered by {{who}}", ["who": who]) }
+		return L10n.tr("Answered by {{who}} at {{time}}", ["who": who, "time": time])
 	}
 
 	/// The time at the row's end: someone else's name goes before it.
@@ -87,8 +93,8 @@ struct AnsweredQuestionRow: View {
 				} label: { summary }
 					.buttonStyle(.maskinPressed)
 					.accessibilityLabel(accessibilityText)
-					.accessibilityHint(open ? "Hides the options" : "Shows the options")
-					.accessibilityValue(open ? "Expanded" : "Collapsed")
+					.accessibilityHint(open ? L10n.tr("Hides the options") : L10n.tr("Shows the options"))
+					.accessibilityValue(open ? L10n.tr("Expanded") : L10n.tr("Collapsed"))
 			} else {
 				summary
 					.accessibilityElement(children: .combine)
@@ -186,10 +192,11 @@ struct AnsweredQuestionRow: View {
 	/// "Answered: question, answer", "Question dismissed: question" and "No longer needed: question".
 	private var accessibilityText: String {
 		switch outcome {
-		case .picked(let labels): "Answered: \(lead), \(Self.displayed(labels))"
-		case .typed(let text): "Answered: \(lead), \(text)"
-		case .dismissed: "Question dismissed: \(lead)"
-		case .noLongerNeeded: "No longer needed: \(lead)"
+		case .picked(let labels):
+			L10n.tr("Answered: {{question}}, {{answer}}", ["question": lead, "answer": Self.displayed(labels)])
+		case .typed(let text): L10n.tr("Answered: {{question}}, {{answer}}", ["question": lead, "answer": text])
+		case .dismissed: L10n.tr("Question dismissed: {{question}}", ["question": lead])
+		case .noLongerNeeded: L10n.tr("No longer needed: {{question}}", ["question": lead])
 		}
 	}
 }

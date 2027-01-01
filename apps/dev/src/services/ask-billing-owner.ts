@@ -17,9 +17,11 @@
 import type { Database } from '@maskin/db'
 import { actors } from '@maskin/db/schema'
 import { isEmailConfigured, sendEmail } from '@maskin/email'
-import { FOR_YOU_KIND } from '@maskin/shared'
+import { FOR_YOU_KIND, type UiLanguage } from '@maskin/shared'
 import { eq, sql } from 'drizzle-orm'
 import { loadBillingPeople } from '../lib/billing-people'
+import { messageLanguage } from '../lib/i18n/language'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
 import { button, headline, paragraph, renderEmail } from './email-layout'
@@ -43,20 +45,32 @@ export interface AskBillingOwnerInput {
 	plan: string
 }
 
-export function firstName(name: string | null | undefined): string {
-	return name?.trim().split(/\s+/)[0] || 'A member'
+export function firstName(name: string | null | undefined, language: UiLanguage = 'en'): string {
+	return name?.trim().split(/\s+/)[0] || t(language, 'ask.aMember')
 }
 
-/** The words of the card and the mail. Pure, so the wording is tested without a database. */
-export function buildAskText(input: { requesterName: string; plan: string; planUrl: string }) {
-	const who = firstName(input.requesterName)
-	const verb = input.plan === 'trial' ? 'choose a plan' : 'change the plan'
+/**
+ * The words of the card and the mail, in the reader's language (English when left out). Pure, so
+ * the wording is tested without a database.
+ */
+export function buildAskText(input: {
+	requesterName: string
+	plan: string
+	planUrl: string
+	language?: UiLanguage
+}) {
+	const language = input.language ?? 'en'
+	const trial = input.plan === 'trial'
+	const slots = {
+		who: firstName(input.requesterName, language),
+		verb: t(language, trial ? 'ask.verbTrial' : 'ask.verbPaid'),
+	}
 	return {
-		headline: `${who} asks you to ${verb}`,
-		rationale: `${who} cannot ${verb} because only owners and admins can. Work is paused until a plan is in place. You can do it here: ${input.planUrl}`,
-		subject: `${who} asks you to ${verb} on Maskin`,
-		mailBody: `${who} cannot ${verb} because only owners and admins can, and work in the workspace is paused until it is done.`,
-		button: input.plan === 'trial' ? 'Choose a plan' : 'Change plan',
+		headline: t(language, 'ask.headline', slots),
+		rationale: t(language, 'ask.rationale', { ...slots, url: input.planUrl }),
+		subject: t(language, 'ask.subject', slots),
+		mailBody: t(language, 'ask.mailBody', slots),
+		button: t(language, trial ? 'planLimit.trialButton' : 'planLimit.paidButton'),
 	}
 }
 
@@ -83,7 +97,14 @@ export async function askBillingOwner(
 		.limit(1)
 	const appUrl = env.APP_URL?.trim().replace(/\/+$/, '') || 'http://localhost:5173'
 	const planUrl = `${appUrl}/${workspaceId}/settings/billing?surface=ask_owner`
-	const text = buildAskText({ requesterName: requester?.name ?? '', plan, planUrl })
+	// Each person gets the card and the mail in their own language.
+	const textFor = (person: { language?: string | null }) =>
+		buildAskText({
+			requesterName: requester?.name ?? '',
+			plan,
+			planUrl,
+			language: messageLanguage(person.language),
+		})
 
 	const created = await db.transaction(async (tx) => {
 		await tx.execute(
@@ -104,24 +125,27 @@ export async function askBillingOwner(
 		await insertNotificationsWithEvents(tx, {
 			workspaceId,
 			actorId: requesterId,
-			rows: people.map((p) => ({
-				workspaceId,
-				type: 'needs_input',
-				title: text.headline,
-				content: text.rationale,
-				sourceActorId: requesterId,
-				targetActorId: p.actorId,
-				status: 'pending',
-				metadata: {
-					kind: FOR_YOU_KIND,
-					rank: RUN_DEATH_CARD_RANK,
-					headline: text.headline,
-					rationale: text.rationale,
-					source: ASK_BILLING_OWNER_SOURCE,
-					requester_id: requesterId,
-					period_key: periodKey,
-				},
-			})),
+			rows: people.map((p) => {
+				const text = textFor(p)
+				return {
+					workspaceId,
+					type: 'needs_input',
+					title: text.headline,
+					content: text.rationale,
+					sourceActorId: requesterId,
+					targetActorId: p.actorId,
+					status: 'pending',
+					metadata: {
+						kind: FOR_YOU_KIND,
+						rank: RUN_DEATH_CARD_RANK,
+						headline: text.headline,
+						rationale: text.rationale,
+						source: ASK_BILLING_OWNER_SOURCE,
+						requester_id: requesterId,
+						period_key: periodKey,
+					},
+				}
+			}),
 		})
 		return true
 	})
@@ -134,7 +158,15 @@ export async function askBillingOwner(
 	} else {
 		for (const person of people) {
 			if (!person.email) continue
-			const greeting = `Hey ${firstNameOf(person.name)},`
+			const text = textFor(person)
+			const language = messageLanguage(person.language)
+			const first = firstNameOf(person.name)
+			const greeting =
+				language === 'da' && first === 'there'
+					? t(language, 'planLimit.greetingNoName')
+					: t(language, 'planLimit.greeting', { name: first })
+			const signoff = t(language, 'mail.signoff')
+			const signature = t(language, 'mail.signature')
 			const mail = {
 				to: person.email,
 				subject: text.subject,
@@ -146,8 +178,8 @@ export async function askBillingOwner(
 					`${text.button}:`,
 					planUrl,
 					'',
-					'Best,',
-					'Maskin',
+					signoff,
+					signature,
 				].join('\n'),
 				html: renderEmail({
 					preheader: text.headline,
@@ -155,9 +187,10 @@ export async function askBillingOwner(
 						headline(greeting),
 						paragraph(text.mailBody),
 						button(planUrl, text.button),
-						paragraph('Best,'),
-						paragraph('Maskin'),
+						paragraph(signoff),
+						paragraph(signature),
 					],
+					language,
 				}),
 			}
 			try {

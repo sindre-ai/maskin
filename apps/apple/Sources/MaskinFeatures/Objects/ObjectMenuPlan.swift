@@ -25,14 +25,14 @@ struct ObjectMenuPlan: Equatable {
 	}
 
 	/// The title of the star item.
-	var starTitle: String { isStarred ? "Remove from favourites" : "Add to favourites" }
+	var starTitle: String { isStarred ? L10n.tr("Remove from favourites") : L10n.tr("Add to favourites") }
 
 	init(
 		showsOpen: Bool, ask: ObjectAsk?, approveTarget: String?, statuses: [String], currentStatus: String,
 		isStarred: Bool, doneTarget: String?, canArchive: Bool, showsSelect: Bool
 	) {
 		self.showsOpen = showsOpen
-		self.ask = ask.map { Ask(approveLabel: $0.approveOption?.label ?? "Approve") }
+		self.ask = ask.map { Ask(approveLabel: $0.approveOption?.label ?? L10n.tr("Approve")) }
 		// An ask answers the object; the plain Approve and Done would be a second way to answer it.
 		self.approveTarget = ask == nil ? approveTarget : nil
 		self.statuses = statuses

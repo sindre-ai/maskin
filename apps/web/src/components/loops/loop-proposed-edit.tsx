@@ -2,6 +2,7 @@ import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { type LoopPlan, describeLoopPlan, loopPlanSchema } from '@/lib/loop-plan'
+import { useTranslation } from 'react-i18next'
 
 export interface PlanDiffRow {
 	label: string
@@ -30,6 +31,17 @@ export function readStoredPlan(
 }
 
 const NONE = 'nothing'
+const NEVER = 'never'
+
+// The row labels and the two fixed words are ids the diff compares; the card shows them in the
+// interface language.
+const LABEL_KEYS: Record<string, string> = {
+	'ITEM TYPE': 'flowView.proposedEdit.itemType',
+	STATES: 'flowView.proposedEdit.states',
+	TRIGGERS: 'flowView.proposedEdit.triggers',
+	AGENTS: 'flowView.proposedEdit.agents',
+	'STOPS FOR YOU': 'flowView.proposedEdit.stopsForYou',
+}
 
 function planFields(plan: LoopPlan): Record<string, string> {
 	const primary = plan.objectTypes[0]
@@ -38,7 +50,7 @@ function planFields(plan: LoopPlan): Record<string, string> {
 		STATES: primary?.stateChain?.join(' → ') || NONE,
 		TRIGGERS: plan.triggers.map((t) => t.whenClause).join(' · ') || NONE,
 		AGENTS: plan.agents.map((a) => a.name).join(', ') || NONE,
-		'STOPS FOR YOU': plan.stopForOperator ?? 'never',
+		'STOPS FOR YOU': plan.stopForOperator ?? NEVER,
 	}
 }
 
@@ -74,14 +86,27 @@ export function LoopProposedEdit({
 	onDismiss: () => void
 	applying?: boolean
 }) {
+	const { t } = useTranslation('agents')
 	const canWrite = useCanWrite()
 	if (rows.length === 0) return null
 
+	const rowLabel = (label: string) => {
+		const key = LABEL_KEYS[label]
+		return key ? t(key) : label
+	}
+	const word = (value: string) =>
+		value === NONE
+			? t('flowView.proposedEdit.nothing')
+			: value === NEVER
+				? t('flowView.proposedEdit.never')
+				: value
 	return (
 		<div className="mb-3 overflow-hidden rounded-2xl border border-brand-subtle-foreground/30 bg-brand-subtle">
 			<div className="px-4 pb-3 pt-3.5">
 				<div className="flex flex-wrap items-center gap-2.5">
-					<span className="eyebrow text-brand-subtle-foreground">PROPOSED EDIT</span>
+					<span className="eyebrow text-brand-subtle-foreground">
+						{t('flowView.proposedEdit.title')}
+					</span>
 					<span className="min-w-0 flex-1 text-[13px] font-bold text-foreground">{utterance}</span>
 				</div>
 				<div className="mt-3 flex flex-wrap gap-2">
@@ -90,9 +115,11 @@ export function LoopProposedEdit({
 							key={row.label}
 							className="flex min-w-[190px] flex-1 flex-col gap-1 rounded-xl border border-border bg-card px-3 py-2.5"
 						>
-							<span className="eyebrow">{row.label}</span>
-							<span className="text-[11.5px] text-muted-foreground line-through">{row.before}</span>
-							<span className="text-[11.5px] font-semibold text-foreground">{row.after}</span>
+							<span className="eyebrow">{rowLabel(row.label)}</span>
+							<span className="text-[11.5px] text-muted-foreground line-through">
+								{word(row.before)}
+							</span>
+							<span className="text-[11.5px] font-semibold text-foreground">{word(row.after)}</span>
 						</div>
 					))}
 				</div>
@@ -103,14 +130,14 @@ export function LoopProposedEdit({
 			<div className="flex flex-wrap items-center gap-2 border-t border-brand-subtle-foreground/20 bg-card px-4 py-2.5">
 				<ViewerTooltip>
 					<Button size="sm" onClick={onApply} disabled={applying || !canWrite}>
-						{applying ? 'Applying…' : 'Make the change'}
+						{applying ? t('flowView.proposedEdit.applying') : t('flowView.proposedEdit.apply')}
 					</Button>
 				</ViewerTooltip>
 				<Button size="sm" variant="outline" onClick={onDismiss} disabled={applying}>
-					Leave it
+					{t('flowView.proposedEdit.dismiss')}
 				</Button>
 				<span className="ml-auto text-[11px] text-muted-foreground">
-					Nothing moves until you say so. Undo stays for 30 seconds.
+					{t('flowView.proposedEdit.note')}
 				</span>
 			</div>
 		</div>

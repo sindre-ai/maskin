@@ -1,5 +1,6 @@
 import { CHAT_PILLS, type ChatPill } from '@/lib/chat-list-v2'
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The filter pills under the list head: All, Direct, Unread, Working, Later. Selected is ink
@@ -16,9 +17,10 @@ export function ChatPills({
 	/** Null while the list is loading: the pills render at once, without numbers. */
 	counts: Record<ChatPill, number> | null
 }) {
+	const { t } = useTranslation('chats')
 	return (
 		<fieldset
-			aria-label="Filter chats"
+			aria-label={t('chatPills.filterChats')}
 			className="m-0 flex min-w-0 flex-none gap-2 overflow-x-auto border-0 px-4 pb-3 [scrollbar-width:none] lg:pl-7 max-sm:flex-nowrap [&::-webkit-scrollbar]:hidden"
 		>
 			{CHAT_PILLS.map((pill) => {

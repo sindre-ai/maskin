@@ -1,12 +1,21 @@
 import type { ConversationParticipantResponse, MessageResponse } from '@/lib/api'
 import { MESSAGE_MAX_MENTIONS, decideWakes } from '@maskin/shared'
+import i18n from 'i18next'
 
 // The composer cue: the placeholder that says who will answer a group-chat message.
 // The words are formatting only. Who is woken comes from the same decideWakes the
 // server runs, so the two cannot drift.
 
-/** Placeholder while nothing can be said yet, and when nobody will answer. */
+/**
+ * Placeholder while nothing can be said yet, and when nobody will answer. These are the English
+ * texts. The cue functions return the line in the language shown, and so does neutralPlaceholder()
+ * for anything that draws the placeholder on its own.
+ */
 export const NEUTRAL_PLACEHOLDER = 'Message · @ to mention'
+
+export function neutralPlaceholder(): string {
+	return i18n.t('chats:composerCue.neutralPlaceholder')
+}
 
 /** Active participants from 3 up are a group chat; below that the old text stays. */
 const GROUP_MIN_PARTICIPANTS = 3
@@ -49,10 +58,17 @@ export function deriveComposerCue(input: ComposerCueInput): ComposerCue | null {
 	const wakes = resolveWakes(input)
 	if (!wakes) return neutral()
 	const { woken } = wakes
-	if (woken.length === 1) return { placeholder: `Reply to ${woken[0]}…` }
-	if (woken.length === 2) return { placeholder: `Reply to ${woken[0]} and ${woken[1]}…` }
-	if (woken.length > 2) return { placeholder: `Reply to ${woken.length} agents…` }
-	return { placeholder: NEUTRAL_PLACEHOLDER }
+	if (woken.length === 1)
+		return { placeholder: i18n.t('chats:composerCue.replyToOne', { name: woken[0] }) }
+	if (woken.length === 2) {
+		return {
+			placeholder: i18n.t('chats:composerCue.replyToTwo', { first: woken[0], second: woken[1] }),
+		}
+	}
+	if (woken.length > 2) {
+		return { placeholder: i18n.t('chats:composerCue.replyToMany', { count: woken.length }) }
+	}
+	return { placeholder: neutralPlaceholder() }
 }
 
 /** Who a message would wake, by the server's own rule. Null while an input is still missing. */
@@ -103,9 +119,11 @@ function resolveWakes(input: ComposerCueInput): { woken: string[] } | null {
 		maxConsecutiveAgents: 5,
 	})
 
-	return { woken: decision.wakes.map((w) => names.get(w.agentId) ?? 'an agent') }
+	return {
+		woken: decision.wakes.map((w) => names.get(w.agentId) ?? i18n.t('chats:composerCue.anAgent')),
+	}
 }
 
 function neutral(): ComposerCue {
-	return { placeholder: NEUTRAL_PLACEHOLDER }
+	return { placeholder: neutralPlaceholder() }
 }

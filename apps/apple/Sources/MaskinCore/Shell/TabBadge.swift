@@ -31,8 +31,10 @@ public enum TabBadge: Equatable, Sendable {
 	public func spokenValue(needsYou: Bool) -> String? {
 		switch self {
 		case .none: nil
-		case .dot: "unread"
-		case .count: label.map { needsYou ? "\($0) need you" : "\($0) unread" }
+		case .dot: L10n.tr("unread")
+		case .count: label.map {
+			needsYou ? L10n.tr("{{count}} need you", ["count": $0]) : L10n.tr("{{count}} unread", ["count": $0])
+		}
 		}
 	}
 }

@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { TriangleAlert } from 'lucide-react'
+import { Trans, useTranslation } from 'react-i18next'
 
 /**
  * Reveal-once dialog (design-system/patterns/reveal-once.md): shows the webhook
@@ -33,6 +34,7 @@ export function WebhookRevealDialog({
 	/** Omit after a token regeneration: the secret is not held anywhere to show again. */
 	secret?: string
 }) {
+	const { t } = useTranslation('area')
 	const both = `${webhookUrl}\n${secret}`
 	return (
 		<Dialog open={open}>
@@ -43,16 +45,16 @@ export function WebhookRevealDialog({
 				className="max-h-[100dvh] overflow-y-auto max-sm:top-auto max-sm:bottom-0 max-sm:h-[100dvh] max-sm:content-start max-sm:w-full max-sm:max-w-none max-sm:translate-y-0 max-sm:rounded-none [&>button.absolute]:hidden"
 			>
 				<DialogHeader>
-					<DialogTitle>Paste these into {vendorName}</DialogTitle>
+					<DialogTitle>{t('extensions.reveal.title', { name: vendorName })}</DialogTitle>
 					<DialogDescription>
 						{secret
-							? `Two values you'll need in the ${vendorName} webhook form. We show them once. Copy them now.`
-							: `The new webhook URL for ${vendorName}. The old URL has stopped working.`}
+							? t('extensions.reveal.descriptionBoth', { name: vendorName })
+							: t('extensions.reveal.descriptionUrl', { name: vendorName })}
 					</DialogDescription>
 				</DialogHeader>
 
 				<div className="grid gap-1.5">
-					<Label htmlFor="reveal-webhook-url">Webhook URL</Label>
+					<Label htmlFor="reveal-webhook-url">{t('extensions.reveal.webhookUrl')}</Label>
 					<div className="flex flex-col gap-2 sm:flex-row sm:items-center">
 						<code
 							id="reveal-webhook-url"
@@ -62,19 +64,19 @@ export function WebhookRevealDialog({
 						</code>
 						<CopyButton
 							text={webhookUrl}
-							label
-							ariaLabel="Copy webhook URL"
+							label={t('shared:action.copy')}
+							ariaLabel={t('extensions.webhook.copyUrl')}
 							className="max-sm:w-full"
 						/>
 					</div>
 					<p className="text-xs text-muted-foreground">
-						Paste this into the webhook form in {vendorName}'s dashboard.
+						{t('extensions.reveal.pasteHint', { name: vendorName })}
 					</p>
 				</div>
 
 				{secret && (
 					<div className="grid gap-1.5">
-						<Label htmlFor="reveal-signing-secret">Signing secret</Label>
+						<Label htmlFor="reveal-signing-secret">{t('extensions.webhook.signingSecret')}</Label>
 						<div className="flex flex-col gap-2 sm:flex-row sm:items-center">
 							<code
 								id="reveal-signing-secret"
@@ -84,14 +86,13 @@ export function WebhookRevealDialog({
 							</code>
 							<CopyButton
 								text={secret}
-								label
-								ariaLabel="Copy signing secret"
+								label={t('shared:action.copy')}
+								ariaLabel={t('extensions.reveal.copySecret')}
 								className="max-sm:w-full"
 							/>
 						</div>
 						<p className="text-xs text-muted-foreground">
-							{vendorName} signs every delivery with this secret, and we reject any that do not
-							match.
+							{t('extensions.reveal.secretHint', { name: vendorName })}
 						</p>
 					</div>
 				)}
@@ -103,8 +104,11 @@ export function WebhookRevealDialog({
 					>
 						<TriangleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
 						<span>
-							<strong>You won't see the secret again after this dialog closes.</strong> If you lose
-							it, edit the webhook and generate a new one.
+							<Trans
+								t={t}
+								i18nKey="extensions.reveal.warning"
+								components={{ strong: <strong /> }}
+							/>
 						</span>
 					</p>
 				)}
@@ -113,13 +117,13 @@ export function WebhookRevealDialog({
 					{secret && (
 						<CopyButton
 							text={both}
-							label="Copy both"
-							ariaLabel="Copy both"
+							label={t('extensions.reveal.copyBoth')}
+							ariaLabel={t('extensions.reveal.copyBoth')}
 							className="max-sm:w-full"
 						/>
 					)}
 					<Button type="button" onClick={onDone} className="max-sm:w-full">
-						I've saved them in {vendorName}
+						{t('extensions.reveal.saved', { name: vendorName })}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

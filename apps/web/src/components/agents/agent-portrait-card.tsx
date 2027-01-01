@@ -2,9 +2,11 @@ import { useDuration } from '@/hooks/use-duration'
 import type { AgentStatus } from '@/lib/agent-status'
 import type { ActorResponse, AgentState, SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { AlertTriangle, Clock, Pause, Play } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../shared/actor-avatar'
 import { Spinner } from '../ui/spinner'
 import { AgentRunPauseButton } from './agent-run-pause-button'
@@ -28,6 +30,7 @@ export function AgentPortraitCard({
 	isRunPending?: boolean
 	isPausePending?: boolean
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const role = agent.system_prompt?.split('\n')[0]?.trim()
 	const focus = describeFocus(status, latestSession)
@@ -49,7 +52,7 @@ export function AgentPortraitCard({
 				to="/$workspaceId/agents/$agentId"
 				params={{ workspaceId, agentId: agent.id }}
 				className="absolute inset-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-				aria-label={`Open ${agent.name}`}
+				aria-label={t('agentStatus.open', { name: agent.name })}
 			/>
 
 			<AvatarPortrait id={agent.id} name={agent.name} type={agent.type} status={status} />
@@ -76,7 +79,7 @@ export function AgentPortraitCard({
 					onPause={onPause}
 					isRunPending={isRunPending}
 					isPausePending={isPausePending}
-					runLabel={status === 'paused' ? 'Resume' : 'Run'}
+					runLabel={status === 'paused' ? t('agentStatus.resume') : t('agentRunPause.run')}
 					fullWidth
 				/>
 			</div>
@@ -125,6 +128,7 @@ function AvatarPortrait({
 	type: string
 	status: PortraitStatus
 }) {
+	const { t } = useTranslation('agents')
 	const size = 64
 	const stroke = 3
 	const radius = (size - stroke) / 2
@@ -147,7 +151,7 @@ function AvatarPortrait({
 				role="presentation"
 				aria-hidden="true"
 			>
-				<title>Agent status ring</title>
+				<title>{t('agentStatus.ring')}</title>
 				<circle
 					cx={size / 2}
 					cy={size / 2}
@@ -170,21 +174,23 @@ function AvatarPortrait({
 
 export function describeFocus(status: PortraitStatus, session?: SessionResponse): string {
 	if (status === 'failed') {
-		return session?.actionPrompt ? `Failed: ${session.actionPrompt}` : 'Last run failed'
+		return session?.actionPrompt
+			? i18n.t('agents:agentStatus.focus.failedWithPrompt', { prompt: session.actionPrompt })
+			: i18n.t('agents:agentStatus.focus.failed')
 	}
 	if (status === 'running') {
-		return session?.actionPrompt ?? 'Working…'
+		return session?.actionPrompt ?? i18n.t('agents:agentStatus.focus.working')
 	}
 	if (status === 'queued') {
-		return session?.actionPrompt ?? 'Queued…'
+		return session?.actionPrompt ?? i18n.t('agents:agentStatus.focus.queued')
 	}
 	if (status === 'paused') {
-		return 'Paused — ready when you are'
+		return i18n.t('agents:agentStatus.focus.paused')
 	}
 	if (session?.actionPrompt) {
 		return session.actionPrompt
 	}
-	return 'Standing by'
+	return i18n.t('agents:agentStatus.focus.idle')
 }
 
 /** The avatar's status dot for a portrait status: working or failed, nothing otherwise. */
@@ -213,10 +219,12 @@ export function AgentStatusPill({
 	 *  its own against a portrait. */
 	variant?: 'pill' | 'inline' | 'bare'
 }) {
+	const { t } = useTranslation('agents')
 	const meta = STATUS_META[status]
+	const label = t(`agentStatus.${status}`)
 	const isRunning = status === 'running'
 	if (variant === 'bare') {
-		return <span className={cn('font-semibold', meta.inlineText)}>{meta.label}</span>
+		return <span className={cn('font-semibold', meta.inlineText)}>{label}</span>
 	}
 	if (variant === 'inline') {
 		return (
@@ -225,7 +233,7 @@ export function AgentStatusPill({
 					aria-hidden="true"
 					className={cn('size-1.5 shrink-0 rounded-full', meta.dot, isRunning && 'animate-pulse')}
 				/>
-				{meta.label}
+				{label}
 			</span>
 		)
 	}
@@ -244,7 +252,7 @@ export function AgentStatusPill({
 			) : (
 				<meta.Icon className="size-3" aria-hidden="true" />
 			)}
-			{meta.label}
+			{label}
 		</span>
 	)
 }
@@ -282,7 +290,6 @@ function StatusGlyph({ status, className }: { status: PortraitStatus; className?
 }
 
 interface StatusMeta {
-	label: string
 	Icon: typeof Pause
 	pillBg: string
 	pillText: string
@@ -298,7 +305,6 @@ const STATUS_META: Record<PortraitStatus, StatusMeta> = {
 	// Accepted and waiting for a runner: active, never Working. Same plate as a
 	// todo item, so it cannot be mistaken for live work.
 	queued: {
-		label: 'Queued',
 		Icon: Clock,
 		pillBg: 'bg-status-todo-bg',
 		pillText: 'text-foreground',
@@ -307,7 +313,6 @@ const STATUS_META: Record<PortraitStatus, StatusMeta> = {
 		inlineText: 'text-muted-foreground',
 	},
 	running: {
-		label: 'Running',
 		Icon: Play,
 		// v3: the hero pill carries the Working-now card's cobalt tint; the list passes `neutral`.
 		pillBg: 'bg-status-in_progress-bg',
@@ -321,7 +326,6 @@ const STATUS_META: Record<PortraitStatus, StatusMeta> = {
 	// 4.5:1 WCAG AA floor at the 11px the agent header renders this pill at, so
 	// the neutral statuses take the foreground token and leave the dot muted.
 	paused: {
-		label: 'Paused',
 		Icon: Pause,
 		pillBg: 'bg-muted',
 		pillText: 'text-foreground',
@@ -330,7 +334,6 @@ const STATUS_META: Record<PortraitStatus, StatusMeta> = {
 		inlineText: 'text-muted-foreground',
 	},
 	idle: {
-		label: 'Idle',
 		Icon: Pause,
 		pillBg: 'bg-muted',
 		pillText: 'text-foreground',
@@ -339,7 +342,6 @@ const STATUS_META: Record<PortraitStatus, StatusMeta> = {
 		inlineText: 'text-muted-foreground',
 	},
 	failed: {
-		label: 'Failed',
 		Icon: AlertTriangle,
 		pillBg: 'bg-muted',
 		pillText: 'text-foreground',

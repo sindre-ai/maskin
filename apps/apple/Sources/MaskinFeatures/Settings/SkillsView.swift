@@ -57,7 +57,7 @@ struct SkillsView: View {
 		.refreshable { await store.load() }
 		.sheet(item: $editing) { target in SkillEditorView(store: store, target: target) }
 		.confirmationDialog(
-			pendingDelete.map { "Delete \($0.name)?" } ?? "Delete skill?",
+			pendingDelete.map { L10n.tr("Delete {{name}}?", ["name": $0.name]) } ?? L10n.tr("Delete skill?"),
 			isPresented: Binding(
 				get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
 			titleVisibility: .visible, presenting: pendingDelete
@@ -132,7 +132,7 @@ struct SkillEditorView: View {
 				if let message = loadError ?? store.actionError { Section { FormError(message) } }
 			}
 			.settingsListStyle()
-			.navigationTitle(isNew ? "New skill" : "Edit skill")
+			.navigationTitle(isNew ? L10n.tr("New skill") : L10n.tr("Edit skill"))
 			#if os(iOS)
 				.navigationBarTitleDisplayMode(.inline)
 			#endif
@@ -164,6 +164,6 @@ struct SkillEditorView: View {
 		isLoading = true
 		defer { isLoading = false }
 		do { content = try await store.content(of: skill) }
-		catch { loadError = (error as? SettingsError)?.message ?? "Couldn't open that skill." }
+		catch { loadError = (error as? SettingsError)?.message ?? L10n.tr("Couldn't open that skill.") }
 	}
 }

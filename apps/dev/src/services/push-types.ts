@@ -40,6 +40,8 @@ export interface PushMessage {
 	 * `aps.thread-id` (APNs) and the Web Push tag/topic. Defaults to the notification id.
 	 */
 	collapseKey?: string | null
+	/** The person's language, for the few words a channel adds itself (the Reply button). */
+	language?: 'da' | 'en'
 }
 
 /** At most this many notification ids travel in one clear push. */

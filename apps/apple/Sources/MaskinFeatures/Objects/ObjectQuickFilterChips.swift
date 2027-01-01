@@ -50,7 +50,8 @@ struct ObjectQuickFilterChips: View {
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed(.shrink))
-		.accessibilityLabel(count > 0 ? "Needs you, \(count)" : "Needs you")
+		.accessibilityLabel(
+			count > 0 ? L10n.tr("Needs you, {{count}}", ["count": String(count)]) : L10n.tr("Needs you"))
 		.accessibilityAddTraits(on ? [.isSelected] : [])
 	}
 

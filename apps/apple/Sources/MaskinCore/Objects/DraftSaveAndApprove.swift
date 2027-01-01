@@ -55,8 +55,8 @@ extension DraftEdit {
 		if isApprovable(isEmail: isEmail, limit: limit) { return nil }
 		let over = charactersOver(limit: limit)
 		if over > 0 { return DraftCardChannel.overLimitLine(over) }
-		if isEmail, (subject ?? "").trimmed.isEmpty { return "Add a subject to approve." }
-		return "Add some text to approve."
+		if isEmail, (subject ?? "").trimmed.isEmpty { return L10n.tr("Add a subject to approve.") }
+		return L10n.tr("Add some text to approve.")
 	}
 }
 
@@ -97,7 +97,7 @@ final class DraftSaveAndApprove {
 		let id = shown.objectId
 		let detail = try await remote.detail(objectId: id)
 		guard let current = detail.preview else {
-			throw DraftReviewError("This message isn't a draft any more.")
+			throw DraftReviewError(L10n.tr("This message isn't a draft any more."))
 		}
 		if current.delivery == .sent { return .alreadySent }
 		if current.delivery == .approved { return .alreadyApproved(current) }
@@ -128,7 +128,7 @@ final class DraftSaveAndApprove {
 		}
 		let original = detail.object.content ?? ""
 		guard var content = DraftBodySplice.replacing(current.body, with: edit.body, in: original) else {
-			throw DraftReviewError("Couldn't save your edit. Open the draft to change it.")
+			throw DraftReviewError(L10n.tr("Couldn't save your edit. Open the draft to change it."))
 		}
 		var subject: String?
 		if shown.isEmail, let wanted = edit.subject?.trimmed, wanted != (current.subject ?? "").trimmed {
@@ -144,7 +144,7 @@ final class DraftSaveAndApprove {
 			idempotencyKey: UUID().uuidString)
 		let after = try await remote.detail(objectId: id)
 		guard let saved = after.preview, Self.matches(edit, saved, isEmail: shown.isEmail) else {
-			throw DraftReviewError("Couldn't save your edit. Try again.")
+			throw DraftReviewError(L10n.tr("Couldn't save your edit. Try again."))
 		}
 		savedHashes[id] = saved.contentHash
 		return saved.contentHash

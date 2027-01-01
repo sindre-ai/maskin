@@ -8,10 +8,10 @@ public enum MentionChipState: Equatable, Sendable {
 	/// The chip text: `Relay · Working`, `Relay · Replied`, `Waiting for Sam`.
 	public func label(name: String) -> String {
 		switch self {
-		case .tagged: "\(name) · Tagged"
-		case .working: "\(name) · Working"
-		case .replied: "\(name) · Replied"
-		case .waiting: "Waiting for \(name)"
+		case .tagged: L10n.tr("{{name}} · Tagged", ["name": name])
+		case .working: L10n.tr("{{name}} · Working", ["name": name])
+		case .replied: L10n.tr("{{name}} · Replied", ["name": name])
+		case .waiting: L10n.tr("Waiting for {{name}}", ["name": name])
 		}
 	}
 

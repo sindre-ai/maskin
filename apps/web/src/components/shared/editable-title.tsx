@@ -1,5 +1,6 @@
 import { cn } from '@/lib/cn'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** The document-scale heading both detail surfaces run their title at
  *  (mockup 1056–1096). Exported so a host can match it on a non-editable
@@ -20,7 +21,7 @@ export function EditableTitle({
 	entityId,
 	onChange,
 	ariaLabel,
-	placeholder = 'Untitled',
+	placeholder,
 	className,
 }: {
 	value: string | null
@@ -36,6 +37,7 @@ export function EditableTitle({
 	placeholder?: string
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const [editing, setEditing] = useState(false)
 	const headingRef = useRef<HTMLHeadingElement>(null)
 	// Set by Enter and Escape only, so a click elsewhere that blurs the field
@@ -121,7 +123,7 @@ export function EditableTitle({
 				onChange && 'cursor-text rounded-lg transition-colors hover:bg-muted/60',
 				className,
 			)}
-			title={onChange ? 'Click to edit' : undefined}
+			title={onChange ? t('shared.editableTitle.clickToEdit') : undefined}
 			tabIndex={onChange ? 0 : undefined}
 			onClick={onChange ? () => setEditing(true) : undefined}
 			onKeyDown={
@@ -134,7 +136,7 @@ export function EditableTitle({
 					: undefined
 			}
 		>
-			{value ?? placeholder}
+			{value ?? placeholder ?? t('shared.editableTitle.untitled')}
 		</h1>
 	)
 }

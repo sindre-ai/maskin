@@ -19,9 +19,8 @@ import {
 import { useChangeFileTag } from '@/hooks/use-files'
 import { MAX_TAG_LENGTH, normalizeFileTag } from '@/lib/file-tags'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-
-const filesWord = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`
 
 /**
  * Changes one tag on every file in the workspace: rename it, or merge it into another tag.
@@ -41,6 +40,7 @@ export function FileTagEditDialog({
 	onClose: () => void
 	onChanged: (from: string, to: string) => void
 }) {
+	const { t } = useTranslation('files')
 	const change = useChangeFileTag(workspaceId)
 	const [newName, setNewName] = useState('')
 	const [mergeInto, setMergeInto] = useState('')
@@ -64,13 +64,13 @@ export function FileTagEditDialog({
 			onSuccess: (result) => {
 				toast.success(
 					input.kind === 'rename'
-						? `Renamed to "${result.to}" on ${filesWord(result.files_changed)}.`
-						: `Merged into "${result.to}" on ${filesWord(result.files_changed)}.`,
+						? t('tagEdit.renamed', { to: result.to, count: result.files_changed })
+						: t('tagEdit.merged', { to: result.to, count: result.files_changed }),
 				)
 				onChanged(result.from, result.to)
 				close()
 			},
-			onError: (err) => setError(err instanceof Error ? err.message : 'Could not change the tag'),
+			onError: (err) => setError(err instanceof Error ? err.message : t('tagEdit.failed')),
 		})
 	}
 
@@ -78,10 +78,8 @@ export function FileTagEditDialog({
 		<ResponsiveDialog open={tag !== null} onOpenChange={(open) => !open && close()}>
 			<ResponsiveDialogContent>
 				<ResponsiveDialogHeader>
-					<ResponsiveDialogTitle>Edit tag "{tag}"</ResponsiveDialogTitle>
-					<ResponsiveDialogDescription>
-						Changes the tag on every file in the workspace.
-					</ResponsiveDialogDescription>
+					<ResponsiveDialogTitle>{t('tagEdit.title', { tag })}</ResponsiveDialogTitle>
+					<ResponsiveDialogDescription>{t('tagEdit.description')}</ResponsiveDialogDescription>
 				</ResponsiveDialogHeader>
 				{tag !== null && (
 					<div className="flex flex-col gap-5 px-4 pb-4 md:px-0 md:pb-0">
@@ -92,14 +90,14 @@ export function FileTagEditDialog({
 								if (normalized) run({ kind: 'rename', from: tag, to: normalized })
 							}}
 						>
-							<Label htmlFor="file-tag-new-name">New name</Label>
+							<Label htmlFor="file-tag-new-name">{t('tagEdit.newName')}</Label>
 							<div className="flex gap-2">
 								<Input
 									id="file-tag-new-name"
 									value={newName}
 									onChange={(event) => setNewName(event.target.value)}
 									maxLength={MAX_TAG_LENGTH}
-									placeholder="New name"
+									placeholder={t('tagEdit.newName')}
 								/>
 								<Button
 									type="submit"
@@ -107,17 +105,17 @@ export function FileTagEditDialog({
 									className="max-md:h-11"
 									disabled={!normalized || normalized === tag || change.isPending}
 								>
-									Rename
+									{t('tagEdit.rename')}
 								</Button>
 							</div>
 						</form>
 						{otherTags.length > 0 && (
 							<div className="flex flex-col gap-2">
-								<Label htmlFor="file-tag-merge-into">Merge into</Label>
+								<Label htmlFor="file-tag-merge-into">{t('tagEdit.mergeInto')}</Label>
 								<div className="flex gap-2">
 									<Select value={mergeInto} onValueChange={setMergeInto}>
 										<SelectTrigger id="file-tag-merge-into" className="flex-1 max-md:h-11">
-											<SelectValue placeholder="Pick a tag" />
+											<SelectValue placeholder={t('tagEdit.pickTag')} />
 										</SelectTrigger>
 										<SelectContent>
 											{otherTags.map((other) => (
@@ -133,7 +131,7 @@ export function FileTagEditDialog({
 										disabled={!mergeInto || change.isPending}
 										onClick={() => run({ kind: 'merge', from: tag, into: mergeInto })}
 									>
-										Merge
+										{t('tagEdit.merge')}
 									</Button>
 								</div>
 							</div>

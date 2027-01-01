@@ -40,8 +40,10 @@ public enum SilenceDefault {
 	public static func line(options: [DecisionOption], expiresAt: Date?) -> String? {
 		guard let expiresAt, let option = options.first(where: \.defaultOnSilence) else { return nil }
 		let when = expiresAt.formatted(
-			.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
-		return "If nobody answers by \(when), the default is \"\(option.label)\"."
+			.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute().locale(UIFormat.locale))
+		return L10n.tr(
+			"If nobody answers by {{when}}, the default is \"{{option}}\".",
+			["when": when, "option": option.label])
 	}
 
 	/// An ISO 8601 date-time as the server writes it, with or without fractional seconds.
@@ -140,7 +142,7 @@ public struct DecisionPrompt: Sendable, Equatable, Codable {
 
 	/// "Suggested: Send all": what the card asks, readable without opening it. Nil with no suggestion.
 	public var suggestedLine: String? {
-		recommended.map { "Suggested: \($0.label.trimmed)" }
+		recommended.map { L10n.tr("Suggested: {{label}}", ["label": $0.label.trimmed]) }
 	}
 
 	/// The first consequence of the suggested option, shown under its button.
@@ -227,7 +229,7 @@ public struct ForYouCard: Sendable, Equatable, Identifiable, Codable {
 		if let title = decision?.title.trimmed, !title.isEmpty { return title }
 		let parts = MentionText.parts(of: mention?.content)
 		if !parts.headline.isEmpty { return parts.headline }
-		return objectTitle?.trimmed.nonEmpty ?? "Untitled"
+		return objectTitle?.trimmed.nonEmpty ?? L10n.tr("Untitled")
 	}
 
 	/// Under the headline for a plain mention: whatever the headline did not already use.

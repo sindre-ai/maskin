@@ -98,7 +98,7 @@ struct MessageFileChip: View {
 			HStack(spacing: MaskinSpace.s3) {
 				Image(systemName: file.isImage ? "photo" : "doc")
 					.foregroundStyle(MaskinColor.ink3).accessibilityHidden(true)
-				Text(file.name ?? "Attachment").maskinText(.caption).foregroundStyle(MaskinColor.ink)
+				Text(file.name ?? L10n.tr("Attachment")).maskinText(.caption).foregroundStyle(MaskinColor.ink)
 					.lineLimit(1).truncationMode(.middle)
 				if let size = ChatByteFormat.string(file.sizeBytes) {
 					Text(size).maskinText(.microLabel).foregroundStyle(MaskinColor.ink4)
@@ -114,7 +114,7 @@ struct MessageFileChip: View {
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed(.shrink))
-		.accessibilityLabel("Attachment \(file.name ?? "file")")
+		.accessibilityLabel(L10n.tr("Attachment {{name}}", ["name": file.name ?? L10n.tr("file")]))
 		.accessibilityHint("Opens the file")
 	}
 }

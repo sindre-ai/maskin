@@ -6,7 +6,9 @@ import type {
 	MarketplaceLoopSummary,
 } from '@/lib/api'
 import { Link } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { Check } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { ItemInstallControls } from './item-install-controls'
 import { MarketplaceBreadcrumb } from './marketplace-breadcrumb'
 import { MarketplaceDetailHeader } from './marketplace-detail-header'
@@ -27,9 +29,10 @@ export function MarketplaceItemDetail({
 	install,
 	installedEntity,
 }: MarketplaceItemDetailProps) {
+	const { t } = useTranslation('leftovers')
 	const locked = install?.isLocked ?? false
 	const snapshot = item.item_snapshot
-	const name = (snapshot.name as string) ?? 'Untitled'
+	const name = (snapshot.name as string) ?? t('marketplace.untitled')
 	const description = (snapshot.description as string) ?? ''
 	const isInstalled = Boolean(install || installedEntity)
 
@@ -71,7 +74,7 @@ export function MarketplaceItemDetail({
 								<div className="flex shrink-0 flex-wrap items-center gap-2">
 									<Badge className="gap-1.5 whitespace-nowrap border-transparent bg-status-active-bg text-[12px] font-semibold text-status-active-text">
 										<Check aria-hidden="true" className="size-3.5" />
-										Installed
+										{t('marketplace.status.installed')}
 									</Badge>
 									{install ? (
 										locked ? (
@@ -79,14 +82,14 @@ export function MarketplaceItemDetail({
 												variant="secondary"
 												className="whitespace-nowrap text-[11px] font-medium"
 											>
-												🔒 Managed
+												{t('marketplace.item.managed')}
 											</Badge>
 										) : (
 											<Badge
 												variant="outline"
 												className="whitespace-nowrap text-[11px] font-medium text-foreground"
 											>
-												⑂ Forked
+												{t('marketplace.item.forked')}
 											</Badge>
 										)
 									) : null}
@@ -95,16 +98,16 @@ export function MarketplaceItemDetail({
 						}
 					/>
 
-					<RunsSection rows={runsRows(item)} />
+					<RunsSection rows={runsRows(item, t)} />
 					<ItemSnapshotDetails item={item} />
-					<PermissionsSection pills={permissionPills(item)} />
+					<PermissionsSection pills={permissionPills(item, t)} />
 
 					<Link
 						to="/$workspaceId/marketplace/$loopId"
 						params={{ workspaceId, loopId: parentLoop.id }}
 						className="inline-block text-xs text-muted-foreground hover:text-foreground hover:underline"
 					>
-						Part of {parentLoop.name}
+						{t('marketplace.item.partOf', { name: parentLoop.name })}
 					</Link>
 				</div>
 			</div>
@@ -116,13 +119,16 @@ export function MarketplaceItemDetail({
  * `item_snapshot` — not a clone of the live editor, just enough to preview
  * what this item is before installing it. */
 function ItemSnapshotDetails({ item }: { item: MarketplaceLoopItem }) {
-	const rows = snapshotRows(item)
+	const { t } = useTranslation('leftovers')
+	const rows = snapshotRows(item, t)
 	if (rows.length === 0) return null
 
 	return (
 		<div>
 			<div className="mb-3 flex items-center gap-2.5">
-				<h2 className="shrink-0 text-sm font-bold text-foreground">Details</h2>
+				<h2 className="shrink-0 text-sm font-bold text-foreground">
+					{t('marketplace.item.details')}
+				</h2>
 				<span aria-hidden="true" className="h-px flex-1 bg-border" />
 			</div>
 			<div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4">
@@ -141,27 +147,30 @@ const str = (value: unknown) => (typeof value === 'string' && value.trim() ? val
 
 /** "How it runs" for a single item — only the runtime facts the snapshot
  * actually carries (mockup 2701–2706 applies to every kind). */
-function runsRows(item: MarketplaceLoopItem): { label: string; value: string }[] {
+function runsRows(
+	item: MarketplaceLoopItem,
+	t: TFunction<'leftovers'>,
+): { label: string; value: string }[] {
 	const snapshot = item.item_snapshot as Record<string, unknown>
 	const rows: { label: string; value: string }[] = []
 
 	switch (item.item_type) {
 		case 'actor': {
 			const provider = str(snapshot.llm_provider) ?? str(snapshot.llmProvider)
-			if (provider) rows.push({ label: 'LLM provider', value: provider })
+			if (provider) rows.push({ label: t('marketplace.runs.llmProvider'), value: provider })
 			const config = (snapshot.llmConfig ?? snapshot.llm_config ?? {}) as Record<string, unknown>
 			const model = str(config.model)
-			if (model) rows.push({ label: 'Model', value: model })
+			if (model) rows.push({ label: t('marketplace.runs.model'), value: model })
 			break
 		}
 		case 'trigger': {
 			const type = str(snapshot.type)
-			if (type) rows.push({ label: 'Trigger type', value: type })
+			if (type) rows.push({ label: t('marketplace.runs.triggerType'), value: type })
 			break
 		}
 		case 'integration': {
 			const provider = str(snapshot.provider)
-			if (provider) rows.push({ label: 'Provider', value: provider })
+			if (provider) rows.push({ label: t('marketplace.runs.provider'), value: provider })
 			break
 		}
 		case 'skill':
@@ -173,9 +182,9 @@ function runsRows(item: MarketplaceLoopItem): { label: string; value: string }[]
 
 /** Permission pills for a single item — the scope every install is bound to,
  * plus the MCP surfaces or provider the snapshot declares. */
-function permissionPills(item: MarketplaceLoopItem): string[] {
+function permissionPills(item: MarketplaceLoopItem, t: TFunction<'leftovers'>): string[] {
 	const snapshot = item.item_snapshot as Record<string, unknown>
-	const pills = ['This workspace only']
+	const pills = [t('marketplace.permissions.workspaceOnly')]
 
 	if (item.item_type === 'actor') {
 		const toolConfig = snapshot.tools
@@ -194,7 +203,7 @@ function permissionPills(item: MarketplaceLoopItem): string[] {
 	return pills
 }
 
-function snapshotRows(item: MarketplaceLoopItem): [string, string][] {
+function snapshotRows(item: MarketplaceLoopItem, t: TFunction<'leftovers'>): [string, string][] {
 	const snapshot = item.item_snapshot as Record<string, unknown>
 	const rows: [string, string][] = []
 
@@ -202,18 +211,28 @@ function snapshotRows(item: MarketplaceLoopItem): [string, string][] {
 		case 'actor': {
 			const prompt = str(snapshot.system_prompt) ?? str(snapshot.systemPrompt)
 			if (prompt)
-				rows.push(['System prompt', prompt.length > 240 ? `${prompt.slice(0, 240)}…` : prompt])
+				rows.push([
+					t('marketplace.item.systemPrompt'),
+					prompt.length > 240 ? `${prompt.slice(0, 240)}…` : prompt,
+				])
 			break
 		}
 		case 'trigger': {
 			const prompt = str(snapshot.action_prompt) ?? str(snapshot.actionPrompt)
-			if (prompt) rows.push(['Action', prompt.length > 240 ? `${prompt.slice(0, 240)}…` : prompt])
+			if (prompt)
+				rows.push([
+					t('marketplace.item.action'),
+					prompt.length > 240 ? `${prompt.slice(0, 240)}…` : prompt,
+				])
 			break
 		}
 		case 'skill': {
 			const content = str(snapshot.content)
 			if (content)
-				rows.push(['Content', content.length > 240 ? `${content.slice(0, 240)}…` : content])
+				rows.push([
+					t('marketplace.item.content'),
+					content.length > 240 ? `${content.slice(0, 240)}…` : content,
+				])
 			break
 		}
 		case 'integration':

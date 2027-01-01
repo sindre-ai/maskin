@@ -83,7 +83,7 @@ public struct APIWorkspaceSource: WorkspaceListing {
 					billingOwnerId: $0.billingOwnerId)
 			}
 		default:
-			throw WorkspaceListingError("Couldn't load workspaces.")
+			throw WorkspaceListingError(L10n.tr("Couldn't load workspaces."))
 		}
 	}
 }

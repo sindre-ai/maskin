@@ -11,7 +11,7 @@ public struct CronSchedule: Equatable, Sendable {
 	public enum Frequency: String, CaseIterable, Sendable, Identifiable {
 		case hourly, daily, weekly, monthly
 		public var id: String { rawValue }
-		public var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+		public var label: String { L10n.tr(rawValue.prefix(1).uppercased() + String(rawValue.dropFirst())) }
 	}
 
 	public var frequency: Frequency
@@ -40,7 +40,21 @@ public struct CronSchedule: Equatable, Sendable {
 	]
 
 	public static func dayName(_ index: Int) -> String {
-		dayNames.indices.contains(index) ? dayNames[index] : "Monday"
+		L10n.tr(dayNames.indices.contains(index) ? dayNames[index] : "Monday")
+	}
+
+	/// The weekday as it reads inside a sentence: Danish writes it in lower case ("hver søndag").
+	private static func dayInSentence(_ index: Int) -> String {
+		let name = dayName(index)
+		return UILanguageState.current == .da ? name.lowercased() : name
+	}
+
+	/// 12-hour "5:00 PM" in English, 24-hour "17:00" in Danish.
+	private static func clockText(hour: Int, minute: Int) -> String {
+		if UILanguageState.current == .da { return clock24(hour: hour, minute: minute) }
+		let h12 = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour)
+		let mm = minute < 10 ? "0\(minute)" : "\(minute)"
+		return "\(h12):\(mm) \(hour < 12 ? "AM" : "PM")"
 	}
 
 	// MARK: Parse
@@ -106,19 +120,18 @@ public struct CronSchedule: Equatable, Sendable {
 	/// "5:00 PM"-style time, locale independent so summaries read the same everywhere. This is a
 	/// UTC clock time; `summary` adds the zone. The schedule editor uses it because its hour picker
 	/// writes UTC; lists use `describe`, which is Copenhagen time.
-	public var timeLabel: String {
-		let h12 = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour)
-		let mm = minute < 10 ? "0\(minute)" : "\(minute)"
-		return "\(h12):\(mm) \(hour < 12 ? "AM" : "PM")"
-	}
+	public var timeLabel: String { Self.clockText(hour: hour, minute: minute) }
 
 	/// "every Sunday at 5:00 PM UTC".
 	public var summary: String {
 		switch frequency {
-		case .hourly: "every hour at minute \(minute)"
-		case .daily: "every day at \(timeLabel) UTC"
-		case .weekly: "every \(Self.dayName(dayOfWeek)) at \(timeLabel) UTC"
-		case .monthly: "on day \(dayOfMonth) of each month at \(timeLabel) UTC"
+		case .hourly: L10n.tr("every hour at minute {{minute}}", ["minute": String(minute)])
+		case .daily: L10n.tr("every day at {{time}} UTC", ["time": timeLabel])
+		case .weekly:
+			L10n.tr("every {{day}} at {{time}} UTC", ["day": Self.dayInSentence(dayOfWeek), "time": timeLabel])
+		case .monthly:
+			L10n.tr(
+				"on day {{day}} of each month at {{time}} UTC", ["day": String(dayOfMonth), "time": timeLabel])
 		}
 	}
 
@@ -146,8 +159,13 @@ public struct CronSchedule: Equatable, Sendable {
 		let calendar = copenhagenCalendar
 		let at = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
 		let year = at.year == calendar.component(.year, from: now) ? "" : " \(at.year ?? 0)"
-		let month = monthNames.indices.contains((at.month ?? 1) - 1) ? monthNames[(at.month ?? 1) - 1] : ""
-		return "\(at.day ?? 1) \(month)\(year) at \(clock24(hour: at.hour ?? 0, minute: at.minute ?? 0))"
+		let month = monthNames.indices.contains((at.month ?? 1) - 1) ? L10n.tr(monthNames[(at.month ?? 1) - 1]) : ""
+		return L10n.tr(
+			"{{day}} {{month}}{{year}} at {{time}}",
+			[
+				"day": String(at.day ?? 1), "month": month, "year": year,
+				"time": clock24(hour: at.hour ?? 0, minute: at.minute ?? 0),
+			])
 	}
 
 	/// "every Sunday at 18:00": the wording of `describe`, in Copenhagen time. The time is the one of
@@ -155,7 +173,7 @@ public struct CronSchedule: Equatable, Sendable {
 	/// schedule that lands on another day after the conversion takes that weekday or day number.
 	/// `nil` when there is no next firing.
 	public func copenhagenSummary(now: Date = Date()) -> String? {
-		if frequency == .hourly { return "every hour at minute \(minute)" }
+		if frequency == .hourly { return L10n.tr("every hour at minute {{minute}}", ["minute": String(minute)]) }
 		guard let next = nextFire(after: now) else { return nil }
 		let at = Self.copenhagenCalendar.dateComponents([.day, .weekday, .hour, .minute], from: next)
 		guard let day = at.day, let weekday = at.weekday, let hour = at.hour, let minute = at.minute
@@ -163,9 +181,11 @@ public struct CronSchedule: Equatable, Sendable {
 		let time = Self.clock24(hour: hour, minute: minute)
 		switch frequency {
 		case .hourly: return nil
-		case .daily: return "every day at \(time)"
-		case .weekly: return "every \(Self.dayName(weekday - 1)) at \(time)"
-		case .monthly: return "on day \(day) of each month at \(time)"
+		case .daily: return L10n.tr("every day at {{time}}", ["time": time])
+		case .weekly:
+			return L10n.tr("every {{day}} at {{time}}", ["day": Self.dayInSentence(weekday - 1), "time": time])
+		case .monthly:
+			return L10n.tr("on day {{day}} of each month at {{time}}", ["day": String(day), "time": time])
 		}
 	}
 
@@ -212,7 +232,7 @@ public struct CronSchedule: Equatable, Sendable {
 			return schedule.copenhagenSummary(now: now) ?? expression
 		}
 		if let once = OneTime(expression: expression), let next = once.nextFire(after: now) {
-			return "once on \(copenhagenDateTime(next, now: now))"
+			return L10n.tr("once on {{when}}", ["when": copenhagenDateTime(next, now: now)])
 		}
 		return expression
 	}
@@ -258,15 +278,12 @@ public struct CronSchedule: Equatable, Sendable {
 			let ud = u.day
 		else { return nil }
 		if lh == hour && lm == minute && ld == ud { return nil }
-		var label = Self.clock(hour: lh, minute: lm)
-		if ld != ud {
-			label += frequency == .monthly ? ", day \(ld)" : ", \(Self.dayName(lw - 1))"
-		}
-		return label
+		let time = Self.clock(hour: lh, minute: lm)
+		guard ld != ud else { return time }
+		return frequency == .monthly
+			? L10n.tr("{{time}}, day {{day}}", ["time": time, "day": String(ld)])
+			: L10n.tr("{{time}}, {{weekday}}", ["time": time, "weekday": Self.dayInSentence(lw - 1)])
 	}
 
-	static func clock(hour: Int, minute: Int) -> String {
-		let h12 = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour)
-		return "\(h12):\(minute < 10 ? "0\(minute)" : "\(minute)") \(hour < 12 ? "AM" : "PM")"
-	}
+	static func clock(hour: Int, minute: Int) -> String { clockText(hour: hour, minute: minute) }
 }

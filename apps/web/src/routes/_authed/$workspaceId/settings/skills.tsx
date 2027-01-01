@@ -50,9 +50,10 @@ import {
 } from '@/hooks/use-workspace-skills'
 import { ApiError, type WorkspaceSkillListItem, api } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
-import { VIEWER_READ_ONLY_MESSAGE } from '@/lib/workspace-role'
+import { viewerReadOnlyMessage } from '@/lib/workspace-role'
 import { parseSkillMd, skillNameSchema } from '@maskin/shared'
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import { zipSync } from 'fflate'
@@ -72,15 +73,10 @@ import {
 	Trash2,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Trans, useTranslation } from 'react-i18next'
 
 type SkillSort = 'name' | 'createdAt' | 'updatedAt'
 type SkillOrder = 'asc' | 'desc'
-
-const SKILL_SORT_COLUMNS: DisplayPanelColumn[] = [
-	{ id: 'name', label: 'Name', canHide: false },
-	{ id: 'createdAt', label: 'Created', canHide: false },
-	{ id: 'updatedAt', label: 'Updated', canHide: false },
-]
 
 const SKILL_SORT_IDS = new Set<SkillSort>(['name', 'createdAt', 'updatedAt'])
 
@@ -154,6 +150,7 @@ type DialogState =
 type UploadSummary = { imported: number; failed: { name: string; reason: string }[] }
 
 function SkillsPage() {
+	const { t } = useTranslation('area')
 	const { workspaceId } = useWorkspace()
 	const canWrite = useCanWrite()
 	const navigate = useNavigate()
@@ -171,6 +168,15 @@ function SkillsPage() {
 	const [summary, setSummary] = useState<UploadSummary | null>(null)
 	const inputRef = useRef<HTMLInputElement>(null)
 	const folderInputRef = useRef<HTMLInputElement>(null)
+
+	const sortColumns = useMemo<DisplayPanelColumn[]>(
+		() => [
+			{ id: 'name', label: t('skills.list.columnName'), canHide: false },
+			{ id: 'createdAt', label: t('skills.list.columnCreated'), canHide: false },
+			{ id: 'updatedAt', label: t('skills.list.columnUpdated'), canHide: false },
+		],
+		[t],
+	)
 
 	// A link naming a skill opens it once the list has loaded. Once only, so closing the
 	// dialog does not bring it back.
@@ -225,7 +231,9 @@ function SkillsPage() {
 						result.imported++
 					} catch (err) {
 						const reason =
-							err instanceof ApiError || err instanceof Error ? err.message : 'Upload failed'
+							err instanceof ApiError || err instanceof Error
+								? err.message
+								: t('skills.list.uploadFailed')
 						result.failed.push({ name: file.name, reason })
 					}
 					return
@@ -249,19 +257,21 @@ function SkillsPage() {
 							continue
 						}
 						const reason =
-							err instanceof ApiError || err instanceof Error ? err.message : 'Upload failed'
+							err instanceof ApiError || err instanceof Error
+								? err.message
+								: t('skills.list.uploadFailed')
 						result.failed.push({ name: file.name, reason })
 						return
 					}
 				}
-				result.failed.push({ name: file.name, reason: 'Too many name collisions' })
+				result.failed.push({ name: file.name, reason: t('skills.list.nameCollisions') })
 			})
 
 			await Promise.allSettled(uploads)
 			setIsUploading(false)
 			setSummary(result)
 		},
-		[createMutation, uploadMutation, existingNames],
+		[createMutation, uploadMutation, existingNames, t],
 	)
 
 	const openFilePicker = useCallback(() => inputRef.current?.click(), [])
@@ -317,7 +327,7 @@ function SkillsPage() {
 	const headerActions = (
 		<div className="flex flex-wrap items-center gap-2">
 			<DisplayPanel
-				columns={SKILL_SORT_COLUMNS}
+				columns={sortColumns}
 				sort={sort}
 				onSortChange={(value) => updateSort({ sort: value as SkillSort })}
 				order={order}
@@ -337,7 +347,7 @@ function SkillsPage() {
 					onClick={() => setDialog({ kind: 'create' })}
 				>
 					<Plus size={14} className="mr-1" />
-					Create skill
+					{t('skills.list.create')}
 				</Button>
 			</ViewerTooltip>
 		</div>
@@ -345,9 +355,11 @@ function SkillsPage() {
 
 	return (
 		<div className="max-w-[760px]">
-			<SettingsPageTitle title="Skills" />
+			<SettingsPageTitle title={t('skills.list.title')} />
 			<div className="mb-2 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-				<h2 className="min-w-0 px-2 text-[15px] font-semibold text-foreground">Workspace skills</h2>
+				<h2 className="min-w-0 px-2 text-[15px] font-semibold text-foreground">
+					{t('skills.list.workspaceSkills')}
+				</h2>
 				{headerActions}
 			</div>
 
@@ -365,12 +377,12 @@ function SkillsPage() {
 					<EmptyState
 						title={
 							isUploading
-								? 'Uploading skill files...'
+								? t('skills.list.uploading')
 								: isDragging
-									? 'Drop SKILL.md files or skill bundles (.zip) to import'
-									: 'No skills yet'
+									? t('skills.list.dropToImport')
+									: t('skills.list.empty')
 						}
-						description="Create a skill, browse for SKILL.md or .zip bundles, import a folder directly, or drag and drop files here. Files that don't match the SKILL.md format are still added so you can fix them."
+						description={t('skills.list.emptyDescription')}
 						action={
 							<div className="flex flex-wrap items-center gap-2">
 								<ImportSkillButton
@@ -385,7 +397,7 @@ function SkillsPage() {
 										onClick={() => setDialog({ kind: 'create' })}
 									>
 										<Plus size={14} className="mr-1" />
-										Create skill
+										{t('skills.list.create')}
 									</Button>
 								</ViewerTooltip>
 							</div>
@@ -412,13 +424,14 @@ function SkillsPage() {
 			{summary && (summary.imported > 0 || summary.failed.length > 0) && (
 				<div className="mt-3 text-xs text-muted-foreground">
 					{summary.imported > 0 && (
-						<span>
-							Imported {summary.imported} file{summary.imported === 1 ? '' : 's'}.
-						</span>
+						<span>{t('skills.list.imported', { count: summary.imported })}</span>
 					)}
 					{summary.failed.length > 0 && (
 						<span className="ml-1 text-error">
-							{summary.failed.length} failed ({summary.failed[0]?.reason})
+							{t('skills.list.failed', {
+								failed: summary.failed.length,
+								reason: summary.failed[0]?.reason,
+							})}
 						</span>
 					)}
 				</div>
@@ -472,6 +485,7 @@ function ImportSkillButton({
 	onImportFolder: () => void
 	disabled: boolean
 }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	return (
 		<DropdownMenu>
@@ -484,7 +498,7 @@ function ImportSkillButton({
 						disabled={disabled || !canWrite}
 					>
 						<FileUp size={14} className="mr-1" />
-						Import
+						{t('skills.import.button')}
 						<ChevronDown size={14} className="ml-1" />
 					</Button>
 				</DropdownMenuTrigger>
@@ -492,11 +506,11 @@ function ImportSkillButton({
 			<DropdownMenuContent align="start">
 				<DropdownMenuItem onClick={onImportFile}>
 					<FileUp size={14} className="mr-2" />
-					From file
+					{t('skills.import.fromFile')}
 				</DropdownMenuItem>
 				<DropdownMenuItem onClick={onImportFolder}>
 					<FolderUp size={14} className="mr-2" />
-					From folder
+					{t('skills.import.fromFolder')}
 				</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>
@@ -514,6 +528,7 @@ function SkillRow({
 	onEdit: () => void
 	onDelete: () => void
 }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const [expanded, setExpanded] = useState(false)
 	const replaceInputRef = useRef<HTMLInputElement>(null)
@@ -549,7 +564,7 @@ function SkillRow({
 		try {
 			await uploadMutation.mutateAsync({ file, skillId: skill.id })
 		} catch (err) {
-			setReplaceError(err instanceof Error ? err.message : 'Replace failed')
+			setReplaceError(err instanceof Error ? err.message : t('skills.row.replaceFailed'))
 			// Row stays expanded so the user sees the error next to the controls.
 		}
 	}
@@ -567,7 +582,7 @@ function SkillRow({
 		try {
 			await uploadMutation.mutateAsync({ file: result.file, skillId: skill.id })
 		} catch (err) {
-			setReplaceError(err instanceof Error ? err.message : 'Replace failed')
+			setReplaceError(err instanceof Error ? err.message : t('skills.row.replaceFailed'))
 		}
 	}
 
@@ -579,7 +594,7 @@ function SkillRow({
 			const { blob, filename } = await api.workspaceSkills.download(workspaceId, skill.id)
 			triggerBlobDownload(blob, filename)
 		} catch (err) {
-			setDownloadError(err instanceof Error ? err.message : 'Download failed')
+			setDownloadError(err instanceof Error ? err.message : t('skills.row.downloadFailed'))
 		} finally {
 			setDownloading(false)
 		}
@@ -609,8 +624,8 @@ function SkillRow({
 							{!skill.isValid && (
 								<span
 									className="shrink-0 text-warning"
-									title="Invalid SKILL.md format — edit to fix"
-									aria-label="Invalid SKILL.md format"
+									title={t('skills.row.invalidTitle')}
+									aria-label={t('skills.row.invalidLabel')}
 								>
 									<AlertTriangle size={14} />
 								</span>
@@ -620,17 +635,17 @@ function SkillRow({
 								<Lock
 									size={12}
 									className="shrink-0 text-muted-foreground"
-									aria-label="Locked against agent changes"
+									aria-label={t('skills.row.lockedAria')}
 								/>
 							)}
 							<PendingChangeBadge kind="skill" id={skill.id} />
 							{skill.isFolder && (
 								<span
 									className="shrink-0 inline-flex items-center gap-1 rounded-md bg-card px-1.5 py-0.5 text-xs text-muted-foreground"
-									title={`${skill.fileCount ?? 0} files in bundle`}
+									title={t('skills.row.filesInBundle', { count: skill.fileCount ?? 0 })}
 								>
 									<Folder size={12} aria-hidden="true" />
-									{skill.fileCount ?? 0} files
+									{t('skills.row.fileCount', { count: skill.fileCount ?? 0 })}
 								</span>
 							)}
 						</span>
@@ -640,17 +655,17 @@ function SkillRow({
 							</span>
 						) : !skill.isValid ? (
 							<span className="block truncate text-xs text-warning">
-								{skill.isFolder
-									? 'Missing SKILL.md at root — re-upload to fix'
-									: "Won't be loaded by agents until the format is fixed"}
+								{skill.isFolder ? t('skills.row.missingSkillMd') : t('skills.row.notLoaded')}
 							</span>
 						) : null}
 					</span>
 					<span
 						className="shrink-0 text-xs text-muted-foreground"
-						title="About what this skill's name and description add to each session of an agent it is attached to"
+						title={t('skills.row.costTitle')}
 					>
-						~{estimateSkillIndexTokens(skill.name, skill.description ?? '')} tokens
+						{t('skills.row.costTokens', {
+							tokens: estimateSkillIndexTokens(skill.name, skill.description ?? ''),
+						})}
 					</span>
 					<RelativeTime date={skill.updatedAt} className="text-xs text-muted-foreground shrink-0" />
 				</button>
@@ -660,7 +675,7 @@ function SkillRow({
 							variant="ghost"
 							size="icon"
 							className="text-muted-foreground"
-							aria-label={`Actions for ${skill.name}`}
+							aria-label={t('skills.row.actionsFor', { name: skill.name })}
 							onClick={(e) => e.stopPropagation()}
 						>
 							<MoreHorizontal size={16} />
@@ -668,10 +683,10 @@ function SkillRow({
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
 						{/* A disabled menu item ignores the pointer, so its explanation hangs off a wrapper. */}
-						<div title={canWrite ? undefined : VIEWER_READ_ONLY_MESSAGE}>
+						<div title={canWrite ? undefined : viewerReadOnlyMessage()}>
 							<DropdownMenuItem onClick={onEdit} disabled={!canWrite}>
 								<Pencil size={14} className="mr-2" />
-								Edit
+								{t('shared:action.edit')}
 							</DropdownMenuItem>
 							<DropdownMenuItem
 								onClick={onDelete}
@@ -679,7 +694,7 @@ function SkillRow({
 								className="text-error focus:text-error"
 							>
 								<Trash2 size={14} className="mr-2" />
-								Delete
+								{t('shared:action.delete')}
 							</DropdownMenuItem>
 						</div>
 					</DropdownMenuContent>
@@ -699,10 +714,10 @@ function SkillRow({
 							size="sm"
 							onClick={handleDownload}
 							disabled={downloading || uploadMutation.isPending}
-							aria-label={`Download ${skill.name} as zip`}
+							aria-label={t('skills.row.downloadAria', { name: skill.name })}
 						>
 							<Download size={14} className="mr-1" />
-							{downloading ? 'Preparing...' : 'Download .zip'}
+							{downloading ? t('skills.row.preparing') : t('skills.row.downloadZip')}
 						</Button>
 						<ViewerTooltip>
 							<Button
@@ -710,10 +725,12 @@ function SkillRow({
 								size="sm"
 								onClick={handleReplaceClick}
 								disabled={!canWrite || uploadMutation.isPending}
-								aria-label={`Replace bundle for ${skill.name}`}
+								aria-label={t('skills.row.replaceAria', { name: skill.name })}
 							>
 								<RefreshCw size={14} className="mr-1" />
-								{uploadMutation.isPending ? 'Uploading...' : 'Replace bundle'}
+								{uploadMutation.isPending
+									? t('skills.row.uploading')
+									: t('skills.row.replaceBundle')}
 							</Button>
 						</ViewerTooltip>
 						<ViewerTooltip>
@@ -722,10 +739,12 @@ function SkillRow({
 								size="sm"
 								onClick={handleReplaceFolderClick}
 								disabled={!canWrite || uploadMutation.isPending}
-								aria-label={`Replace bundle for ${skill.name} with a folder`}
+								aria-label={t('skills.row.replaceFolderAria', { name: skill.name })}
 							>
 								<FolderUp size={14} className="mr-1" />
-								{uploadMutation.isPending ? 'Uploading...' : 'Replace with folder'}
+								{uploadMutation.isPending
+									? t('skills.row.uploading')
+									: t('skills.row.replaceFolder')}
 							</Button>
 						</ViewerTooltip>
 						<input
@@ -763,28 +782,29 @@ function FolderFileTree({
 	skillId: string
 	expectedCount: number
 }) {
+	const { t } = useTranslation('area')
 	const { data, isLoading, error } = useWorkspaceSkillFiles(workspaceId, skillId, true)
 
 	if (isLoading) {
 		return (
 			<p className="text-xs text-muted-foreground">
-				Loading {expectedCount} file{expectedCount === 1 ? '' : 's'}...
+				{t('skills.files.loading', { count: expectedCount })}
 			</p>
 		)
 	}
 	if (error) {
 		return (
 			<p className="text-xs text-error">
-				{error instanceof Error ? error.message : 'Failed to load files'}
+				{error instanceof Error ? error.message : t('skills.files.loadFailed')}
 			</p>
 		)
 	}
 	if (!data || data.length === 0) {
-		return <p className="text-xs text-muted-foreground">No files in this bundle.</p>
+		return <p className="text-xs text-muted-foreground">{t('skills.files.none')}</p>
 	}
 
 	return (
-		<ul className="space-y-1" aria-label="Bundle files">
+		<ul className="space-y-1" aria-label={t('skills.files.listLabel')}>
 			{data.map((file) => (
 				<li key={file.relativePath} className="flex items-center justify-between gap-2 font-mono">
 					<span className="text-foreground text-xs truncate">{file.relativePath}</span>
@@ -806,6 +826,7 @@ function SkillDialog({
 	editingName: string | null
 	onClose: () => void
 }) {
+	const { t } = useTranslation('area')
 	const isEdit = editingName !== null
 	const existing = useWorkspaceSkill(workspaceId, editingName)
 	const createMutation = useCreateWorkspaceSkill(workspaceId)
@@ -840,7 +861,7 @@ function SkillDialog({
 
 		const nameResult = skillNameSchema.safeParse(trimmedName)
 		if (!nameResult.success) {
-			setError(nameResult.error.issues[0]?.message ?? 'Invalid skill name')
+			setError(nameResult.error.issues[0]?.message ?? t('skills.dialog.invalidName'))
 			return
 		}
 
@@ -850,7 +871,7 @@ function SkillDialog({
 			} else if (err instanceof Error) {
 				setError(err.message)
 			} else {
-				setError('Failed to save skill')
+				setError(t('skills.dialog.saveFailed'))
 			}
 		}
 
@@ -874,10 +895,11 @@ function SkillDialog({
 			<ResponsiveDialogContent className="sm:max-w-2xl">
 				<form onSubmit={handleSave} className="contents">
 					<ResponsiveDialogHeader>
-						<ResponsiveDialogTitle>{isEdit ? 'Edit skill' : 'Create skill'}</ResponsiveDialogTitle>
+						<ResponsiveDialogTitle>
+							{isEdit ? t('skills.dialog.editTitle') : t('skills.list.create')}
+						</ResponsiveDialogTitle>
 						<ResponsiveDialogDescription>
-							Skills are shared across this workspace. Agents only receive the skills attached to
-							them.
+							{t('skills.dialog.description')}
 						</ResponsiveDialogDescription>
 					</ResponsiveDialogHeader>
 
@@ -891,7 +913,7 @@ function SkillDialog({
 									onChange={(next) =>
 										updateMutation.mutate(
 											{ name: editingName, data: { edit_locked: next } },
-											{ onError: () => setError(`Couldn't change the lock for ${editingName}`) },
+											{ onError: () => setError(t('skills.lockFailed', { name: editingName })) },
 										)
 									}
 								/>
@@ -903,12 +925,12 @@ function SkillDialog({
 							</>
 						)}
 						<div>
-							<Label htmlFor="skill-name">Name</Label>
+							<Label htmlFor="skill-name">{t('skills.dialog.name')}</Label>
 							<Input
 								id="skill-name"
 								value={name}
 								onChange={(e) => setName(e.target.value)}
-								placeholder="e.g. deploy, review-pr"
+								placeholder={t('skills.dialog.namePlaceholder')}
 								autoFocus={!isEdit}
 								readOnly={!canWrite}
 							/>
@@ -926,15 +948,15 @@ function SkillDialog({
 							/>
 							{descriptionLength > SKILL_DESCRIPTION_SOFT_LIMIT && (
 								<output className="mt-1 block text-xs text-warning">
-									The description is {descriptionLength} characters, over the{' '}
-									{SKILL_DESCRIPTION_SOFT_LIMIT} suggested. Every session of an agent with this
-									skill carries it. You can still save.
+									{t('skills.dialog.descriptionTooLong', {
+										length: descriptionLength,
+										limit: SKILL_DESCRIPTION_SOFT_LIMIT,
+									})}
 								</output>
 							)}
 							{isEdit && (
 								<p className="mt-1 text-xs text-muted-foreground">
-									Only recognised frontmatter keys (name, description, and SKILL.md options) are
-									preserved on save — custom keys are dropped.
+									{t('skills.dialog.frontmatterNote')}
 								</p>
 							)}
 						</div>
@@ -943,11 +965,11 @@ function SkillDialog({
 
 					<ResponsiveDialogFooter>
 						<Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 						<ViewerTooltip>
 							<Button type="submit" disabled={!canSave}>
-								{pending ? 'Saving...' : 'Save'}
+								{pending ? t('skills.dialog.saving') : t('shared:action.save')}
 							</Button>
 						</ViewerTooltip>
 					</ResponsiveDialogFooter>
@@ -966,6 +988,7 @@ function DeleteSkillDialog({
 	name: string
 	onClose: () => void
 }) {
+	const { t } = useTranslation('area')
 	const deleteMutation = useDeleteWorkspaceSkill(workspaceId)
 	const [error, setError] = useState<string | null>(null)
 
@@ -976,7 +999,7 @@ function DeleteSkillDialog({
 			onError: (err) => {
 				if (err instanceof ApiError) setError(err.message)
 				else if (err instanceof Error) setError(err.message)
-				else setError('Failed to delete skill')
+				else setError(t('skills.delete.failed'))
 			},
 		})
 	}
@@ -985,19 +1008,23 @@ function DeleteSkillDialog({
 		<Dialog open onOpenChange={(v) => !v && onClose()}>
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Delete skill</DialogTitle>
+					<DialogTitle>{t('skills.delete.title')}</DialogTitle>
 					<DialogDescription>
-						Delete <span className="font-mono text-foreground">{name}</span>? This will detach it
-						from any agents that currently use it.
+						<Trans
+							t={t}
+							i18nKey="skills.delete.description"
+							values={{ name }}
+							components={{ mono: <span className="font-mono text-foreground" /> }}
+						/>
 					</DialogDescription>
 				</DialogHeader>
 				<FormError error={error ?? undefined} />
 				<DialogFooter>
 					<Button variant="ghost" onClick={onClose} disabled={deleteMutation.isPending}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 					<Button variant="destructive" onClick={handleDelete} disabled={deleteMutation.isPending}>
-						{deleteMutation.isPending ? 'Deleting...' : 'Delete'}
+						{deleteMutation.isPending ? t('skills.delete.deleting') : t('shared:action.delete')}
 					</Button>
 				</DialogFooter>
 			</DialogContent>
@@ -1069,7 +1096,10 @@ function readFileAsUint8Array(file: File): Promise<Uint8Array> {
 	return new Promise((resolve, reject) => {
 		const reader = new FileReader()
 		reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer))
-		reader.onerror = () => reject(reader.error ?? new Error(`Failed to read ${file.name}`))
+		reader.onerror = () =>
+			reject(
+				reader.error ?? new Error(i18n.t('area:skills.folder.readFailed', { name: file.name })),
+			)
 		reader.readAsArrayBuffer(file)
 	})
 }
@@ -1081,9 +1111,14 @@ function readFileAsUint8Array(file: File): Promise<Uint8Array> {
 // folder name included — lands as a valid wrapped bundle.
 export async function zipFolderFiles(files: File[]): Promise<{ file: File } | { error: string }> {
 	const nonEmpty = files.filter((f) => f.size > 0)
-	if (nonEmpty.length === 0) return { error: 'Folder is empty' }
+	if (nonEmpty.length === 0) return { error: i18n.t('area:skills.folder.empty') }
 	if (nonEmpty.length > FOLDER_MAX_ENTRIES) {
-		return { error: `Folder has ${nonEmpty.length} files (limit ${FOLDER_MAX_ENTRIES})` }
+		return {
+			error: i18n.t('area:skills.folder.tooManyFiles', {
+				found: nonEmpty.length,
+				limit: FOLDER_MAX_ENTRIES,
+			}),
+		}
 	}
 
 	const entries: Record<string, Uint8Array> = {}
@@ -1092,12 +1127,20 @@ export async function zipFolderFiles(files: File[]): Promise<{ file: File } | { 
 		const path = file.webkitRelativePath || file.name
 		if (file.size > FOLDER_MAX_ENTRY_BYTES) {
 			return {
-				error: `${path} is ${formatSize(file.size)} (limit ${formatSize(FOLDER_MAX_ENTRY_BYTES)})`,
+				error: i18n.t('area:skills.folder.entryTooLarge', {
+					path,
+					size: formatSize(file.size),
+					limit: formatSize(FOLDER_MAX_ENTRY_BYTES),
+				}),
 			}
 		}
 		totalBytes += file.size
 		if (totalBytes > FOLDER_MAX_UNCOMPRESSED_BYTES) {
-			return { error: `Folder exceeds ${formatSize(FOLDER_MAX_UNCOMPRESSED_BYTES)} uncompressed` }
+			return {
+				error: i18n.t('area:skills.folder.tooLarge', {
+					limit: formatSize(FOLDER_MAX_UNCOMPRESSED_BYTES),
+				}),
+			}
 		}
 		entries[path] = await readFileAsUint8Array(file)
 	}

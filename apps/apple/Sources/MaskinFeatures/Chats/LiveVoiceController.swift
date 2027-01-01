@@ -155,7 +155,7 @@ final class LiveVoiceController {
 	func interruptionBegan() {
 		guard isActive, !isInterrupted else { return }
 		isInterrupted = true
-		notice = "Paused: the microphone is in use by something else."
+		notice = L10n.tr("Paused: the microphone is in use by something else.")
 		if let pending = machine.pendingText { send(pending) }
 		ports.stopListening()
 		ports.stopSpeaking()
@@ -167,7 +167,7 @@ final class LiveVoiceController {
 		guard isActive, isInterrupted else { return }
 		isInterrupted = false
 		guard shouldResume else {
-			failure = "The call was interrupted and ended. What was said is saved in the chat."
+			failure = L10n.tr("The call was interrupted and ended. What was said is saved in the chat.")
 			end()
 			return
 		}
@@ -206,11 +206,11 @@ final class LiveVoiceController {
 				let now = ports.now()
 				restarts = restarts.filter { now.timeIntervalSince($0) < Self.restartWindow } + [now]
 				if restarts.count > Self.restartLimit {
-					failure = "Couldn't keep listening. Check the microphone and try again."
+					failure = L10n.tr("Couldn't keep listening. Check the microphone and try again.")
 					end()
 					return
 				}
-				notice = "Listening again…"
+				notice = L10n.tr("Listening again…")
 				run([.startListening])
 			}
 		}

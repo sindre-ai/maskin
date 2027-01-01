@@ -22,8 +22,11 @@
  */
 import type { Database } from '@maskin/db'
 import { EmailSendError, isEmailConfigured, sendEmail } from '@maskin/email'
+import type { UiLanguage } from '@maskin/shared'
 import { sql } from 'drizzle-orm'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
+import { messageLanguage } from '../lib/i18n/language'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { button, clipAtWord, headline, paragraph, renderEmail } from './email-layout'
 
@@ -45,6 +48,8 @@ export interface DueSupportEmail {
 	actorId: string
 	email: string
 	name: string
+	/** The person's saved language: da, en or null for Device. */
+	language?: string | null
 	workspaceId: string
 	conversationId: string
 	messageId: number
@@ -68,11 +73,19 @@ export function buildSupportChatEmail(input: {
 	senderName: string
 	preview: string
 	chatUrl: string
+	/** The reader's saved language; English when left out. */
+	language?: UiLanguage
 }): SupportChatEmail {
-	const greeting = `Hey ${input.firstName},`
-	const lead = `${input.senderName} from Maskin wrote to you in Maskin:`
+	const language = input.language ?? 'en'
+	const greeting =
+		language === 'da' && input.firstName === 'there'
+			? t(language, 'planLimit.greetingNoName')
+			: t(language, 'planLimit.greeting', { name: input.firstName })
+	const lead = t(language, 'supportChat.lead', { sender: input.senderName })
 	const quote = clipAtWord(input.preview, 280)
-	const subject = `${input.senderName} from Maskin wrote to you`
+	const subject = t(language, 'supportChat.subject', { sender: input.senderName })
+	const signoff = t(language, 'mail.signoff')
+	const signature = t(language, 'mail.signature')
 	const text = [
 		greeting,
 		'',
@@ -80,11 +93,11 @@ export function buildSupportChatEmail(input: {
 		'',
 		`"${quote}"`,
 		'',
-		'Open the chat to answer:',
+		t(language, 'supportChat.openToAnswer'),
 		input.chatUrl,
 		'',
-		'Best,',
-		'Maskin',
+		signoff,
+		signature,
 	].join('\n')
 	const html = renderEmail({
 		preheader: quote,
@@ -92,11 +105,12 @@ export function buildSupportChatEmail(input: {
 			headline(greeting),
 			paragraph(lead),
 			paragraph(`"${quote}"`),
-			button(input.chatUrl, 'Open the chat'),
-			paragraph('Best,'),
-			paragraph('Maskin'),
+			button(input.chatUrl, t(language, 'supportChat.open')),
+			paragraph(signoff),
+			paragraph(signature),
 		],
-		footerNote: 'You get this when a message from the Maskin team has been unread for a while.',
+		footerNote: t(language, 'supportChat.footer'),
+		language,
 	})
 	return { subject, text, html }
 }
@@ -126,6 +140,7 @@ export async function findDueSupportEmails(
 			cp.actor_id AS actor_id,
 			a.email AS email,
 			a.name AS name,
+			a.language AS language,
 			p.customer_workspace_id AS workspace_id,
 			p.customer_conversation_id AS conversation_id,
 			m.id AS message_id,
@@ -169,6 +184,7 @@ export async function findDueSupportEmails(
 		actor_id: string
 		email: string
 		name: string
+		language: string | null
 		workspace_id: string
 		conversation_id: string
 		message_id: number | string
@@ -179,6 +195,7 @@ export async function findDueSupportEmails(
 		actorId: r.actor_id,
 		email: r.email,
 		name: r.name,
+		language: r.language ?? null,
 		workspaceId: r.workspace_id,
 		conversationId: r.conversation_id,
 		messageId: Number(r.message_id),
@@ -268,6 +285,7 @@ export class SupportChatEmailScheduler {
 					firstName: firstNameOf(due.name),
 					senderName: due.senderName,
 					preview: due.content,
+					language: messageLanguage(due.language),
 					chatUrl: `${appUrl}/${due.workspaceId}/chats/${due.conversationId}`,
 				})
 				try {

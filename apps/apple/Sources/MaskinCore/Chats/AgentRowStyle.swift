@@ -42,7 +42,7 @@ public enum AgentRowStyle {
 	/// What VoiceOver says before an agent's plain words: who wrote them and when. The v3 row draws
 	/// neither the avatar nor the time, so this is where the time stays reachable.
 	public static func spokenSender(
-		name: String, date: Date?, locale: Locale = .current, timeZone: TimeZone = .current
+		name: String, date: Date?, locale: Locale = UIFormat.locale, timeZone: TimeZone = .current
 	) -> String {
 		guard let date else { return name }
 		let style = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale, timeZone: timeZone)

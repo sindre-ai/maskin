@@ -69,8 +69,8 @@ struct LiveCallCardView: View {
 		}
 		.buttonStyle(.plain)
 		.accessibilityLabel("Live call with \(card.record.leadName)")
-		.accessibilityValue(expanded ? "Expanded" : "Collapsed")
-		.accessibilityHint(expanded ? "Collapses the transcript" : "Expands the transcript")
+		.accessibilityValue(expanded ? L10n.tr("Expanded") : L10n.tr("Collapsed"))
+		.accessibilityHint(expanded ? L10n.tr("Collapses the transcript") : L10n.tr("Expands the transcript"))
 	}
 
 	// MARK: Collapsed
@@ -88,7 +88,7 @@ struct LiveCallCardView: View {
 
 	@ViewBuilder private var emptyText: some View {
 		if card.isActive {
-			Text(partial.isEmpty ? "Listening…" : partial).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
+			Text(partial.isEmpty ? L10n.tr("Listening…") : partial).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 		} else {
 			Text(LiveMeetingNote.emptyText).maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 		}

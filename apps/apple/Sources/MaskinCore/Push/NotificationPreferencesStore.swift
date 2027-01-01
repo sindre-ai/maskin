@@ -200,7 +200,7 @@ public final class NotificationPreferencesStore {
 				confirmed = saved
 			} catch {
 				queue.removeFirst()
-				self.error = (error as? SettingsError)?.message ?? "Couldn't save that change. It was put back."
+				self.error = (error as? SettingsError)?.message ?? L10n.tr("Couldn't save that change. It was put back.")
 			}
 			recompute()
 		}

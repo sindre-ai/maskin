@@ -24,7 +24,7 @@ struct LoopTriggerLine: Equatable, Identifiable {
 			.map { $0.trimmingCharacters(in: .whitespaces) }
 			.first { !$0.isEmpty }
 		if let prompt { return prompt }
-		if let agent = step.agentName { return "\(agent) picks it up." }
+		if let agent = step.agentName { return L10n.tr("{{agent}} picks it up.", ["agent": agent]) }
 		return nil
 	}
 }

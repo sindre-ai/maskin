@@ -28,7 +28,7 @@ extension OutcomeStatus {
 }
 
 func number(_ value: Double) -> String {
-	value.formatted(.number.precision(.fractionLength(0...1)))
+	UIFormat.number(value)
 }
 
 /// A target's progress bar in its status shade.
@@ -81,7 +81,7 @@ struct LoopTargetsSection: View {
 							}
 							if card.target.isManual == true {
 								if let readAt = card.target.readAt {
-									Text("Read \(readAt.formatted(.dateTime.day().month(.abbreviated)))")
+									Text("Read \(UIFormat.date(readAt, Date.FormatStyle().day().month(.abbreviated)))")
 										.maskinText(.subhead)
 										.foregroundStyle(card.target.isReadStale() ? MaskinColor.warning : MaskinColor.ink4)
 								} else {

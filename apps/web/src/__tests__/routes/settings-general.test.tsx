@@ -146,6 +146,7 @@ describe('GeneralPage', () => {
 		expect(headings).toEqual([
 			'Workspace',
 			'Default workspace',
+			'Language',
 			'Timezone',
 			'Appearance',
 			'Privacy and data',

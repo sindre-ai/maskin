@@ -54,7 +54,7 @@ public final class WhyStore {
 	public func hideReplay(eventId: Int) { replays[eventId] = nil }
 
 	static func text(_ error: any Error) -> String {
-		(error as? GateRecordsError)?.message ?? "Couldn't load the record."
+		(error as? GateRecordsError)?.message ?? L10n.tr("Couldn't load the record.")
 	}
 }
 

@@ -7,6 +7,7 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 import { forYouTypeOptions } from './foryou-display'
 
 export type { FeedMode } from './foryou-display'
@@ -59,6 +60,7 @@ export function ForYouHeader({
 	bulkActions,
 	hideMenu = false,
 }: ForYouHeaderProps) {
+	const { t } = useTranslation('objects')
 	const typeOptions = forYouTypeOptions(unreadCount, typeCounts, typeFilter)
 
 	// Nothing to draw: no pill rail and the menu lives on the first section heading.
@@ -69,7 +71,7 @@ export function ForYouHeader({
 			<div className="min-w-0 flex-1">
 				{filterPills && (
 					<FilterTabs
-						aria-label="Filter unread feed"
+						aria-label={t('foryou.header.filter')}
 						variant="pill"
 						value={typeFilter}
 						onChange={onTypeFilterChange}
@@ -95,13 +97,14 @@ export function ForYouBulkMenu({
 }: {
 	bulkActions: readonly ForYouBulkAction[]
 }) {
+	const { t } = useTranslation('objects')
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
 				<Button
 					variant="ghost"
 					size="icon"
-					aria-label="Feed actions"
+					aria-label={t('foryou.header.actions')}
 					className="h-[30px] w-[30px] shrink-0 rounded-lg font-bold text-muted-foreground hover:text-foreground"
 				>
 					<span aria-hidden className="text-[13px] leading-none">

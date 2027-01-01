@@ -1,24 +1,26 @@
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import type { BetStatusResult, BetStatusState } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { Link } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
 import { useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
-export const STATE_LABEL: Record<BetStatusState, string> = {
-	waiting_on_human: 'waiting',
-	progressing: 'progressing',
-	stalled: 'stalled',
-	idle: 'idle',
-	done: 'done',
+const STATE_LABEL: Record<BetStatusState, string> = {
+	waiting_on_human: 'shared.indicator.row.waiting_on_human',
+	progressing: 'shared.indicator.row.progressing',
+	stalled: 'shared.indicator.row.stalled',
+	idle: 'shared.indicator.row.idle',
+	done: 'mergechat.indicator.row.done',
 }
 
 const CHIP_LABEL: Record<BetStatusState, string> = {
-	waiting_on_human: 'waiting on human',
-	progressing: 'progressing',
-	stalled: 'stalled',
-	idle: 'idle',
-	done: 'done',
+	waiting_on_human: 'shared.indicator.chip.waiting_on_human',
+	progressing: 'shared.indicator.chip.progressing',
+	stalled: 'shared.indicator.chip.stalled',
+	idle: 'shared.indicator.chip.idle',
+	done: 'mergechat.indicator.chip.done',
 }
 
 export const DOT_COLOR: Record<BetStatusState, string> = {
@@ -48,8 +50,10 @@ const CHIP_BG: Record<BetStatusState, string> = {
 // Work-state mode (work-state-roll-up flag on): the same enum value reads "working" and the dot is
 // static. Off, nothing below applies and the chip renders exactly as before.
 export function rowLabel(result: BetStatusResult): string {
-	if (result.workState && result.state === 'progressing') return 'working'
-	return STATE_LABEL[result.state]
+	if (result.workState && result.state === 'progressing') {
+		return i18n.t('mergechat.indicator.working', { ns: 'leftovers' })
+	}
+	return i18n.t(STATE_LABEL[result.state], { ns: 'leftovers' })
 }
 
 // Row variant — dot + lowercase word. Used inline in the objects-overview Title cell.
@@ -61,6 +65,7 @@ export function IndicatorBadgeRow({
 	result: BetStatusResult
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const state = result.state
 	const label = rowLabel(result)
 	const staticDot = result.workState && state === 'progressing'
@@ -72,7 +77,9 @@ export function IndicatorBadgeRow({
 				className,
 			)}
 			aria-label={
-				result.mutedLine ? `Work state: ${label}. ${result.mutedLine}` : `Status: ${label}`
+				result.mutedLine
+					? t('mergechat.indicator.workState', { label, line: result.mutedLine })
+					: t('shared.indicator.status', { status: label })
 			}
 		>
 			{result.workState && state === 'done' ? (
@@ -106,9 +113,10 @@ export function IndicatorBadgeChip({
 	workspaceId: string
 	className?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const [open, setOpen] = useState(false)
 	const state = result.state
-	const label = CHIP_LABEL[state]
+	const label = t(CHIP_LABEL[state])
 
 	const handleMouseEnter = useCallback(() => setOpen(true), [])
 	const handleMouseLeave = useCallback(() => setOpen(false), [])
@@ -130,7 +138,7 @@ export function IndicatorBadgeChip({
 						CHIP_BG[state],
 						className,
 					)}
-					aria-label={`Status: ${label}`}
+					aria-label={t('shared.indicator.status', { status: label })}
 					aria-expanded={open}
 					aria-haspopup="dialog"
 					onClick={handleClick}
@@ -169,11 +177,11 @@ export function IndicatorBadgeChip({
 }
 
 const HEADER_LABEL: Record<BetStatusState, string> = {
-	waiting_on_human: 'Waiting on human',
-	progressing: 'Progressing',
-	stalled: 'Stalled',
-	idle: 'Idle',
-	done: 'Done',
+	waiting_on_human: 'shared.indicator.header.waiting_on_human',
+	progressing: 'shared.indicator.header.progressing',
+	stalled: 'shared.indicator.header.stalled',
+	idle: 'shared.indicator.header.idle',
+	done: 'mergechat.indicator.header.done',
 }
 
 function IndicatorPopoverBody({
@@ -183,22 +191,21 @@ function IndicatorPopoverBody({
 	result: BetStatusResult
 	workspaceId: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const { state, pendingAction, decisionsSoFar } = result
 	const firstPending = pendingAction?.tasks[0]
 	const headerTitle =
 		state === 'waiting_on_human' && firstPending?.title
-			? `Waiting: ${firstPending.title}`
-			: HEADER_LABEL[state]
+			? t('shared.indicator.waitingTitle', { title: firstPending.title })
+			: t(HEADER_LABEL[state])
 
 	if (state === 'idle' && decisionsSoFar.length === 0 && !pendingAction) {
 		return (
 			<div>
 				<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1">
-					Idle
+					{t('shared.indicator.header.idle')}
 				</div>
-				<p className="text-xs text-muted-foreground">
-					No open human decisions and no in-flight tasks. Bet is shaped but not being worked.
-				</p>
+				<p className="text-xs text-muted-foreground">{t('shared.indicator.idleBody')}</p>
 			</div>
 		)
 	}
@@ -207,21 +214,25 @@ function IndicatorPopoverBody({
 		<div className="space-y-3">
 			<div>
 				<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1">
-					{HEADER_LABEL[state]}
+					{t(HEADER_LABEL[state])}
 				</div>
 				<h3 className="text-sm font-semibold leading-snug text-foreground">{headerTitle}</h3>
 			</div>
 
 			{decisionsSoFar.length > 0 && (
 				<div>
-					<div className="text-xs font-medium text-foreground mb-1.5">Decisions so far</div>
+					<div className="text-xs font-medium text-foreground mb-1.5">
+						{t('shared.indicator.decisionsSoFar')}
+					</div>
 					<ul className="space-y-1">
 						{decisionsSoFar.slice(0, 5).map((d) => (
 							<li key={d.taskId} className="flex items-start gap-2 text-xs text-foreground">
 								<span aria-hidden="true" className="text-success font-bold leading-tight">
 									✓
 								</span>
-								<span className="min-w-0 flex-1 break-words">{d.title ?? 'Untitled'}</span>
+								<span className="min-w-0 flex-1 break-words">
+									{d.title ?? t('shared.editableTitle.untitled')}
+								</span>
 							</li>
 						))}
 					</ul>
@@ -231,7 +242,9 @@ function IndicatorPopoverBody({
 			{pendingAction && firstPending && (
 				<div className="border-t border-border pt-3">
 					<div className="text-xs font-medium text-foreground mb-1">
-						{pendingAction.kind === 'progressing' ? 'In flight' : 'Pending'}
+						{pendingAction.kind === 'progressing'
+							? t('shared.indicator.inFlight')
+							: t('shared.indicator.pending')}
 					</div>
 					<div className="text-xs text-muted-foreground break-words">{firstPending.title}</div>
 					<Link
@@ -239,10 +252,10 @@ function IndicatorPopoverBody({
 						params={{ workspaceId, objectId: firstPending.id }}
 						className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-foreground hover:underline"
 					>
-						→ Open task
+						{t('shared.indicator.openTask')}
 					</Link>
 					<div className="mt-2 text-[11px] italic text-muted-foreground">
-						Read-only — the link deep-links to the task, no action fires from here.
+						{t('shared.indicator.readOnly')}
 					</div>
 				</div>
 			)}

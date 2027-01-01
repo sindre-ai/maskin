@@ -10,6 +10,7 @@ import {
 	api,
 } from '../lib/api'
 import { errorSentence } from '../lib/error-sentence'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 import { syncStoredActor } from '../lib/refresh-stored-actor'
 import { sortByName } from '../lib/sort'
@@ -154,14 +155,18 @@ export function useDeleteActor(workspaceId: string) {
 	return useMutation({
 		mutationFn: ({ id }: { id: string; name: string }) => api.actors.delete(id, workspaceId),
 		onMutate: async ({ id, name }) => {
-			toast.loading(`Deleting ${name}...`, { id: deleteToastId(id) })
+			toast.loading(i18n.t('leftovers:sweep.toast.actorDeleting', { name }), {
+				id: deleteToastId(id),
+			})
 			await queryClient.cancelQueries({ queryKey: listKey })
 			const previous = queryClient.getQueryData<ActorListItem[]>(listKey)
 			queryClient.setQueryData<ActorListItem[]>(listKey, (old) => old?.filter((a) => a.id !== id))
 			return { previous }
 		},
 		onSuccess: (_result, { id, name }) => {
-			toast.success(`Deleted ${name}`, { id: deleteToastId(id) })
+			toast.success(i18n.t('leftovers:sweep.toast.actorDeleted', { name }), {
+				id: deleteToastId(id),
+			})
 			queryClient.invalidateQueries({ queryKey: listKey })
 		},
 		onError: async (_error, { id, name }, context) => {
@@ -175,11 +180,15 @@ export function useDeleteActor(workspaceId: string) {
 				})
 				.catch(() => undefined)
 			if (fresh && !fresh.some((a) => a.id === id)) {
-				toast.success(`Deleted ${name}`, { id: deleteToastId(id) })
+				toast.success(i18n.t('leftovers:sweep.toast.actorDeleted', { name }), {
+					id: deleteToastId(id),
+				})
 				return
 			}
 			if (!fresh && context?.previous) queryClient.setQueryData(listKey, context.previous)
-			toast.error(`${name} was not deleted`, { id: deleteToastId(id) })
+			toast.error(i18n.t('leftovers:sweep.toast.actorNotDeleted', { name }), {
+				id: deleteToastId(id),
+			})
 		},
 	})
 }
@@ -193,12 +202,12 @@ export function useResetActor(workspaceId: string) {
 	return useMutation({
 		mutationFn: (id: string) => api.actors.reset(id, workspaceId),
 		onSuccess: (_result, id) => {
-			toast.success('Agent reset to default')
+			toast.success(i18n.t('leftovers:sweep.toast.agentReset'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.actors.detail(id) })
 			queryClient.invalidateQueries({ queryKey: queryKeys.actors.all(workspaceId) })
 		},
 		onError: (err) => {
-			toast.error(errorSentence(err, 'Failed to reset agent'))
+			toast.error(errorSentence(err, i18n.t('leftovers:sweep.toast.agentResetFailed')))
 		},
 	})
 }

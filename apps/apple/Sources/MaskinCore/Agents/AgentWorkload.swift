@@ -63,10 +63,10 @@ public struct AgentWorkload: Equatable, Sendable {
 
 	/// "3 queued · oldest 6m", or "Nothing queued".
 	public func queueLine(now: Date = Date()) -> String {
-		guard let oldest = queued.first else { return "Nothing queued" }
-		var line = "\(queued.count) queued"
+		guard let oldest = queued.first else { return L10n.tr("Nothing queued") }
+		var line = L10n.tr("{{count}} queued", ["count": String(queued.count)])
 		if let made = oldest.createdAt {
-			line += " · oldest \(AgentDuration.short(now.timeIntervalSince(made)))"
+			line += " · " + L10n.tr("oldest {{age}}", ["age": AgentDuration.short(now.timeIntervalSince(made))])
 		}
 		return line
 	}
@@ -78,14 +78,16 @@ extension AgentSession {
 	public func nowLine(now: Date = Date()) -> String {
 		var parts: [String] = []
 		if isWaitingOnPerson {
-			parts.append("Waiting for an answer")
+			parts.append(L10n.tr("Waiting for an answer"))
 		} else if isQueued {
-			if let made = createdAt { parts.append("Queued \(AgentDuration.short(now.timeIntervalSince(made))) ago") }
+			if let made = createdAt {
+				parts.append(L10n.tr("Queued {{age}} ago", ["age": AgentDuration.short(now.timeIntervalSince(made))]))
+			}
 		} else if let started = startedAt ?? createdAt {
-			parts.append("Running for \(AgentDuration.short(now.timeIntervalSince(started)))")
+			parts.append(L10n.tr("Running for {{duration}}", ["duration": AgentDuration.short(now.timeIntervalSince(started))]))
 		}
 		if let step = lastStepAt, !isQueued {
-			parts.append("last step \(AgentDuration.short(now.timeIntervalSince(step))) ago")
+			parts.append(L10n.tr("last step {{age}} ago", ["age": AgentDuration.short(now.timeIntervalSince(step))]))
 		}
 		return parts.joined(separator: " · ")
 	}
@@ -98,12 +100,12 @@ public enum AgentDisplayState: Equatable, Sendable {
 
 	public var label: String {
 		switch self {
-		case .working: "Working"
-		case .queued: "Queued"
-		case .waitingOnYou: "Waiting on you"
-		case .idle: "Idle"
-		case .disabled: "Disabled"
-		case .failed: "Failed"
+		case .working: L10n.tr("Working")
+		case .queued: L10n.tr("Queued")
+		case .waitingOnYou: L10n.tr("Waiting on you")
+		case .idle: L10n.tr("Idle")
+		case .disabled: L10n.tr("Disabled")
+		case .failed: L10n.tr("Failed")
 		}
 	}
 

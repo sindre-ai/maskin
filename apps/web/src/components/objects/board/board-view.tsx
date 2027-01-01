@@ -13,6 +13,8 @@ import type {
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { errorSentence } from '@/lib/error-sentence'
+import i18n from '@/lib/i18n'
+import { statusPhrase } from '@/lib/items-filter-bar'
 import { NO_VALUE_GROUP, getObjectGroupValue } from '@/lib/objects-grouping'
 import {
 	type CollisionDetection,
@@ -40,6 +42,7 @@ import {
 	useRef,
 	useState,
 } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { BoardCard } from './board-card'
 import { deriveColumns } from './derive-columns'
@@ -100,8 +103,13 @@ const pointerFirstCollisionDetection: CollisionDetection = (args) => {
 	return pointerCollisions.length > 0 ? pointerCollisions : closestCenter(args)
 }
 
+// A column's name: the status without its underscores, in the interface language. A group of
+// the "No value" kind has its own wording.
 function humanizeStatus(status: string) {
-	return status.replace(/_/g, ' ')
+	if (status === NO_VALUE_GROUP) {
+		return i18n.t('objects:list.group.noValue', { defaultValue: NO_VALUE_GROUP })
+	}
+	return statusPhrase(status)
 }
 
 function getBoardOrder(object: ObjectResponse) {
@@ -270,6 +278,7 @@ export function BoardView({
 	asksByObjectId,
 	onAdvance,
 }: BoardViewProps) {
+	const { t } = useTranslation('objects')
 	const bulkUpdate = useBulkUpdateObjects(workspaceId)
 	const scrollContainerRef = useRef<HTMLDivElement | null>(null)
 	const [activeObject, setActiveObject] = useState<ObjectResponse | null>(null)
@@ -464,12 +473,12 @@ export function BoardView({
 	if (columns.length === 0) {
 		if (isLoading) return <BoardSkeleton />
 		if (isError) {
-			return <QueryStateError title="Couldn't load the board" error={error} />
+			return <QueryStateError title={t('list.board.loadFailed')} error={error} />
 		}
 		return (
 			<EmptyState
-				title="No statuses configured"
-				description={`Add statuses for "${objectType}" in workspace settings to use the board view.`}
+				title={t('list.board.noStatuses')}
+				description={t('list.board.noStatusesHint', { type: objectType })}
 			/>
 		)
 	}
@@ -565,7 +574,7 @@ export function BoardView({
 					// be left in place pretending the move landed.
 					if (!result?.ok) {
 						removePendingPatch()
-						toast.error(result?.error ?? 'Could not move card')
+						toast.error(result?.error ?? t('list.board.moveFailed'))
 						return
 					}
 					// Flip to manual ordering only once the write has landed. The sort is
@@ -578,7 +587,7 @@ export function BoardView({
 				},
 				onError: (err) => {
 					removePendingPatch()
-					toast.error(errorSentence(err, 'Could not move card'))
+					toast.error(errorSentence(err, t('list.board.moveFailed')))
 				},
 			},
 		)
@@ -774,6 +783,7 @@ function BoardColumn({
 	nextStatus,
 	nextLabel,
 }: BoardColumnProps) {
+	const { t } = useTranslation('objects')
 	const { setNodeRef, isOver, active } = useDroppable({
 		id: `col:${status}`,
 		data: { groupValue: status },
@@ -820,15 +830,15 @@ function BoardColumn({
 				</span>
 				{needsYouCount > 0 && (
 					<span
-						title="Waiting on you"
+						title={t('list.board.waitingOnYou')}
 						className="shrink-0 truncate rounded-[5px] bg-ask-surface px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.06em] text-warning"
 					>
-						{needsYouCount} need you
+						{t('list.board.needYou', { count: needsYouCount })}
 					</span>
 				)}
 				{total > objects.length && (
 					<span className="ml-auto min-w-0 truncate text-[10px] text-muted-foreground/60">
-						{objects.length} of {total} loaded
+						{t('list.board.loadedOf', { loaded: objects.length, total })}
 					</span>
 				)}
 			</div>
@@ -855,7 +865,7 @@ function BoardColumn({
 						previewCard
 					) : isValidTarget ? (
 						<div className="pointer-events-none min-h-14 rounded-md border border-dashed border-border/70 bg-accent/20 px-3 py-3 text-xs text-muted-foreground">
-							Drop here to move to {humanizeStatus(status)}.
+							{t('list.board.dropToMove', { status: humanizeStatus(status) })}
 						</div>
 					) : (
 						<ColumnEmpty />
@@ -894,7 +904,7 @@ function BoardColumn({
 				)}
 				{isValidTarget && orderedObjects.length > 0 && previewIndex === null && (
 					<div className="pointer-events-none min-h-14 rounded-md border border-dashed border-border/70 bg-accent/20 px-3 py-3 text-xs text-muted-foreground">
-						Drop here to move to {humanizeStatus(status)}.
+						{t('list.board.dropToMove', { status: humanizeStatus(status) })}
 					</div>
 				)}
 			</div>
@@ -919,6 +929,7 @@ function ColumnLoadMore({
 	pageSize: number
 	onLoaded: (columnValue: string, objects: ObjectResponse[]) => void
 }) {
+	const { t } = useTranslation('objects')
 	const sentinelRef = useRef<HTMLDivElement>(null)
 	const [isFetching, setIsFetching] = useState(false)
 	// Latches that stop the observer re-arming forever. `stopped` is set when a
@@ -968,7 +979,7 @@ function ColumnLoadMore({
 					})
 					.catch((err) => {
 						setStopped(true)
-						toast.error(errorSentence(err, 'Could not load more cards'))
+						toast.error(errorSentence(err, i18n.t('objects:list.board.loadMoreFailed')))
 					})
 					.finally(() => setIsFetching(false))
 			},
@@ -982,7 +993,7 @@ function ColumnLoadMore({
 
 	return (
 		<div ref={sentinelRef} className="py-2 text-center text-xs text-muted-foreground">
-			{isFetching ? 'Loading more...' : 'Scroll for more'}
+			{isFetching ? t('list.board.loadingMore') : t('list.board.scrollForMore')}
 		</div>
 	)
 }
@@ -1050,6 +1061,7 @@ function DraggableBoardCard({
 	nextStatus,
 	nextLabel,
 }: DraggableBoardCardProps) {
+	const { t } = useTranslation('objects')
 	// A viewer cannot move a card between columns, so it does not pick up.
 	const canWrite = useCanWrite()
 	const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -1162,7 +1174,9 @@ function DraggableBoardCard({
 				columnVisibility={columnVisibility}
 				ask={ask}
 				onAdvance={onAdvance && nextStatus ? () => onAdvance(object.id, nextStatus) : undefined}
-				advanceLabel={nextLabel ? `Move to ${humanizeStatus(nextLabel)}` : undefined}
+				advanceLabel={
+					nextLabel ? t('list.board.moveTo', { status: humanizeStatus(nextLabel) }) : undefined
+				}
 			/>
 		</div>
 	)
@@ -1202,9 +1216,10 @@ function CardSkeleton() {
 
 // Mockup 988: an empty column is just the drop target, nothing more.
 function ColumnEmpty() {
+	const { t } = useTranslation('objects')
 	return (
 		<div className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-[10.5px] text-muted-foreground">
-			Drop here
+			{t('list.board.dropHere')}
 		</div>
 	)
 }

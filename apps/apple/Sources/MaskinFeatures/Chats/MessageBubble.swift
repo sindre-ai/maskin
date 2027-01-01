@@ -91,7 +91,10 @@ struct AgentNameLabel: View {
 			if let onOpen {
 				Button(action: onOpen) { label.contentShape(Rectangle()) }
 					.buttonStyle(.maskinPressed)
-					.accessibilityLabel(working ? "\(name), working, open agent" : "\(name), open agent")
+					.accessibilityLabel(
+						working
+							? L10n.tr("{{name}}, working, open agent", ["name": name])
+							: L10n.tr("{{name}}, open agent", ["name": name]))
 			} else {
 				label
 			}
@@ -227,7 +230,7 @@ struct MessageStatusLine: View {
 	}
 
 	private func label(_ text: String) -> some View {
-		Text(text).font(MaskinTypeface.sans(MaskinFontSize.t12, relativeTo: .caption)).foregroundStyle(MaskinColor.ink5)
+		Text(LocalizedStringKey(text)).font(MaskinTypeface.sans(MaskinFontSize.t12, relativeTo: .caption)).foregroundStyle(MaskinColor.ink5)
 	}
 }
 
@@ -260,7 +263,7 @@ struct VersionPager: View {
 		.buttonStyle(.maskinPressed)
 		.disabled(!enabled)
 		.opacity(enabled ? 1 : 0.3)
-		.accessibilityLabel(label)
+		.accessibilityLabel(Text(LocalizedStringKey(label)))
 	}
 }
 
@@ -315,6 +318,9 @@ struct StreamingReplyBubble: View {
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.accessibilityElement(children: .combine)
-		.accessibilityLabel(stopped ? "\(agent.name)'s reply was stopped" : "\(agent.name) is replying")
+		.accessibilityLabel(
+				stopped
+					? L10n.tr("{{name}}'s reply was stopped", ["name": agent.name])
+					: L10n.tr("{{name}} is replying", ["name": agent.name]))
 	}
 }

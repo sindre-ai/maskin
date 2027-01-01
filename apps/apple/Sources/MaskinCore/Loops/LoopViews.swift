@@ -16,7 +16,7 @@ public struct LoopView: Equatable, Hashable, Sendable {
 /// existed carries one `metadata.view_file_id`, which reads as a single view named "Custom view".
 /// Once `views` is a list it wins, even when empty.
 public enum LoopViews {
-	public static let legacyName = "Custom view"
+	public static var legacyName: String { L10n.tr("Custom view") }
 
 	public static func read(metadata: JSONValue?) -> [LoopView] {
 		if case .array(let rows)? = metadata?["views"] {

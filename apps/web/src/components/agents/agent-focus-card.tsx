@@ -7,6 +7,7 @@ import { cn } from '@/lib/cn'
 import { toastSessionCreateError } from '@/lib/session-errors'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useNavigate } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The failed-run banner's plate: a status dot, a bold
@@ -73,6 +74,7 @@ export function AgentFailedBanner({
 	session: SessionResponse
 	onSeeLog: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const navigate = useNavigate()
 	const createSession = useCreateSession(workspaceId)
@@ -95,8 +97,8 @@ export function AgentFailedBanner({
 			testId="agent-failed-banner"
 			tone="plain"
 			dotClassName="bg-error"
-			title={`${agent.name} stopped on its last run`}
-			detail="The run ended before it finished."
+			title={t('agentFocus.stopped', { name: agent.name })}
+			detail={t('agentFocus.stoppedDetail')}
 			actions={
 				<>
 					{prompt.length > 0 && (
@@ -107,7 +109,7 @@ export function AgentFailedBanner({
 								onClick={retry}
 								disabled={createSession.isPending || !canWrite}
 							>
-								{createSession.isPending ? 'Retrying…' : 'Retry'}
+								{createSession.isPending ? t('agentFocus.retrying') : t('agentFocus.retry')}
 							</Button>
 						</ViewerTooltip>
 					)}
@@ -117,7 +119,7 @@ export function AgentFailedBanner({
 						className="h-[30px] rounded-full bg-background px-4 text-[13px] font-semibold"
 						onClick={onSeeLog}
 					>
-						See log
+						{t('agentFocus.seeLog')}
 					</Button>
 				</>
 			}

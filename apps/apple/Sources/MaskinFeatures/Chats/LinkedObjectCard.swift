@@ -232,8 +232,8 @@ struct LinkedObjectCard: View {
 	/// An empty name while the workspace's people are still loading, so "Unknown" does not flash.
 	private func ownerName(_ actor: ActorRef?, actorsKnown: Bool) -> String {
 		if let actor { return actor.name }
-		if object.ownerID == nil { return "Unassigned" }
-		return actorsKnown ? "Unknown" : ""
+		if object.ownerID == nil { return L10n.tr("Unassigned") }
+		return actorsKnown ? L10n.tr("Unknown") : ""
 	}
 
 	/// The one Working mark, while an agent has a session running on the item.
@@ -294,13 +294,24 @@ struct LinkedDeletedCard: View {
 	/// Replaces "This {kind} was deleted", for a card that says something else (a chat you cannot see).
 	var text: String?
 
+	/// One whole sentence per kind: the Danish word before it changes with the kind.
+	private var deletedLine: String {
+		switch kind {
+		case "loop": L10n.tr("This loop was deleted")
+		case "trigger": L10n.tr("This trigger was deleted")
+		case "chat": L10n.tr("This chat was deleted")
+		case "object": L10n.tr("This object was deleted")
+		default: L10n.tr("This {{kind}} was deleted", ["kind": kind])
+		}
+	}
+
 	var body: some View {
 		HStack(spacing: MaskinSpace.s5) {
 			Image(systemName: symbol)
 				.maskinSymbol(MaskinFontSize.t14, weight: .semibold)
 				.foregroundStyle(MaskinColor.ink4)
 				.accessibilityHidden(true)
-			Text(text ?? "This \(kind) was deleted")
+			Text(text ?? deletedLine)
 				.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
 				.multilineTextAlignment(.leading)
 			Spacer(minLength: 0)

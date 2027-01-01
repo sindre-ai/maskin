@@ -248,11 +248,13 @@ public final class ConversationsStore {
 			ConversationGrouping.filter(conversations, agentID: agentFilterID), query: query)
 		if scope == .archived {
 			return filtered.isEmpty
-				? [] : [ConversationGroup(key: .earlier, label: "Archived", items: filtered)]
+				? [] : [ConversationGroup(key: .earlier, label: L10n.tr("Archived"), items: filtered)]
 		}
 		if !query.trimmingCharacters(in: .whitespaces).isEmpty {
 			guard !filtered.isEmpty else { return [] }
-			let label = "\(filtered.count) \(filtered.count == 1 ? "result" : "results")"
+			let label =
+				filtered.count == 1
+				? L10n.tr("1 result") : L10n.tr("{{count}} results", ["count": String(filtered.count)])
 			return [ConversationGroup(key: .results, label: label, items: filtered)]
 		}
 		return ConversationGrouping.group(filtered, now: now)

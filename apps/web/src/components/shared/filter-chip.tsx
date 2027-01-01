@@ -1,5 +1,6 @@
 import { cn } from '@/lib/cn'
 import { X } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 
 interface FilterChipProps {
 	label: string
@@ -25,6 +26,7 @@ export function FilterChip({
 	preserveCase = false,
 	removeLabel,
 }: FilterChipProps) {
+	const { t } = useTranslation('leftovers')
 	return (
 		<span
 			className={cn(
@@ -36,8 +38,8 @@ export function FilterChip({
 			<span className={cn(!preserveCase && 'capitalize')}>{value}</span>
 			<button
 				type="button"
-				aria-label={removeLabel ?? `Remove ${label} filter`}
-				title={removeLabel ?? `Remove ${label} filter`}
+				aria-label={removeLabel ?? t('shared.filterChip.remove', { label })}
+				title={removeLabel ?? t('shared.filterChip.remove', { label })}
 				onClick={onRemove}
 				className="ml-0.5 -mr-1 rounded-full p-0.5 text-muted-foreground hover:text-foreground transition-colors"
 			>

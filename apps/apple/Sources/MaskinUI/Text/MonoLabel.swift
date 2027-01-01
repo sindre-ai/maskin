@@ -27,11 +27,11 @@ public struct MonoLabel: View {
 	}
 
 	public var body: some View {
-		Text(text.uppercased())
+		Text(MaskinWording.tr(text).uppercased())
 			.maskinText(size.role)
 			.foregroundStyle(color)
 			.lineLimit(1)
-			.accessibilityLabel(text)
+			.accessibilityLabel(MaskinWording.tr(text))
 	}
 }
 

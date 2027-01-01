@@ -21,10 +21,10 @@ public struct APIBillingOwnerSource: BillingOwnerAPI {
 			switch status {
 			case 400, 403, 404, 409:
 				throw SettingsError(
-					SettingsHTTP.serverMessage(data) ?? "Couldn't make this person the billing owner.")
+					SettingsHTTP.serverMessage(data) ?? L10n.tr("Couldn't make this person the billing owner."))
 			default:
 				throw SettingsHTTP.error(
-					status: status, data: data, fallback: "Couldn't make this person the billing owner.")
+					status: status, data: data, fallback: L10n.tr("Couldn't make this person the billing owner."))
 			}
 		}
 	}
@@ -32,7 +32,7 @@ public struct APIBillingOwnerSource: BillingOwnerAPI {
 
 /// The words of the Make billing owner action. Same sentences as the web button.
 public enum BillingOwnerCopy {
-	public static let action = "Make billing owner"
+	public static var action: String { L10n.tr("Make billing owner") }
 
 	public static func firstName(_ name: String) -> String {
 		name.split(separator: " ").first.map(String.init) ?? name
@@ -40,16 +40,22 @@ public enum BillingOwnerCopy {
 
 	/// Under the action, before the person taps it.
 	public static func explainer(firstName: String) -> String {
-		"Make \(firstName) the billing owner of this workspace. This does not move the card: it stays on your account and keeps paying until it is changed in Stripe."
+		L10n.tr(
+			"Make {{firstName}} the billing owner of this workspace. This does not move the card: it stays on your account and keeps paying until it is changed in Stripe.",
+			["firstName": firstName])
 	}
 
 	/// In the confirm step.
 	public static func confirmation(firstName: String) -> String {
-		"\(firstName) becomes the billing owner and you stop being it. The card on file stays yours until it is changed in Stripe."
+		L10n.tr(
+			"{{firstName}} becomes the billing owner and you stop being it. The card on file stays yours until it is changed in Stripe.",
+			["firstName": firstName])
 	}
 
 	/// On the page of the person who holds billing now.
 	public static func currentOwner(name: String, isYou: Bool) -> String {
-		"\(isYou ? "You're" : "\(name) is") the billing owner for this workspace."
+		isYou
+			? L10n.tr("You're the billing owner for this workspace.")
+			: L10n.tr("{{name}} is the billing owner for this workspace.", ["name": name])
 	}
 }

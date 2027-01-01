@@ -23,7 +23,7 @@ public struct AutomationError: Error, Equatable, Sendable, LocalizedError {
 	public var errorDescription: String? { message }
 
 	static func message(_ error: Error) -> String {
-		(error as? AutomationError)?.message ?? "Something went wrong. Check your connection."
+		(error as? AutomationError)?.message ?? L10n.tr("Something went wrong. Check your connection.")
 	}
 }
 

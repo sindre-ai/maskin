@@ -64,9 +64,11 @@ struct LinkedItemsContent: View {
 					ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
 				} else {
 					EmptyState(
-						symbol: "link", title: "Nothing here yet",
+						symbol: "link", title: L10n.tr("Nothing here yet"),
 						message:
-							"Drafts, pages and objects that messages link to, or that agents make in this chat, will appear here.")
+							L10n.tr(
+								"Drafts, pages and objects that messages link to, or that agents make in this chat, will appear here."
+							))
 				}
 			} else {
 				ScrollView {
@@ -74,8 +76,8 @@ struct LinkedItemsContent: View {
 						ForEach(entries) { entry in
 							row(entry)
 						}
-						producedGroup("Items", produced.filter { !$0.isFile })
-						producedGroup("Files", produced.filter(\.isFile))
+						producedGroup(L10n.tr("Items"), produced.filter { !$0.isFile })
+						producedGroup(L10n.tr("Files"), produced.filter(\.isFile))
 					}
 					.padding(.horizontal, MaskinSpace.s9)
 					.padding(.vertical, MaskinSpace.s6)
@@ -121,6 +123,18 @@ struct LinkedItemsContent: View {
 		.task(id: entry.target.key) { await store?.resolveWithRetries([entry.target]) }
 	}
 
+	/// The row's title when its target cannot be shown: one whole sentence per kind.
+	private static func unavailableTitle(_ kind: LinkedTarget.Kind) -> String {
+		switch kind {
+		case .object: L10n.tr("Linked object")
+		case .file: L10n.tr("Linked file")
+		case .agent: L10n.tr("Linked agent")
+		case .chat: L10n.tr("Linked chat")
+		case .loop: L10n.tr("Linked loop")
+		case .trigger: L10n.tr("Linked trigger")
+		}
+	}
+
 	@ViewBuilder
 	private func card(_ entry: LinkedEntry) -> some View {
 		switch store?.state(for: entry.target) {
@@ -134,8 +148,8 @@ struct LinkedItemsContent: View {
 		case .unavailable?:
 			// Missing, in another workspace, or not reachable now: still a way to try it.
 			LinkedPlainRow(
-				target: entry.target, title: "Linked \(entry.target.kind.rawValue)",
-				kindLabel: "Couldn't show a preview", symbol: entry.target.kind == .file ? "doc" : "doc.text")
+				target: entry.target, title: Self.unavailableTitle(entry.target.kind),
+				kindLabel: L10n.tr("Couldn't show a preview"), symbol: entry.target.kind == .file ? "doc" : "doc.text")
 		case .loading?, nil:
 			RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous)
 				.fill(MaskinSurface.fill)

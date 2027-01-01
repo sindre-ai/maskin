@@ -10,7 +10,7 @@ public struct SectionLabel: View {
 	public init(_ title: String) { self.title = title }
 
 	public var body: some View {
-		Text(title)
+		Text(MaskinWording.tr(title))
 			.font(MaskinTypeface.sans(MaskinFontSize.t13, weight: .semibold, relativeTo: .footnote))
 			.foregroundStyle(MaskinColor.ink4)
 			.lineLimit(1)

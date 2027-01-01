@@ -15,8 +15,8 @@ public enum LaterPreset: String, Sendable, CaseIterable, Codable {
 
 	public var label: String {
 		switch self {
-		case .thisEvening: "This evening"
-		case .tomorrowMorning: "Tomorrow 08:00"
+		case .thisEvening: L10n.tr("This evening")
+		case .tomorrowMorning: L10n.tr("Tomorrow 08:00")
 		}
 	}
 

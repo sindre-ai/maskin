@@ -29,7 +29,7 @@ extension ConversationSummary {
 	/// alike ("Outreach: ..." under a chat called Outreach says nothing the title does not).
 	/// Any other name stays: attribution is the harmless side to err on.
 	public func snippetAuthorLead(displayedTitle: String, me: String?) -> String? {
-		if let me, let author = snippetActorID, author == me { return "You: " }
+		if let me, let author = snippetActorID, author == me { return L10n.tr("You: ") }
 		guard let who = snippetActorName?.trimmingCharacters(in: .whitespacesAndNewlines), !who.isEmpty else {
 			return nil
 		}

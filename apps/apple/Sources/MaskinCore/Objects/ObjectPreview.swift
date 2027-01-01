@@ -175,7 +175,7 @@ public struct ObjectPreview: Sendable, Equatable, Hashable, Codable {
 	public static func originalMessageLabel(for recipients: [Recipient]) -> String {
 		let to = recipients.first { $0.role == "to" } ?? recipients.first
 		let name = to?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		return name.isEmpty ? "In reply to" : "\(name) wrote"
+		return name.isEmpty ? L10n.tr("In reply to") : L10n.tr("{{name}} wrote", ["name": name])
 	}
 
 	/// A draft with nothing missing can be approved.
@@ -190,10 +190,10 @@ public struct ObjectPreview: Sendable, Equatable, Hashable, Codable {
 		}
 		var rows: [Detail] = []
 		let to = line("to"), cc = line("cc")
-		if !to.isEmpty { rows.append(Detail(label: "To", value: to)) }
-		if !cc.isEmpty { rows.append(Detail(label: "Cc", value: cc)) }
+		if !to.isEmpty { rows.append(Detail(label: L10n.tr("To"), value: to)) }
+		if !cc.isEmpty { rows.append(Detail(label: L10n.tr("Cc"), value: cc)) }
 		if let subject = subject?.trimmingCharacters(in: .whitespacesAndNewlines), !subject.isEmpty {
-			rows.append(Detail(label: "Subject", value: subject))
+			rows.append(Detail(label: L10n.tr("Subject"), value: subject))
 		}
 		rows.append(contentsOf: details.filter { !$0.value.isEmpty })
 		return rows
@@ -220,11 +220,11 @@ extension FileReference {
 	/// The short type name on a file card.
 	public var kindLabel: String {
 		let mime = mimeType.lowercased()
-		if mime.hasPrefix("image/") { return "Image" }
-		if mime == "text/html" { return "HTML page" }
+		if mime.hasPrefix("image/") { return L10n.tr("Image") }
+		if mime == "text/html" { return L10n.tr("HTML page") }
 		if mime == "text/markdown" || name.lowercased().hasSuffix(".md") { return "Markdown" }
-		if mime.hasPrefix("text/") { return "Text" }
-		return "File"
+		if mime.hasPrefix("text/") { return L10n.tr("Text") }
+		return L10n.tr("File")
 	}
 
 	public var isImage: Bool { mimeType.lowercased().hasPrefix("image/") }

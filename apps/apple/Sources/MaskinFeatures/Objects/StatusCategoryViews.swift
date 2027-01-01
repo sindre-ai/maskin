@@ -104,15 +104,17 @@ extension AmberNotice {
 	/// "Can't reach Maskin" with the time of what is still on screen.
 	static func offline(since: Date?, retry: @escaping () -> Void) -> AmberNotice {
 		AmberNotice(
-			title: "Can't reach Maskin", message: OfflineCopy.message(since: since),
-			actionTitle: "Retry", action: retry)
+			title: L10n.tr("Can't reach Maskin"), message: OfflineCopy.message(since: since),
+			actionTitle: L10n.tr("Retry"), action: retry)
 	}
 }
 
 enum OfflineCopy {
 	/// "Showing what we had at 08:14. Decisions queue offline." (time omitted when unknown).
 	static func message(since: Date?) -> String {
-		guard let since else { return "Decisions queue offline." }
-		return "Showing what we had at \(since.formatted(date: .omitted, time: .shortened)). Decisions queue offline."
+		guard let since else { return L10n.tr("Decisions queue offline.") }
+		return L10n.tr(
+			"Showing what we had at {{time}}. Decisions queue offline.",
+			["time": UIFormat.date(since, date: .omitted, time: .shortened)])
 	}
 }

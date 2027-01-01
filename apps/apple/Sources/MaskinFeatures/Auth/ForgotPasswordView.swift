@@ -46,7 +46,7 @@ struct ForgotPasswordView: View {
 			.ambientBackground()
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) {
-					Button(model.phase == .sent ? "Done" : "Cancel") { dismiss() }
+					Button(model.phase == .sent ? L10n.tr("Done") : L10n.tr("Cancel")) { dismiss() }
 				}
 			}
 			.onAppear { emailFocused = true }
@@ -78,7 +78,8 @@ struct ForgotPasswordView: View {
 			.buttonStyle(PrimaryActionButtonStyle())
 			.disabled(!model.canSubmit || model.isSending)
 			.keyboardShortcut(.defaultAction)
-			.accessibilityLabel(model.isSending ? "Send reset link, working" : "Send reset link")
+			.accessibilityLabel(
+					model.isSending ? L10n.tr("Send reset link, working") : L10n.tr("Send reset link"))
 		}
 	}
 

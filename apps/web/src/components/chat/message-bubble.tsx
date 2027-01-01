@@ -41,6 +41,7 @@ import type { MessageContextNotification, MessageContextObject, MessageResponse 
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { isFailedReply } from '@/lib/failed-turns'
+import i18n from '@/lib/i18n'
 import {
 	type GithubTarget,
 	type OwnCard,
@@ -56,8 +57,10 @@ import { type TagSegment, isTaggable, splitTextByTags, tagLabel } from '@/lib/ta
 import { useIsEnterpriseWorkspace } from '@/lib/workspace-context'
 import { formatQuestionsAsMarkdown } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
+import type { TFunction } from 'i18next'
 import { Bell, Box, Copy, MessageSquareReply, Pencil, RotateCcw } from 'lucide-react'
 import { Fragment, type Ref, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { AiBadge } from '../shared/ai-badge'
 import { WaitingCard } from './activity-card'
@@ -89,10 +92,10 @@ import {
 	renderWebLinkChip,
 } from './web-link-card'
 
-function copyMessage(content: string) {
+function copyMessage(content: string, t: TFunction) {
 	void navigator.clipboard?.writeText(content).then(
-		() => toast.success('Copied to clipboard'),
-		() => toast.error('Copy failed'),
+		() => toast.success(t('messageBubble.copiedToClipboard')),
+		() => toast.error(t('messageBubble.copyFailed')),
 	)
 }
 
@@ -184,6 +187,7 @@ function MessageBubbleBody({
 	onReplyInThread,
 	editRequestNonce,
 }: MessageBubbleProps) {
+	const { t } = useTranslation('chats')
 	const actor = getStoredActor()
 	const enterprise = useIsEnterpriseWorkspace()
 	const isOwn = message.actorId === actor?.id
@@ -392,13 +396,13 @@ function MessageBubbleBody({
 				workspaceId={workspaceId}
 				align={isOwn ? 'end' : 'start'}
 				fill={fitText}
-				sender={isOwn ? 'You' : message.actorName}
+				sender={isOwn ? t('messageBubble.you') : message.actorName}
 				sentAt={message.createdAt}
 				items={attachments.map((f): MessageAttachmentItem => {
 					const resolved = filesById.get(f.file_id)
 					return {
 						id: f.file_id,
-						name: resolved?.name ?? f.name ?? 'Attachment',
+						name: resolved?.name ?? f.name ?? t('messageBubble.attachment'),
 						sizeBytes: resolved?.sizeBytes ?? f.size_bytes ?? 0,
 						mimeType: resolved?.mimeType ?? f.mime_type,
 						// The file list has loaded and this file is not in it: it was deleted.
@@ -439,7 +443,7 @@ function MessageBubbleBody({
 						canReact={canReact}
 						canWrite={canWrite}
 						onReply={canReply ? onReplyInThread : undefined}
-						onCopy={canCopy ? () => copyMessage(message.content) : undefined}
+						onCopy={canCopy ? () => copyMessage(message.content, t) : undefined}
 						onEdit={canAct ? startEditing : undefined}
 						editButtonRef={pencilRef}
 						onRetry={
@@ -452,7 +456,7 @@ function MessageBubbleBody({
 								: undefined
 						}
 						retryPending={retryMessage.isPending}
-						retryLabel="Ask again"
+						retryLabel={t('messageBubble.askAgain')}
 						pickerOpen={reactionPickerOpen}
 						onPickerOpenChange={setReactionPickerOpen}
 						menuOpen={moreMenuOpen}
@@ -463,13 +467,13 @@ function MessageBubbleBody({
 				<ViaChip via={message.metadata?.via} />
 				{hasContext ? (
 					<div className="flex max-w-[min(560px,80%)] flex-wrap items-center justify-end gap-1.5">
-						<span className="eyebrow shrink-0">YOU ATTACHED</span>
+						<span className="eyebrow shrink-0">{t('messageBubble.youAttached')}</span>
 						<OwnContextChips objects={contextObjects} notifications={contextNotifications} />
 					</div>
 				) : null}
 				{untaggedMentions.length > 0 && !editing ? (
 					<div className="flex max-w-[min(560px,80%)] flex-wrap items-center justify-end gap-1.5">
-						<span className="eyebrow shrink-0">You mentioned</span>
+						<span className="eyebrow shrink-0">{t('messageBubble.youMentioned')}</span>
 						<MentionPills
 							mentions={untaggedMentions}
 							workspaceId={workspaceId}
@@ -595,9 +599,11 @@ function MessageBubbleBody({
 				    revealing on hover — a touch viewport has no hover, and the
 				    ship gate asserts plain visibility at 375px. */}
 				<div className="flex items-center gap-1">
-					{editing ? <span className="text-[10px] text-muted-foreground">Editing ·</span> : null}
+					{editing ? (
+						<span className="text-[10px] text-muted-foreground">{t('messageBubble.editing')}</span>
+					) : null}
 					{message.editedAt ? (
-						<span className="text-[10px] text-muted-foreground">(edited)</span>
+						<span className="text-[10px] text-muted-foreground">{t('messageBubble.edited')}</span>
 					) : null}
 					<RelativeTime
 						date={message.createdAt}
@@ -610,8 +616,8 @@ function MessageBubbleBody({
 						{canCopy && !editing ? (
 							<button
 								type="button"
-								onClick={() => copyMessage(message.content)}
-								aria-label="Copy message"
+								onClick={() => copyMessage(message.content, t)}
+								aria-label={t('messageBubble.copyMessage')}
 								className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
 							>
 								<Copy size={12} aria-hidden />
@@ -621,7 +627,7 @@ function MessageBubbleBody({
 							<button
 								type="button"
 								onClick={onReplyInThread}
-								aria-label="Reply in thread"
+								aria-label={t('messageBubble.replyInThread')}
 								className={REPLY_BUTTON_CLASS}
 							>
 								<MessageSquareReply size={12} aria-hidden />
@@ -644,7 +650,7 @@ function MessageBubbleBody({
 										type="button"
 										onClick={startEditing}
 										disabled={!canWrite}
-										aria-label="Edit message"
+										aria-label={t('messageBubble.editMessage')}
 										className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
 									>
 										<Pencil size={12} aria-hidden />
@@ -660,7 +666,7 @@ function MessageBubbleBody({
 											)
 										}
 										disabled={retryMessage.isPending || !canWrite}
-										aria-label="Ask agents to respond again"
+										aria-label={t('messageBubble.askAgentsToRespondAgain')}
 										className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
 									>
 										<RotateCcw size={12} aria-hidden />
@@ -711,7 +717,7 @@ function MessageBubbleBody({
 					canReact={canReact}
 					canWrite={canWrite}
 					onReply={canReply ? onReplyInThread : undefined}
-					onCopy={canCopy ? () => copyMessage(message.content) : undefined}
+					onCopy={canCopy ? () => copyMessage(message.content, t) : undefined}
 					onRetry={
 						canRetryAgent
 							? () =>
@@ -722,7 +728,7 @@ function MessageBubbleBody({
 							: undefined
 					}
 					retryPending={retryMessage.isPending}
-					retryLabel="Ask again"
+					retryLabel={t('messageBubble.askAgain')}
 					pickerOpen={reactionPickerOpen}
 					onPickerOpenChange={setReactionPickerOpen}
 					menuOpen={moreMenuOpen}
@@ -914,7 +920,7 @@ function MessageBubbleBody({
 				) : null}
 				{hasMentions ? (
 					<div className="mt-[7px] flex flex-wrap items-center gap-2">
-						<span className="eyebrow shrink-0">Mentioned</span>
+						<span className="eyebrow shrink-0">{t('messageBubble.mentioned')}</span>
 						<MentionPills
 							mentions={mentions}
 							workspaceId={workspaceId}
@@ -925,7 +931,7 @@ function MessageBubbleBody({
 				) : null}
 				{hasContext ? (
 					<div className="mt-[7px] flex flex-wrap items-center gap-2 border-t border-border-subtle pt-[7px]">
-						<span className="eyebrow shrink-0">Referenced</span>
+						<span className="eyebrow shrink-0">{t('messageBubble.referenced')}</span>
 						{contextObjects.map((o) => (
 							<ObjectReference
 								key={o.id}
@@ -962,13 +968,13 @@ function MessageBubbleBody({
 							// The toolbar holds these on a pointer device; a touch screen keeps the row.
 							'hidden pointer-coarse:flex any-pointer-coarse:flex',
 						)}
-						aria-label="Message actions"
+						aria-label={t('messageBubble.messageActions')}
 					>
 						{canCopy ? (
 							<button
 								type="button"
-								onClick={() => copyMessage(message.content)}
-								aria-label="Copy message"
+								onClick={() => copyMessage(message.content, t)}
+								aria-label={t('messageBubble.copyMessage')}
 								className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground"
 							>
 								<Copy size={12} aria-hidden />
@@ -978,7 +984,7 @@ function MessageBubbleBody({
 							<button
 								type="button"
 								onClick={onReplyInThread}
-								aria-label="Reply in thread"
+								aria-label={t('messageBubble.replyInThread')}
 								className={REPLY_BUTTON_CLASS}
 							>
 								<MessageSquareReply size={12} aria-hidden />
@@ -1005,7 +1011,7 @@ function MessageBubbleBody({
 										)
 									}
 									disabled={retryMessage.isPending || !canWrite}
-									aria-label="Retry"
+									aria-label={t('messageBubble.retry')}
 									className="rounded p-1 text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
 								>
 									<RotateCcw size={12} aria-hidden />
@@ -1263,11 +1269,21 @@ const PLACE_PATH = {
 } as const
 
 const PLACE_LABEL = {
-	object: 'Item',
-	loop: 'Flow',
-	trigger: 'Trigger',
-	agent: 'Agent',
-	chat: 'Chat',
+	get object() {
+		return i18n.t('chats:messageBubble.item')
+	},
+	get loop() {
+		return i18n.t('chats:messageBubble.flow')
+	},
+	get trigger() {
+		return i18n.t('chats:messageBubble.trigger')
+	},
+	get agent() {
+		return i18n.t('chats:messageBubble.agent')
+	},
+	get chat() {
+		return i18n.t('chats:messageBubble.chat')
+	},
 } as const
 
 /**
@@ -1290,8 +1306,12 @@ function MentionPills({
 	actorLookup: Map<string, { id: string; name: string; type: string }>
 	selfActorId: string | null
 }) {
+	const { t } = useTranslation('chats')
 	return (
-		<ul className="flex flex-wrap items-center gap-1.5 p-0" aria-label="Mentions">
+		<ul
+			className="flex flex-wrap items-center gap-1.5 p-0"
+			aria-label={t('messageBubble.mentions')}
+		>
 			{mentions.map((id) => {
 				const actor = actorLookup.get(id)
 				const name = actor?.name?.trim() || id
@@ -1341,10 +1361,14 @@ function OwnContextChips({
 	objects: MessageContextObject[]
 	notifications: MessageContextNotification[]
 }) {
+	const { t } = useTranslation('chats')
 	const chipClassName =
 		'inline-flex max-w-full items-center gap-1.5 rounded-[9px] border border-border bg-background px-2.5 py-1 text-[11.5px] font-semibold text-foreground'
 	return (
-		<ul className="flex flex-wrap justify-end gap-1.5" aria-label="Attached context">
+		<ul
+			className="flex flex-wrap justify-end gap-1.5"
+			aria-label={t('messageBubble.attachedContext')}
+		>
 			{objects.map((o) => (
 				<li key={o.id} className={chipClassName}>
 					<Box size={11} aria-hidden />

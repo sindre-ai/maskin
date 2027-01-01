@@ -59,14 +59,14 @@ public struct APIOwnAppSource: OwnAppAPI {
 		switch status {
 		case 400:
 			return SettingsError(
-				APISettingsSource.sentence(message, fallback: "Check the app id and secret and try again."))
-		case 403: return SettingsError("Only a workspace admin or owner can change the sign-in app.")
-		case 404: return SettingsError("This tool does not take its own sign-in app.")
+				APISettingsSource.sentence(message, fallback: L10n.tr("Check the app id and secret and try again.")))
+		case 403: return SettingsError(L10n.tr("Only a workspace admin or owner can change the sign-in app."))
+		case 404: return SettingsError(L10n.tr("This tool does not take its own sign-in app."))
 		case 409:
 			return SettingsError(
 				APISettingsSource.sentence(
-					message, fallback: "Disconnect the tool first: a different app id would strand it."))
-		default: return SettingsError("Couldn't save the app.")
+					message, fallback: L10n.tr("Disconnect the tool first: a different app id would strand it.")))
+		default: return SettingsError(L10n.tr("Couldn't save the app."))
 		}
 	}
 
@@ -98,7 +98,7 @@ public struct APIOwnAppSource: OwnAppAPI {
 			var callbackUrl: String
 		}
 		guard let saved = try? JSONDecoder().decode(Saved.self, from: data) else {
-			throw SettingsError("Couldn't save the app.")
+			throw SettingsError(L10n.tr("Couldn't save the app."))
 		}
 		return OwnAppStatus(configured: saved.configured, clientId: saved.clientId, callbackURL: saved.callbackUrl)
 	}

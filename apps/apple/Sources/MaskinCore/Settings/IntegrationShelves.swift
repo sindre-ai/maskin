@@ -28,8 +28,8 @@ public struct IntegrationShelves: Equatable, Sendable {
 
 		public var actionLabel: String {
 			switch fix {
-			case .reconnect: "Reconnect"
-			case .finishSetup: "Finish setup"
+			case .reconnect: L10n.tr("Reconnect")
+			case .finishSetup: L10n.tr("Finish setup")
 			}
 		}
 	}
@@ -123,10 +123,11 @@ extension IntegrationsStore {
 		let availableMatching = matching.filter { !connectedIDs.contains($0.id) }
 		if shelves.isFiltered {
 			shelves.results = availableMatching
-			shelves.resultsTitle = needle.isEmpty ? pill.label : "Results for “\(needle)”"
+			shelves.resultsTitle = needle.isEmpty ? pill.label : L10n.tr("Results for “{{needle}}”", ["needle": needle])
 			if shelves.yours.isEmpty, shelves.servers.isEmpty, availableMatching.isEmpty {
 				shelves.emptyText =
-					needle.isEmpty ? "No integration matches that filter" : "No integration matches that search"
+					needle.isEmpty
+					? L10n.tr("No integration matches that filter") : L10n.tr("No integration matches that search")
 			}
 		} else {
 			let unconnected = tools.filter { !connectedIDs.contains($0.id) }
@@ -162,15 +163,19 @@ extension IntegrationsStore {
 					&& integration.missingScopeNames.contains { IntegrationShelves.slackHistoryScopes.contains($0) }
 				let line =
 					slackHistory
-					? "Slack needs to be reconnected. Agents can't read channel history until you do."
-					: "\(name): update needed. Reconnect to grant \(missing) new permission\(missing == 1 ? "" : "s")."
+					? L10n.tr("Slack needs to be reconnected. Agents can't read channel history until you do.")
+					: (missing == 1
+						? L10n.tr("{{name}}: update needed. Reconnect to grant 1 new permission.", ["name": name])
+						: L10n.tr(
+							"{{name}}: update needed. Reconnect to grant {{count}} new permissions.",
+							["name": name, "count": String(missing)]))
 				items.append(
 					.init(id: integration.id, name: name, line: line, fix: .reconnect(providerID: integration.provider)))
 			case .incomplete where integration.provider == Self.resendProvider:
 				items.append(
 					.init(
 						id: integration.id, name: name,
-						line: "Resend setup isn't finished. It's waiting for the webhook signing secret.",
+						line: L10n.tr("Resend setup isn't finished. It's waiting for the webhook signing secret."),
 						fix: .finishSetup(providerID: integration.provider)))
 			default:
 				break

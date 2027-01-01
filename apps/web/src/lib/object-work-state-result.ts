@@ -2,6 +2,7 @@ import type { ObjectWorkState } from '@/hooks/use-object-work-state'
 import { toWorkItem } from '@/hooks/use-object-work-state'
 import type { ObjectResponse } from '@/lib/api'
 import type { BetStatusResult, BetStatusState, WorkTaskRef } from '@/lib/bet-status'
+import i18n from '@/lib/i18n'
 import type { WorkItem, WorkState } from '@/lib/work-state'
 
 const POPOVER_STATE: Record<WorkState, BetStatusState> = {
@@ -55,7 +56,7 @@ export function toPopoverResult(
 	const tasksRunning = working.length
 	const mutedLine =
 		isBet && result.state === 'working'
-			? `${tasksRunning} ${tasksRunning === 1 ? 'task' : 'tasks'} running`
+			? i18n.t('leftovers:mergechat.workState.tasksRunning', { count: tasksRunning })
 			: result.line
 	return {
 		state,

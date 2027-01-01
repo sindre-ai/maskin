@@ -1170,6 +1170,7 @@ app.openapi(getActorRoute, (async (c) => {
 				tags: actorTagsSql,
 				starter_prompts: actorStarterPromptsSql,
 				initials: actorInitialsSql,
+				language: actors.language,
 				edit_locked: actorEditLockedSql,
 			})
 			.from(actors)
@@ -1657,9 +1658,14 @@ export async function applyActorUpdate(
 		}
 	}
 
-	// A viewer is read-only, but the default workspace is the caller's own preference
-	// (the settings toggle), not workspace data, so a body of only that key stays open.
-	if (Object.keys(body).some((key) => key !== 'default_workspace_id')) {
+	// The interface language is a personal preference too: only the actor itself may set it.
+	if (body.language !== undefined && id !== actorId) {
+		return reply(createApiError('FORBIDDEN', 'Only an actor can change its own language'), 403)
+	}
+
+	// A viewer is read-only, but the default workspace and the language are the caller's own
+	// preferences (settings), not workspace data, so a body of only those keys stays open.
+	if (Object.keys(body).some((key) => key !== 'default_workspace_id' && key !== 'language')) {
 		await assertActorWriterAccess(db, actorId, id, workspaceId, ctx.workspaceRole)
 	}
 
@@ -1824,6 +1830,7 @@ export async function applyActorUpdate(
 			...(body.default_workspace_id !== undefined && {
 				defaultWorkspaceId: body.default_workspace_id,
 			}),
+			...(body.language !== undefined && { language: body.language }),
 			...((mailbox !== undefined ||
 				tags !== undefined ||
 				starterPrompts !== undefined ||
@@ -1867,6 +1874,7 @@ export async function applyActorUpdate(
 			initials: actorInitialsSql,
 			edit_locked: actorEditLockedSql,
 			default_workspace_id: actors.defaultWorkspaceId,
+			language: actors.language,
 		})
 
 	if (!updated) {

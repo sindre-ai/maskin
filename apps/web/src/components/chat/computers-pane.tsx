@@ -15,6 +15,7 @@ import type { MessageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { FileText, Monitor, Terminal } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * What an agent is waiting on the person to do on its computer: the task of its latest
@@ -38,6 +39,7 @@ function ComputerActivity({
 	agentId,
 	agentName,
 }: { workspaceId: string; conversationId: string; agentId: string; agentName: string }) {
+	const { t } = useTranslation('chats')
 	const { rows, isLoading, hasEarlier, isLoadingEarlier, showEarlier } = useComputerActivity(
 		workspaceId,
 		conversationId,
@@ -47,7 +49,7 @@ function ComputerActivity({
 	return (
 		<section aria-labelledby={headingId} className="mt-2 flex min-w-0 flex-col gap-2">
 			<h3 id={headingId} className="text-[13px] font-bold">
-				Activity
+				{t('computersPane.activity')}
 			</h3>
 			{hasEarlier ? (
 				<Button
@@ -58,7 +60,7 @@ function ComputerActivity({
 					disabled={isLoadingEarlier}
 					onClick={showEarlier}
 				>
-					Show earlier
+					{t('computersPane.showEarlier')}
 				</Button>
 			) : null}
 			{rows.length > 0 ? (
@@ -84,12 +86,12 @@ function ComputerActivity({
 					})}
 				</ul>
 			) : isLoading ? (
-				<output className="block" aria-label="Loading activity">
+				<output className="block" aria-label={t('computersPane.loadingActivity')}>
 					<ListSkeleton rows={2} />
 				</output>
 			) : (
 				<div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-[12.5px] text-muted-foreground">
-					Nothing yet. Commands {agentName} runs and files it reads appear here.
+					{t('computersPane.nothingYetCommandsAndFiles', { name: agentName })}
 				</div>
 			)}
 		</section>
@@ -107,6 +109,7 @@ export function ComputersPane({
 	conversationId,
 	className,
 }: { workspaceId: string; conversationId: string; className?: string }) {
+	const { t } = useTranslation('chats')
 	const {
 		data: conversation,
 		isLoading,
@@ -121,23 +124,25 @@ export function ComputersPane({
 	return (
 		<div
 			className={cn('flex min-h-0 flex-col gap-4 overflow-y-auto px-4 py-4', className)}
-			aria-label="Computers"
+			aria-label={t('computersPane.computers')}
 		>
 			{isLoading ? (
-				<output className="block" aria-label="Loading computers">
+				<output className="block" aria-label={t('computersPane.loadingComputers')}>
 					<ListSkeleton rows={3} />
 				</output>
 			) : isError && !conversation ? (
 				<div className="flex flex-col items-start gap-2">
-					<p className="text-[13px] text-muted-foreground">Couldn't load computers.</p>
+					<p className="text-[13px] text-muted-foreground">
+						{t('computersPane.couldntLoadComputers')}
+					</p>
 					<Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
-						Try again
+						{t('computersPane.tryAgain')}
 					</Button>
 				</div>
 			) : agents.length === 0 ? (
 				<EmptyState
-					title="No computers yet"
-					description="When an agent joins this chat, its computer shows up here."
+					title={t('computersPane.noComputersYet')}
+					description={t('computersPane.whenAnAgentJoinsThis')}
 				/>
 			) : (
 				agents.map((agent) => {
@@ -149,7 +154,7 @@ export function ComputersPane({
 									<Monitor className="mt-0.5 size-4 shrink-0" aria-hidden />
 									<p className="min-w-0 break-words text-xs text-muted-foreground">
 										<span className="font-medium text-foreground">
-											{agent.actorName} needs your help:
+											{t('computersPane.needsYourHelp', { name: agent.actorName })}
 										</span>{' '}
 										{task}
 									</p>
@@ -175,7 +180,7 @@ export function ComputersPane({
 												})
 											}
 										>
-											Done
+											{t('computersPane.done')}
 										</Button>
 									) : undefined
 								}

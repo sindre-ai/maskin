@@ -1,5 +1,6 @@
 import { cn } from '@/lib/cn'
 import type { PlanUsageTone } from '@/lib/plan-usage'
+import { useTranslation } from 'react-i18next'
 
 const FILL: Record<PlanUsageTone, string> = {
 	primary: 'bg-primary',
@@ -14,7 +15,7 @@ const FILL: Record<PlanUsageTone, string> = {
 export function PlanMeter({
 	percent,
 	tone,
-	label = 'Plan usage',
+	label,
 	className,
 }: {
 	percent: number
@@ -22,10 +23,11 @@ export function PlanMeter({
 	label?: string
 	className?: string
 }) {
+	const { t } = useTranslation('area')
 	return (
 		<div
 			role="progressbar"
-			aria-label={label}
+			aria-label={label ?? t('billing.plan.usageLabel')}
 			aria-valuenow={percent}
 			aria-valuemin={0}
 			aria-valuemax={100}

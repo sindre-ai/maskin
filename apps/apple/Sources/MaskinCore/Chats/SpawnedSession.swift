@@ -8,11 +8,11 @@ public enum HandoffPill: String, Equatable, Sendable {
 
 	public var label: String {
 		switch self {
-		case .queued: "Queued"
-		case .working: "Working"
-		case .waiting: "Waiting"
-		case .done: "Done"
-		case .failed: "Failed"
+		case .queued: L10n.tr("Queued")
+		case .working: L10n.tr("Working")
+		case .waiting: L10n.tr("Waiting")
+		case .done: L10n.tr("Done")
+		case .failed: L10n.tr("Failed")
 		}
 	}
 }
@@ -122,7 +122,7 @@ public struct SpawnedSession: Identifiable, Equatable, Sendable, Codable {
 	}
 
 	/// What a failed row says. Mirrors the web's `failureText`.
-	public static let genericFailure = "Stopped before finishing"
+	public static var genericFailure: String { L10n.tr("Stopped before finishing") }
 }
 
 public enum HandoffDuration {

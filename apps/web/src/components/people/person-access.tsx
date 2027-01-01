@@ -22,11 +22,16 @@ import { cn } from '@/lib/cn'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // 'owner' is intentionally absent: billing ownership moves through the Make billing owner
 // button below (POST /workspaces/:id/transfer-ownership), which enforces the plan's ownership
 // cap. The API rejects role='owner' here, so offering it would only ever 400.
 const ROLE_OPTIONS = ['admin', 'member'] as const
+const ROLE_KEYS = {
+	admin: 'home.people.access.role.admin',
+	member: 'home.people.access.role.member',
+} as const
 
 /** Role change and remove / leave, moved over from the old member pop-up unchanged. */
 export function PersonAccess({
@@ -40,6 +45,7 @@ export function PersonAccess({
 	firstName: string
 	isSelf: boolean
 }) {
+	const { t } = useTranslation('leftovers')
 	const { workspaceId, workspace } = useWorkspace()
 	const canWrite = useCanWrite()
 	const navigate = useNavigate()
@@ -52,7 +58,7 @@ export function PersonAccess({
 	const keepRef = useRef<HTMLButtonElement>(null)
 
 	const isBillingOwner = workspace.billingOwnerId === member.actorId
-	const removeLabel = isSelf ? 'Leave workspace' : 'Remove from workspace'
+	const removeLabel = isSelf ? t('home.people.access.leave') : t('home.people.access.removeFrom')
 	const showRole = member.role !== 'owner' && !isSelf
 	// Only the current billing owner can hand billing to another human member. The server
 	// enforces the same and answers with the reason when it refuses (plan cap, not a member).
@@ -66,7 +72,7 @@ export function PersonAccess({
 		try {
 			await updateRole.mutateAsync({ actorId: member.actorId, role: nextRole })
 		} catch (err) {
-			setRoleError(err instanceof Error ? err.message : 'Failed to update role')
+			setRoleError(err instanceof Error ? err.message : t('home.people.access.roleFailed'))
 		}
 	}
 
@@ -80,16 +86,16 @@ export function PersonAccess({
 
 	const removeError =
 		removeMember.error instanceof ApiError && removeMember.error.code === 'CONFLICT'
-			? 'This person is the billing owner. Transfer ownership to another member before removing them.'
+			? t('home.people.access.billingOwnerConflict')
 			: removeMember.error?.message
 
 	const note = isBillingOwner
 		? isSelf
-			? "You're the billing owner for this workspace. To leave, open another member's page and choose Make billing owner first."
-			: `${name} is the billing owner for this workspace. Billing has to move to another member before they can be removed.`
+			? t('home.people.access.noteBillingSelf')
+			: t('home.people.access.noteBillingOther', { name })
 		: isSelf
-			? "You'll lose access to this workspace immediately."
-			: `${firstName} will lose access to this workspace immediately.`
+			? t('home.people.access.noteSelf')
+			: t('home.people.access.noteOther', { firstName })
 
 	// A viewer may still leave on their own; removing someone else is a write.
 	const removeButton = (
@@ -111,10 +117,10 @@ export function PersonAccess({
 
 	return (
 		<section aria-labelledby="person-access-heading" className="flex flex-col gap-3">
-			<AgentSectionHeading id="person-access-heading" title="Access" />
+			<AgentSectionHeading id="person-access-heading" title={t('home.people.access.title')} />
 			{showRole && (
 				<div className="flex flex-col gap-1.5 px-1">
-					<Label htmlFor="person-role">Role in this workspace</Label>
+					<Label htmlFor="person-role">{t('home.people.access.roleLabel')}</Label>
 					<ViewerTooltip className="flex w-full sm:w-60">
 						<Select
 							value={member.role}
@@ -123,7 +129,7 @@ export function PersonAccess({
 						>
 							<SelectTrigger
 								id="person-role"
-								aria-label={`Role for ${member.name}`}
+								aria-label={t('home.people.access.roleFor', { name: member.name })}
 								className="w-full sm:w-60"
 							>
 								<SelectValue />
@@ -131,7 +137,7 @@ export function PersonAccess({
 							<SelectContent>
 								{ROLE_OPTIONS.map((role) => (
 									<SelectItem key={role} value={role}>
-										{role}
+										{t(ROLE_KEYS[role])}
 									</SelectItem>
 								))}
 							</SelectContent>
@@ -148,8 +154,8 @@ export function PersonAccess({
 				<div className="flex flex-col gap-2 px-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
 					<p className="text-[15px] text-muted-foreground">
 						{confirmingTransfer
-							? `${firstName} becomes the billing owner and you stop being it. The card on file stays yours until it is changed in Stripe.`
-							: `Make ${firstName} the billing owner of this workspace. This does not move the card: it stays on your account and keeps paying until it is changed in Stripe.`}
+							? t('home.people.access.transferConfirm', { name: firstName })
+							: t('home.people.access.transferPrompt', { name: firstName })}
 					</p>
 					{confirmingTransfer ? (
 						<div className="flex shrink-0 items-center gap-2">
@@ -157,10 +163,10 @@ export function PersonAccess({
 								{transfer.isPending ? (
 									<>
 										<Spinner className="h-3 w-3" />
-										Transferring…
+										{t('home.people.access.transferring')}
 									</>
 								) : (
-									'Confirm'
+									t('shared:action.confirm')
 								)}
 							</Button>
 							<Button
@@ -172,7 +178,7 @@ export function PersonAccess({
 								}}
 								disabled={transfer.isPending}
 							>
-								Cancel
+								{t('shared:action.cancel')}
 							</Button>
 						</div>
 					) : (
@@ -184,7 +190,7 @@ export function PersonAccess({
 								disabled={!canWrite}
 								onClick={() => setConfirmingTransfer(true)}
 							>
-								Make billing owner
+								{t('home.people.access.makeBillingOwner')}
 							</Button>
 						</ViewerTooltip>
 					)}
@@ -208,10 +214,10 @@ export function PersonAccess({
 							{removeMember.isPending ? (
 								<>
 									<Spinner className="h-3 w-3" />
-									Removing…
+									{t('home.people.access.removing')}
 								</>
 							) : (
-								'Remove'
+								t('home.people.access.remove')
 							)}
 						</Button>
 						<Button
@@ -224,7 +230,7 @@ export function PersonAccess({
 							}}
 							disabled={removeMember.isPending}
 						>
-							Keep
+							{t('home.people.access.keep')}
 						</Button>
 					</div>
 				) : isSelf ? (

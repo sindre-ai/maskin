@@ -1,4 +1,8 @@
 import { deriveAgentDisplay } from '@/lib/agent-status'
+import i18n from '@/lib/i18n'
+
+const tw = (key: string, options: Record<string, unknown> = {}) =>
+	i18n.t(`leftovers:mergechat.workState.${key}`, options)
 
 /**
  * The one work-state function for a bet or a single task. Pure: the caller reads the sessions and
@@ -60,10 +64,10 @@ function ts(value: string | null | undefined): number | null {
 /** "12 min", "5 h", "3 days": the wording the muted lines use. */
 export function formatAge(ms: number): string {
 	const minutes = Math.max(0, Math.floor(ms / 60000))
-	if (minutes < 60) return `${Math.max(1, minutes)} min`
+	if (minutes < 60) return tw('ageMinutes', { n: Math.max(1, minutes) })
 	const hours = Math.floor(minutes / 60)
-	if (hours < 48) return `${hours} h`
-	return `${Math.floor(hours / 24)} days`
+	if (hours < 48) return tw('ageHours', { n: hours })
+	return tw('ageDays', { n: Math.floor(hours / 24) })
 }
 
 function lastActivityAt(item: WorkItem): number | null {
@@ -93,18 +97,22 @@ export function deriveTaskWorkState(item: WorkItem, now: Date = new Date()): Wor
 	}
 	const live = item.activeSessionId ? deriveAgentDisplay(item.activeSessionState) : null
 	if (live === 'running') return { state: 'working', line: null, stalledMs: null }
-	if (live === 'queued') return { state: 'idle', line: 'Queued', stalledMs: null }
+	if (live === 'queued') return { state: 'idle', line: tw('queued'), stalledMs: null }
 	if (UNCLAIMED_STATUSES.has(item.status)) {
-		return { state: 'idle', line: 'Not claimed', stalledMs: null }
+		return { state: 'idle', line: tw('notClaimed'), stalledMs: null }
 	}
 	if (CLAIMED_STATUSES.has(item.status)) {
 		const last = lastActivityAt(item)
 		const quietMs = last === null ? null : Math.max(0, now.getTime() - last)
 		if (item.lastSession && deriveAgentDisplay(item.lastSession.status) === 'failed') {
-			return { state: 'stalled', line: 'Last session failed', stalledMs: quietMs }
+			return { state: 'stalled', line: tw('lastSessionFailed'), stalledMs: quietMs }
 		}
 		if (quietMs !== null && quietMs > WORK_STATE_STALLED_MS) {
-			return { state: 'stalled', line: `Silent for ${formatAge(quietMs)}`, stalledMs: quietMs }
+			return {
+				state: 'stalled',
+				line: tw('silentFor', { age: formatAge(quietMs) }),
+				stalledMs: quietMs,
+			}
 		}
 	}
 	return { state: 'idle', line: null, stalledMs: null }
@@ -115,10 +123,6 @@ export interface BetWorkState extends WorkStateResult {
 	byState: Record<WorkState, WorkItem[]>
 	total: number
 	done: number
-}
-
-function taskCount(n: number): string {
-	return `${n} ${n === 1 ? 'task' : 'tasks'}`
 }
 
 /** Work state of a bet, rolled up from its tasks (discarded and archived are not counted). */
@@ -143,7 +147,7 @@ export function deriveBetWorkState(children: WorkItem[], now: Date = new Date())
 	const done = byState.done.length
 	const base = { byState, total, done }
 
-	if (total === 0) return { ...base, state: 'idle', line: 'No tasks yet', stalledMs: null }
+	if (total === 0) return { ...base, state: 'idle', line: tw('noTasks'), stalledMs: null }
 	if (byState.waiting.length > 0) {
 		return { ...base, state: 'waiting', line: byState.waiting[0].title, stalledMs: null }
 	}
@@ -151,21 +155,21 @@ export function deriveBetWorkState(children: WorkItem[], now: Date = new Date())
 		return {
 			...base,
 			state: 'working',
-			line: `${taskCount(byState.working.length)} running`,
+			line: tw('tasksRunning', { count: byState.working.length }),
 			stalledMs: null,
 		}
 	}
 	if (done === total) {
-		return { ...base, state: 'done', line: `All ${taskCount(total)} done`, stalledMs: null }
+		return { ...base, state: 'done', line: tw('allTasksDone', { count: total }), stalledMs: null }
 	}
 	if (byState.stalled.length > 0) {
 		return {
 			...base,
 			state: 'stalled',
-			line: stalledMs === null ? 'Silent' : `Silent for ${formatAge(stalledMs)}`,
+			line: stalledMs === null ? tw('silent') : tw('silentFor', { age: formatAge(stalledMs) }),
 			stalledMs,
 		}
 	}
-	const line = byState.idle.every((t) => UNCLAIMED_STATUSES.has(t.status)) ? 'Not started' : null
+	const line = byState.idle.every((t) => UNCLAIMED_STATUSES.has(t.status)) ? tw('notStarted') : null
 	return { ...base, state: 'idle', line, stalledMs: null }
 }

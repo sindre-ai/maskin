@@ -31,7 +31,8 @@ struct TriggersSheet: View {
 				store: store, selection: $selection, search: "",
 				isLive: environment.events.connection != .failed, onNew: { showNew = true }
 			)
-			.shellToolbar(environment: environment, title: "Triggers", actions: ShellActions(new: { showNew = true }, newLabel: "New trigger"))
+			.shellToolbar(environment: environment, title: L10n.tr("Triggers"),
+				actions: ShellActions(new: { showNew = true }, newLabel: L10n.tr("New trigger")))
 			.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
 			.navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 440)
 		} detail: {
@@ -43,8 +44,8 @@ struct TriggersSheet: View {
 				.id(id)
 			} else {
 				EmptyState(
-					symbol: "bolt", title: "Select a trigger",
-					message: "Turn it on or off, change its schedule, or create a new one.")
+					symbol: "bolt", title: L10n.tr("Select a trigger"),
+					message: L10n.tr("Turn it on or off, change its schedule, or create a new one."))
 			}
 		}
 		.environment(\.shellShowsAvatar, false)
@@ -76,7 +77,7 @@ private struct TriggerDetailHost: View {
 
 	var body: some View {
 		if store.isDeleted {
-			EmptyState(symbol: "tray", title: "Trigger deleted")
+			EmptyState(symbol: "tray", title: L10n.tr("Trigger deleted"))
 				.onAppear(perform: onGone)
 		} else {
 			TriggerDetailView(store: store)

@@ -45,12 +45,12 @@ public struct LiveActivityLine: Equatable, Sendable {
 
 		let known = stepLabel ?? (fallback?.isEmpty == false ? fallback : nil)
 		guard let known else {
-			let text = quiet ? "Still working…" : "Starting…"
+			let text = quiet ? L10n.tr("Still working…") : L10n.tr("Starting…")
 			return LiveActivityLine(phase: quiet ? .stalled : .starting, text: text, step: nil, lastActivityAt: last)
 		}
 		if quiet {
 			return LiveActivityLine(
-				phase: .stalled, text: "Still working… \(known)", step: step, lastActivityAt: last)
+				phase: .stalled, text: L10n.tr("Still working… {{step}}", ["step": known]), step: step, lastActivityAt: last)
 		}
 		return LiveActivityLine(phase: .active, text: known, step: step, lastActivityAt: last)
 	}

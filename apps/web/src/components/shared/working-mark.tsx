@@ -1,4 +1,5 @@
 import { cn } from '@/lib/cn'
+import { useTranslation } from 'react-i18next'
 
 /** Resting heights when the bars stand still (reduced motion), as on the iPhone. */
 const BAR_HEIGHTS = ['h-[50%]', 'h-[90%]', 'h-[65%]'] as const
@@ -10,6 +11,7 @@ const BAR_DELAYS = ['', '[animation-delay:150ms]', '[animation-delay:300ms]'] as
  * the word, and skip the bars. Used on the agent card, the handoff row and the object card.
  */
 export function WorkingMark({ className }: { className?: string }) {
+	const { t } = useTranslation('chats')
 	return (
 		<span
 			className={cn(
@@ -29,7 +31,7 @@ export function WorkingMark({ className }: { className?: string }) {
 					/>
 				))}
 			</span>
-			Working
+			{t('chatListV2.working')}
 		</span>
 	)
 }

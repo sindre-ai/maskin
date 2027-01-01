@@ -87,10 +87,10 @@ public final class ShareSheetModel {
 	public func label(for destination: ShareDestination) -> String {
 		switch destination {
 		case .object(let type): schema.displayName(for: type)
-		case .filesOnly: content.attachments.count == 1 ? "File" : "Files"
-		case .chat(let id): conversations.first { $0.id == id }?.title ?? "Chat"
+		case .filesOnly: content.attachments.count == 1 ? L10n.tr("File") : L10n.tr("Files")
+		case .chat(let id): conversations.first { $0.id == id }?.title ?? L10n.tr("Chat")
 		case .newChat(let id):
-			agents.first { $0.id == id }?.name ?? (id.isEmpty ? "Choose an agent" : "Last agent used")
+			agents.first { $0.id == id }?.name ?? (id.isEmpty ? L10n.tr("Choose an agent") : L10n.tr("Last agent used"))
 		}
 	}
 
@@ -159,9 +159,9 @@ public final class ShareSheetModel {
 	/// The line on the success screen.
 	public var successTitle: String {
 		switch destination {
-		case .newChat: "Chat started with \(label(for: destination))"
-		case .chat: "Sent to \(label(for: destination))"
-		default: "Sent to Maskin"
+		case .newChat: L10n.tr("Chat started with {{name}}", ["name": label(for: destination)])
+		case .chat: L10n.tr("Sent to {{name}}", ["name": label(for: destination)])
+		default: L10n.tr("Sent to Maskin")
 		}
 	}
 

@@ -163,7 +163,7 @@ extension View {
 					let kept = Set(new.map(\.id))
 					for pill in filters.pills where !kept.contains(pill.id) { filters.remove(pill) }
 				}),
-			prompt: prompt
+			prompt: L10n.tr(prompt)
 		) { pill in
 			Text(pill.title)
 		}

@@ -21,8 +21,8 @@ struct DraftPreview: View {
 
 	private var receipt: String? {
 		switch draft.preview?.delivery {
-		case .approved: "Approved"
-		case .sent: "Sent"
+		case .approved: L10n.tr("Approved")
+		case .sent: L10n.tr("Sent")
 		default: nil
 		}
 	}
@@ -166,7 +166,7 @@ struct DraftFileCard: View {
 		.buttonStyle(.maskinPressed(.shrink))
 		.disabled(open == nil)
 		.accessibilityLabel("\(file.kindLabel) \(file.name)")
-		.accessibilityHint(open == nil ? "" : "Opens the file")
+		.accessibilityHint(open == nil ? "" : L10n.tr("Opens the file"))
 		.task(id: file.id) {
 			guard file.isImage, loaded == nil, let images, images.cached(file.id) == nil else { return }
 			loaded = await images.load(file.id)

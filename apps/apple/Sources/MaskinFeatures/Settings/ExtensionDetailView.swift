@@ -45,7 +45,7 @@ struct ExtensionDetailView: View {
 							}
 							.accessibilityHint("Copies the endpoint")
 						}
-						LabeledContent("Secret", value: ext.hasSigningSecret ? "Set" : "Not set")
+						LabeledContent("Secret", value: ext.hasSigningSecret ? L10n.tr("Set") : L10n.tr("Not set"))
 						LabeledContent("Deliveries", value: deliveries(ext))
 					}
 				}
@@ -60,7 +60,7 @@ struct ExtensionDetailView: View {
 			}
 		}
 		.settingsListStyle()
-		.navigationTitle(store.extensionRow(id: extensionID)?.name ?? "Extension")
+		.navigationTitle(store.extensionRow(id: extensionID)?.name ?? L10n.tr("Extension"))
 		#if os(iOS)
 			.navigationBarTitleDisplayMode(.inline)
 		#endif
@@ -68,9 +68,10 @@ struct ExtensionDetailView: View {
 
 	/// "12 received, last 2 h ago"; "None yet" before the first one.
 	private func deliveries(_ ext: WorkspaceExtension) -> String {
-		guard ext.committedDeliveries > 0 else { return "None yet" }
-		guard let last = ext.lastDeliveryAt else { return "\(ext.committedDeliveries) received" }
-		let ago = last.formatted(.relative(presentation: .named))
-		return "\(ext.committedDeliveries) received, last \(ago)"
+		guard ext.committedDeliveries > 0 else { return L10n.tr("None yet") }
+		let count = "\(ext.committedDeliveries)"
+		guard let last = ext.lastDeliveryAt else { return L10n.tr("{{count}} received", ["count": count]) }
+		let ago = last.formatted(Date.RelativeFormatStyle(presentation: .named, locale: UIFormat.locale))
+		return L10n.tr("{{count}} received, last {{when}}", ["count": count, "when": ago])
 	}
 }

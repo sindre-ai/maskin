@@ -25,6 +25,7 @@ const base: ChatReplyPostedProps = {
 	path: 'session',
 	source: 'final_output',
 	contentLength: 1530,
+	replyLanguage: 'da',
 }
 
 beforeEach(() => {
@@ -47,6 +48,7 @@ describe('trackChatReplyPosted', () => {
 			latency_ms: 1800,
 			path: 'session',
 			content_length: 1530,
+			reply_language: 'da',
 		})
 	})
 

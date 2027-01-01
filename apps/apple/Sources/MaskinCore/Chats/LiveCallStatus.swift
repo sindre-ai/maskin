@@ -10,11 +10,11 @@ public enum LiveCallStatus {
 	) -> String {
 		if let failure { return failure }
 		if let notice { return notice }
-		if isMuted { return "Muted" }
+		if isMuted { return L10n.tr("Muted") }
 		switch phase {
-		case .listening: return hasWords ? "Hearing you…" : "Listening…"
-		case .thinking: return "Working on it…"
-		case .speaking: return yourTurn ? "Your turn…" : "\(leadName) is speaking…"
+		case .listening: return hasWords ? L10n.tr("Hearing you…") : L10n.tr("Listening…")
+		case .thinking: return L10n.tr("Working on it…")
+		case .speaking: return yourTurn ? L10n.tr("Your turn…") : L10n.tr("{{name}} is speaking…", ["name": leadName])
 		}
 	}
 
@@ -26,13 +26,15 @@ public enum LiveCallStatus {
 	) -> String? {
 		if let failure { return failure }
 		if let notice { return notice }
-		if !isConnected { return hasConnected ? "Reconnecting…" : "Connecting…" }
-		if isMuted { return "Muted" }
+		if !isConnected { return hasConnected ? L10n.tr("Reconnecting…") : L10n.tr("Connecting…") }
+		if isMuted { return L10n.tr("Muted") }
 		return nil
 	}
 
 	/// "LIVE · with Relay" for the banner, "LIVE BRIEFING · with Relay" for the daily briefing.
 	public static func title(kind: LiveMeetingKind, leadName: String) -> String {
-		(kind == .dailyBriefing ? "LIVE BRIEFING" : "LIVE") + " · with \(leadName)"
+		kind == .dailyBriefing
+			? L10n.tr("LIVE BRIEFING · with {{name}}", ["name": leadName])
+			: L10n.tr("LIVE · with {{name}}", ["name": leadName])
 	}
 }

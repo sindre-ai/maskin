@@ -52,7 +52,7 @@ public struct LinkedAgent: Equatable, Sendable {
 	/// The agent's name, or "Untitled agent" when it has none.
 	public var displayName: String {
 		let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-		return trimmed.isEmpty ? "Untitled agent" : trimmed
+		return trimmed.isEmpty ? L10n.tr("Untitled agent") : trimmed
 	}
 }
 
@@ -90,7 +90,7 @@ public struct LinkedChat: Equatable, Sendable {
 
 	public var displayTitle: String {
 		let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-		return trimmed.isEmpty ? "Untitled chat" : trimmed
+		return trimmed.isEmpty ? L10n.tr("Untitled chat") : trimmed
 	}
 
 	/// "Author: words" for the newest message, or nil when there is none.
@@ -101,7 +101,7 @@ public struct LinkedChat: Equatable, Sendable {
 	}
 
 	/// "Pinned" or "Archived" (pinned wins), or nil.
-	public var badge: String? { isPinned ? "Pinned" : (isArchived ? "Archived" : nil) }
+	public var badge: String? { isPinned ? L10n.tr("Pinned") : (isArchived ? L10n.tr("Archived") : nil) }
 
 	/// The names the People fact shows: the first three, then how many more.
 	public var peopleLine: String? {

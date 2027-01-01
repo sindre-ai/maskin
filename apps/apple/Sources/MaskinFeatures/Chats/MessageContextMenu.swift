@@ -38,20 +38,20 @@ struct MessageMenuActions {
 	/// name happens to read like an action ("Copy") cannot be mistaken for that action.
 	var entries: [(item: MessageMenuItem, title: String)] {
 		var out: [(MessageMenuItem, String)] = []
-		if onThread != nil { out.append((.thread, "Reply in thread")) }
-		if onCopy != nil { out.append((.copy, "Copy")) }
+		if onThread != nil { out.append((.thread, L10n.tr("Reply in thread"))) }
+		if onCopy != nil { out.append((.copy, L10n.tr("Copy"))) }
 		// React sits here in the sheet: the reaction row between the tiles and the list.
-		if onEdit != nil { out.append((.edit, "Edit")) }
-		if onPin != nil { out.append((.pin, isPinned ? "Unpin" : "Pin")) }
-		if onTryAgain != nil { out.append((.tryAgain, "Ask again")) }
-		if onSelectText != nil { out.append((.selectText, "Select text")) }
-		if onOpenAgent != nil { out.append((.openAgent, openAgentTitle)) }
+		if onEdit != nil { out.append((.edit, L10n.tr("Edit"))) }
+		if onPin != nil { out.append((.pin, isPinned ? L10n.tr("Unpin") : L10n.tr("Pin"))) }
+		if onTryAgain != nil { out.append((.tryAgain, L10n.tr("Ask again"))) }
+		if onSelectText != nil { out.append((.selectText, L10n.tr("Select text"))) }
+		if onOpenAgent != nil { out.append((.openAgent, L10n.tr(openAgentTitle))) }
 		if onReadAloud != nil { out.append((.readAloud, readAloudTitle)) }
-		if onShorter != nil { out.append((.shorter, "Make it shorter")) }
-		if onGoodAnswer != nil { out.append((.goodAnswer, "Good answer")) }
-		if onNotRight != nil { out.append((.notRight, "Not right")) }
-		if onRetrySend != nil { out.append((.retrySend, "Retry")) }
-		if onDiscard != nil { out.append((.discard, "Delete")) }
+		if onShorter != nil { out.append((.shorter, L10n.tr("Make it shorter"))) }
+		if onGoodAnswer != nil { out.append((.goodAnswer, L10n.tr("Good answer"))) }
+		if onNotRight != nil { out.append((.notRight, L10n.tr("Not right"))) }
+		if onRetrySend != nil { out.append((.retrySend, L10n.tr("Retry"))) }
+		if onDiscard != nil { out.append((.discard, L10n.tr("Delete"))) }
 		return out
 	}
 
@@ -153,7 +153,10 @@ struct MessageActionSheet: View {
 						.overlay { if reacted { Circle().stroke(MaskinColor.ink4, lineWidth: 1.5) } }
 				}
 				.buttonStyle(.plain)
-				.accessibilityLabel(reacted ? "Remove \(emoji)" : "React \(emoji)")
+				.accessibilityLabel(
+					reacted
+						? L10n.tr("Remove {{emoji}}", ["emoji": emoji])
+						: L10n.tr("React {{emoji}}", ["emoji": emoji]))
 				.frame(maxWidth: .infinity)
 			}
 		}

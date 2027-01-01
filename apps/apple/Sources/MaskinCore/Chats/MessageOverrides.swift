@@ -45,9 +45,9 @@ public enum ChatAgentPresence: Equatable, Sendable {
 	/// The nav-bar status word.
 	public var label: String {
 		switch self {
-		case .typing: "typing…"
-		case .replying: "replying…"
-		case .working: "working"
+		case .typing: L10n.tr("typing…")
+		case .replying: L10n.tr("replying…")
+		case .working: L10n.tr("working")
 		}
 	}
 }

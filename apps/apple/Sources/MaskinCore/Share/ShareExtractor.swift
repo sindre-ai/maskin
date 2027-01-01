@@ -64,7 +64,7 @@ public struct ShareExtractor: Sendable {
 			} else if source.conforms(to: .data) {
 				await addAttachment(from: source, kind: .file, to: &content)
 			} else {
-				content.skipped.append(ShareSkip(name: source.suggestedName ?? "An item", reason: .unsupported))
+				content.skipped.append(ShareSkip(name: source.suggestedName ?? L10n.tr("An item"), reason: .unsupported))
 			}
 		}
 		if content.text == nil, !texts.isEmpty { content.text = texts.joined(separator: "\n\n") }
@@ -80,7 +80,7 @@ public struct ShareExtractor: Sendable {
 
 	private func addURL(from source: any ShareItemSource, to content: inout ShareContent, texts: inout [String]) async {
 		guard let url = try? await source.loadURL() else {
-			content.skipped.append(ShareSkip(name: source.suggestedName ?? "A link", reason: .unreadable))
+			content.skipped.append(ShareSkip(name: source.suggestedName ?? L10n.tr("A link"), reason: .unreadable))
 			return
 		}
 		if url.isFileURL {
@@ -118,7 +118,7 @@ public struct ShareExtractor: Sendable {
 	private func addAttachment(
 		from source: any ShareItemSource, kind: ShareAttachment.Kind?, to content: inout ShareContent
 	) async {
-		let label = source.suggestedName ?? "An item"
+		let label = source.suggestedName ?? L10n.tr("An item")
 		guard content.attachments.count < maxAttachments else {
 			if !content.skipped.contains(where: { $0.reason == .overLimit }) {
 				content.skipped.append(ShareSkip(name: label, reason: .overLimit))

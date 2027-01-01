@@ -38,6 +38,7 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { useNavigate } from '@tanstack/react-router'
 import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 const TAB_TRIGGER_CLASS =
@@ -53,6 +54,7 @@ export function AgentDetailView({
 	tab?: AgentTab
 	onTabChange?: (tab: AgentTab) => void
 }) {
+	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const { data: sessions } = useActorSessions(agent.id, workspaceId)
 	// The pill, the Now block and the queue read the small active-sessions request, so they do not
@@ -97,8 +99,8 @@ export function AgentDetailView({
 	// A run is opened through its thread (a follow-up carries on in the run it continues).
 	const openRun = useCallback(
 		(sessionId: string) => {
-			const thread = buildBackgroundThreads(sessionList, agent.name).find((t) =>
-				t.sessionIds.includes(sessionId),
+			const thread = buildBackgroundThreads(sessionList, agent.name).find((thread) =>
+				thread.sessionIds.includes(sessionId),
 			)
 			if (!thread) return
 			setOpenSessionId(thread.id)
@@ -152,7 +154,7 @@ export function AgentDetailView({
 					disabled={!canWrite}
 					onClick={message}
 				>
-					Message
+					{t('agentDetail.message')}
 				</Button>
 			</ViewerTooltip>
 			<AgentCallButton agent={agent} variant="thread" />
@@ -166,13 +168,17 @@ export function AgentDetailView({
 								{ id: agent.id },
 								{
 									onError: (err) =>
-										toast.error(errorSentence(err, `Couldn't enable ${agent.name}`)),
+										toast.error(
+											errorSentence(err, t('agentDetail.enableFailed', { name: agent.name })),
+										),
 								},
 							)
 						: pause.mutate(agent.id, {
 								onError: (err) =>
 									toast.error(
-										err instanceof ApiError ? err.message : `Couldn't disable ${agent.name}`,
+										err instanceof ApiError
+											? err.message
+											: t('agentDetail.disableFailed', { name: agent.name }),
 									),
 							})
 				}
@@ -180,17 +186,17 @@ export function AgentDetailView({
 			/>
 			{!agent.isSystem && confirmDelete && (
 				<div className="flex items-center gap-2">
-					<span className="text-xs text-error">Delete this agent?</span>
+					<span className="text-xs text-error">{t('agentDetail.deleteConfirm')}</span>
 					<Button
 						variant="destructive"
 						size="sm"
 						onClick={handleDelete}
 						disabled={deleteActor.isPending}
 					>
-						{deleteActor.isPending ? 'Deleting...' : 'Confirm'}
+						{deleteActor.isPending ? t('agentDetail.deleting') : t('shared:action.confirm')}
 					</Button>
 					<Button variant="ghost" size="sm" onClick={() => setConfirmDelete(false)}>
-						Cancel
+						{t('shared:action.cancel')}
 					</Button>
 				</div>
 			)}
@@ -203,7 +209,7 @@ export function AgentDetailView({
 			    enable/disable switch at the right. */}
 			<PageHeader
 				crumb={{
-					parentLabel: 'Agents',
+					parentLabel: t('agentList.title'),
 					parentTo: '/$workspaceId/agents',
 					parentParams: { workspaceId },
 					label: agent.name,
@@ -235,9 +241,7 @@ export function AgentDetailView({
 						setupLine={<AgentSetupLine agent={agent} onOpen={openSetupSection} />}
 					/>
 					{isDisabled ? (
-						<EditorBanner tone="info">
-							Disabled. Running sessions were held where they stopped. Enable the agent to continue.
-						</EditorBanner>
+						<EditorBanner tone="info">{t('agentDetail.disabledBanner')}</EditorBanner>
 					) : focus?.kind === 'failed' ? (
 						<AgentFailedBanner
 							agent={agent}
@@ -250,26 +254,26 @@ export function AgentDetailView({
 				<Tabs value={tab} onValueChange={(v) => changeTab(v as AgentTab)}>
 					<TabsList
 						variant="default"
-						aria-label="Agent sections"
+						aria-label={t('agentDetail.sections')}
 						className={cn(
 							'h-auto w-full justify-start gap-6 overflow-x-auto rounded-none border-b border-border bg-transparent p-0',
 							'hidden sm:flex',
 						)}
 					>
 						<TabsTrigger value="overview" className={TAB_TRIGGER_CLASS}>
-							Overview
+							{t('agentDetail.tabOverview')}
 						</TabsTrigger>
 						<TabsTrigger value="setup" className={TAB_TRIGGER_CLASS}>
-							Setup
+							{t('agentDetail.tabSetup')}
 						</TabsTrigger>
 						<TabsTrigger value="triggers" className={TAB_TRIGGER_CLASS}>
-							Triggers
+							{t('agentDetail.tabTriggers')}
 						</TabsTrigger>
 						<TabsTrigger value="items" className={TAB_TRIGGER_CLASS}>
-							Items
+							{t('agentDetail.tabItems')}
 						</TabsTrigger>
 						<TabsTrigger value="computer" className={TAB_TRIGGER_CLASS}>
-							Computer
+							{t('agentDetail.tabComputer')}
 						</TabsTrigger>
 					</TabsList>
 
@@ -284,7 +288,7 @@ export function AgentDetailView({
 					</TabsContent>
 					<TabsContent value="setup" className="mt-4 flex flex-col gap-6">
 						<div id="setup-prompt">
-							<AgentInstructionsSection agent={agent} title="System prompt" />
+							<AgentInstructionsSection agent={agent} title={t('agentInstructions.systemPrompt')} />
 						</div>
 						<AgentWorksIn agent={agent} />
 						<AgentExtensionsSection agent={agent} />
@@ -334,20 +338,26 @@ function AgentMoreMenu({
 	onToggle: () => void
 	onDelete: () => void
 }) {
+	const { t } = useTranslation('agents')
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
-				<Button variant="ghost" size="icon" className="h-8 w-8" aria-label="More actions">
+				<Button
+					variant="ghost"
+					size="icon"
+					className="h-8 w-8"
+					aria-label={t('agentDetail.moreActions')}
+				>
 					<MoreHorizontal size={16} aria-hidden />
 				</Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end">
 				<DropdownMenuItem disabled={!canWrite} onSelect={onToggle}>
-					{isDisabled ? 'Enable agent' : 'Disable agent'}
+					{isDisabled ? t('agentDetail.enableAgent') : t('agentDetail.disableAgent')}
 				</DropdownMenuItem>
 				{canDelete && (
 					<DropdownMenuItem disabled={!canWrite} className="text-error" onSelect={onDelete}>
-						Delete agent
+						{t('agentDetail.deleteAgent')}
 					</DropdownMenuItem>
 				)}
 			</DropdownMenuContent>
@@ -355,18 +365,19 @@ function AgentMoreMenu({
 	)
 }
 
-const SECTION_ROWS: Array<{ tab: AgentTab; label: string }> = [
-	{ tab: 'overview', label: 'Overview' },
-	{ tab: 'setup', label: 'Setup' },
-	{ tab: 'triggers', label: 'Triggers' },
-	{ tab: 'items', label: 'Items' },
-	{ tab: 'computer', label: 'Computer' },
+const SECTION_ROWS: Array<{ tab: AgentTab; labelKey: string }> = [
+	{ tab: 'overview', labelKey: 'agentDetail.tabOverview' },
+	{ tab: 'setup', labelKey: 'agentDetail.tabSetup' },
+	{ tab: 'triggers', labelKey: 'agentDetail.tabTriggers' },
+	{ tab: 'items', labelKey: 'agentDetail.tabItems' },
+	{ tab: 'computer', labelKey: 'agentDetail.tabComputer' },
 ]
 
 /** Below 640px: the tabs as one row each, drawn after the first Recent rows. Overview is the current page. */
 function AgentSectionsList({ onOpen }: { onOpen: (tab: AgentTab) => void }) {
+	const { t } = useTranslation('agents')
 	return (
-		<nav aria-label="Agent sections" className="flex flex-col border-y border-border">
+		<nav aria-label={t('agentDetail.sections')} className="flex flex-col border-y border-border">
 			{SECTION_ROWS.map((row) => {
 				const current = row.tab === 'overview'
 				return (
@@ -380,7 +391,7 @@ function AgentSectionsList({ onOpen }: { onOpen: (tab: AgentTab) => void }) {
 							current ? 'bg-muted/40 font-bold text-foreground' : 'font-semibold text-foreground',
 						)}
 					>
-						{row.label}
+						{t(row.labelKey)}
 						{!current && <ChevronRight size={16} aria-hidden className="text-muted-foreground" />}
 					</button>
 				)
@@ -391,11 +402,12 @@ function AgentSectionsList({ onOpen }: { onOpen: (tab: AgentTab) => void }) {
 
 /** The model, read only: web has no picker yet. */
 function AgentModelRow({ provider }: { provider: string | null }) {
+	const { t } = useTranslation('agents')
 	return (
 		<section aria-labelledby="agent-model-heading" className="flex flex-col gap-2.5">
-			<AgentSectionHeading id="agent-model-heading" title="Model" quiet />
+			<AgentSectionHeading id="agent-model-heading" title={t('agentForm.model')} quiet />
 			<p className="border-t border-border px-1 pt-3 text-[15px] text-foreground">
-				{provider?.trim() || 'Workspace default'}
+				{provider?.trim() || t('agentDetail.workspaceDefault')}
 			</p>
 		</section>
 	)
@@ -411,19 +423,20 @@ function SetupDelete({
 	pending: boolean
 	onDelete: () => void
 }) {
+	const { t } = useTranslation('agents')
 	const [confirming, setConfirming] = useState(false)
 	return (
 		<section className="flex items-center justify-between gap-3 border-t border-border pt-4">
 			<p className="text-[15px] text-muted-foreground">
-				{confirming ? 'Remove it for good?' : 'Removes the agent and its setup.'}
+				{confirming ? t('agentDetail.removeConfirm') : t('agentDetail.removeHint')}
 			</p>
 			{confirming ? (
 				<div className="flex items-center gap-2">
 					<Button variant="destructive" size="sm" onClick={onDelete} disabled={pending}>
-						{pending ? 'Removing...' : 'Remove'}
+						{pending ? t('agentDetail.removing') : t('agentDetail.remove')}
 					</Button>
 					<Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-						Keep
+						{t('agentDetail.keep')}
 					</Button>
 				</div>
 			) : (
@@ -435,7 +448,7 @@ function SetupDelete({
 						disabled={disabled}
 						onClick={() => setConfirming(true)}
 					>
-						Delete this agent
+						{t('agentDetail.deleteThisAgent')}
 					</Button>
 				</ViewerTooltip>
 			)}

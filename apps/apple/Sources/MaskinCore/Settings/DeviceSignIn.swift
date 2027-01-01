@@ -13,7 +13,7 @@ public struct DeviceSignInPreview: Equatable, Sendable {
 
 	/// What the person is asked to approve, named for people ("Apple TV", not "tvos").
 	public var deviceLabel: String {
-		let kind = client == "tvos" ? "Apple TV" : "A device"
+		let kind = client == "tvos" ? "Apple TV" : L10n.tr("A device")
 		guard let name = deviceName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty
 		else { return kind }
 		return "\(kind) · \(name)"
@@ -125,7 +125,7 @@ public final class DeviceSignInStore {
 	}
 
 	private static func message(_ error: Error) -> String {
-		(error as? SettingsError)?.message ?? "Couldn't reach Maskin. Try again."
+		(error as? SettingsError)?.message ?? L10n.tr("Couldn't reach Maskin. Try again.")
 	}
 }
 
@@ -164,9 +164,9 @@ public struct APIDeviceSignInSource: DeviceSignInAPI {
 
 	static func error(_ status: Int) -> SettingsError {
 		switch status {
-		case 403: SettingsError("Only a person can sign in a device, not an agent.")
-		case 404: SettingsError("That code isn't valid or has expired. Check the screen on your device.")
-		default: SettingsHTTP.error(status: status, data: Data(), fallback: "Couldn't reach Maskin. Try again.")
+		case 403: SettingsError(L10n.tr("Only a person can sign in a device, not an agent."))
+		case 404: SettingsError(L10n.tr("That code isn't valid or has expired. Check the screen on your device."))
+		default: SettingsHTTP.error(status: status, data: Data(), fallback: L10n.tr("Couldn't reach Maskin. Try again."))
 		}
 	}
 }

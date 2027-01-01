@@ -1,4 +1,8 @@
+import i18n from '@/lib/i18n'
 import type { SafeMetadata } from '@maskin/shared'
+
+const tb = (key: string, options: Record<string, unknown> = {}) =>
+	i18n.t(`leftovers:mergechat.workState.${key}`, options)
 
 // 'progressing' is the stored enum value for the state people read as "working" when the
 // work-state-roll-up flag is on. 'done' is only produced by the work-state roll-up.
@@ -130,15 +134,11 @@ function latestUpdatedAt(tasks: ChildTaskLike[]): number | null {
 
 function formatAge(ms: number): string {
 	const minutes = Math.max(1, Math.floor(ms / 60_000))
-	if (minutes < 60) return `${minutes} min`
+	if (minutes < 60) return tb('ageMinutes', { n: minutes })
 	const hours = Math.floor(minutes / 60)
-	if (hours < 24) return `${hours} h`
+	if (hours < 24) return tb('ageHours', { n: hours })
 	const days = Math.floor(hours / 24)
-	return days === 1 ? '1 day' : `${days} days`
-}
-
-function plural(n: number, one: string, many: string): string {
-	return `${n} ${n === 1 ? one : many}`
+	return tb('ageDaysCount', { count: days })
 }
 
 /**
@@ -176,7 +176,7 @@ export function rollUpBetWorkState(
 			...base,
 			state: 'progressing',
 			pendingAction: { kind: 'progressing', tasks: running.map(toPendingTask) },
-			mutedLine: `${plural(running.length, 'task', 'tasks')} running`,
+			mutedLine: tb('tasksRunning', { count: running.length }),
 		}
 	}
 
@@ -186,12 +186,15 @@ export function rollUpBetWorkState(
 			...base,
 			state: 'waiting_on_human',
 			pendingAction: { kind: 'waiting_on_human', tasks: openDecisions.map(toPendingTask) },
-			mutedLine: since === null ? 'Waiting' : `Waiting ${formatAge(now.getTime() - since)}`,
+			mutedLine:
+				since === null
+					? tb('waiting')
+					: tb('waitingFor', { age: formatAge(now.getTime() - since) }),
 		}
 	}
 
 	if (tasks.length === 0) {
-		return { ...base, state: 'idle', pendingAction: null, mutedLine: 'No tasks yet' }
+		return { ...base, state: 'idle', pendingAction: null, mutedLine: tb('noTasks') }
 	}
 
 	if (tasks.every((t) => DONE_STATUSES.has(t.status))) {
@@ -199,7 +202,7 @@ export function rollUpBetWorkState(
 			...base,
 			state: 'done',
 			pendingAction: null,
-			mutedLine: `All ${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'} done`,
+			mutedLine: tb('allTasksDone', { count: tasks.length }),
 		}
 	}
 
@@ -222,7 +225,7 @@ export function rollUpBetWorkState(
 			...base,
 			state: 'stalled',
 			pendingAction: null,
-			mutedLine: `Silent for ${formatAge(longestSilence)}`,
+			mutedLine: tb('silentFor', { age: formatAge(longestSilence) }),
 		}
 	}
 
@@ -230,7 +233,7 @@ export function rollUpBetWorkState(
 		...base,
 		state: 'idle',
 		pendingAction: null,
-		mutedLine: claimed.length > 0 ? 'No session running' : 'Not claimed',
+		mutedLine: claimed.length > 0 ? tb('noSessionRunning') : tb('notClaimed'),
 	}
 }
 
@@ -257,7 +260,7 @@ export function rowWorkState(row: ChildTaskLike, now: Date = new Date()): BetSta
 			...base,
 			state: 'progressing',
 			pendingAction: { kind: 'progressing', tasks: [toPendingTask(row)] },
-			mutedLine: 'Session running',
+			mutedLine: tb('sessionRunning'),
 		}
 	}
 	const updated = row.updatedAt ? Date.parse(row.updatedAt) : Number.NaN
@@ -267,8 +270,8 @@ export function rowWorkState(row: ChildTaskLike, now: Date = new Date()): BetSta
 			state: 'waiting_on_human',
 			pendingAction: { kind: 'waiting_on_human', tasks: [toPendingTask(row)] },
 			mutedLine: Number.isNaN(updated)
-				? 'Waiting'
-				: `Waiting ${formatAge(now.getTime() - updated)}`,
+				? tb('waiting')
+				: tb('waitingFor', { age: formatAge(now.getTime() - updated) }),
 		}
 	}
 	if (!isTask) return null
@@ -279,16 +282,16 @@ export function rowWorkState(row: ChildTaskLike, now: Date = new Date()): BetSta
 				...base,
 				state: 'stalled',
 				pendingAction: null,
-				mutedLine: `Silent for ${formatAge(silence)}`,
+				mutedLine: tb('silentFor', { age: formatAge(silence) }),
 			}
 		}
-		return { ...base, state: 'idle', pendingAction: null, mutedLine: 'No session running' }
+		return { ...base, state: 'idle', pendingAction: null, mutedLine: tb('noSessionRunning') }
 	}
 	return {
 		...base,
 		state: 'idle',
 		pendingAction: null,
-		mutedLine: row.status === 'backlog' || row.status === 'todo' ? 'Not claimed' : null,
+		mutedLine: row.status === 'backlog' || row.status === 'todo' ? tb('notClaimed') : null,
 	}
 }
 

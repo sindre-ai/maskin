@@ -12,17 +12,18 @@ struct LinkedLoopCard: View {
 
 	var body: some View {
 		LinkedKindCard(
-			symbol: LinkedKindSymbol.loop, eyebrow: "Flow", badge: loop.badge,
+			symbol: LinkedKindSymbol.loop, eyebrow: L10n.tr("Flow"), badge: loop.badge,
 			badgeColors: MaskinStatus.colors(for: loop.pill.isLive ? "active" : "paused"), title: loop.displayName,
 			summary: loop.summary, facts: facts, person: person,
-			accessibilityName: "Flow, \(loop.badge): \(loop.displayName)", open: { open(loop.target) },
+			accessibilityName: L10n.tr("Flow, {{badge}}: {{name}}", ["badge": loop.badge, "name": loop.displayName]),
+			open: { open(loop.target) },
 			startsFolded: startsFolded)
 	}
 
 	/// Activity, left out when the loop is not in the loaded list. The owner row names the agent.
 	private var facts: [LinkedKindCard.Fact] {
 		guard let activity = loop.activity else { return [] }
-		return [.init(label: "Activity", value: activity)]
+		return [.init(label: L10n.tr("Activity"), value: activity)]
 	}
 
 	/// The first agent. Nothing for a loop with no agents or one that is not in the list.
@@ -42,10 +43,12 @@ struct LinkedTriggerCard: View {
 
 	var body: some View {
 		LinkedKindCard(
-			symbol: trigger.kind.symbol, eyebrow: "Trigger", badge: trigger.badge,
+			symbol: trigger.kind.symbol, eyebrow: L10n.tr("Trigger"), badge: trigger.badge,
 			badgeColors: MaskinStatus.colors(for: trigger.isOn ? "active" : "paused"), title: trigger.displayName,
 			summary: trigger.whenItFires, facts: [], person: person,
-			accessibilityName: "Trigger, \(trigger.badge): \(trigger.displayName)", open: { open(trigger.target) },
+			accessibilityName: L10n.tr(
+				"Trigger, {{badge}}: {{name}}", ["badge": trigger.badge, "name": trigger.displayName]),
+			open: { open(trigger.target) },
 			startsFolded: startsFolded)
 	}
 
@@ -80,7 +83,7 @@ struct LinkedKindCard: View {
 		var seed: String?
 
 		init(actor: ActorRef?, id: String, actorsKnown: Bool) {
-			name = actor?.name ?? (actorsKnown ? "Unknown" : "")
+			name = actor?.name ?? (actorsKnown ? L10n.tr("Unknown") : "")
 			isAgent = actor?.isAgent == true
 			seed = id
 		}

@@ -152,9 +152,9 @@ struct ChatThreadView: View {
 		if let last = store.messages.last, last.author == .agent, !last.questions.isEmpty,
 			last.serverID.map({ !store.answeredQuestionIDs.contains($0) }) ?? false
 		{
-			return "Type your answer…"
+			return L10n.tr("Type your answer…")
 		}
-		return "Message"
+		return L10n.tr("Message")
 	}
 
 	private var quickReplies: [String] {
@@ -322,10 +322,10 @@ struct ChatThreadView: View {
 
 	private var navTitleHint: String {
 		switch navTitleTap {
-		case .openFlow: "Opens the flow"
-		case .openAgent: "Opens the agent page"
-		case .people: "Opens People"
-		case .rename: "Renames the chat"
+		case .openFlow: L10n.tr("Opens the flow")
+		case .openAgent: L10n.tr("Opens the agent page")
+		case .people: L10n.tr("Opens People")
+		case .rename: L10n.tr("Renames the chat")
 		}
 	}
 
@@ -376,7 +376,7 @@ struct ChatThreadView: View {
 					Button {
 						Task { await conversations.setPinned(row.id, !row.pinned) }
 					} label: {
-						Label(row.pinned ? "Unpin" : "Pin", systemImage: row.pinned ? "pin.slash" : "pin")
+						Label(row.pinned ? L10n.tr("Unpin") : L10n.tr("Pin"), systemImage: row.pinned ? "pin.slash" : "pin")
 					}
 				}
 				if let conversations, let row = conversations.conversation(id: store.conversationID), row.unreadCount == 0 {
@@ -398,7 +398,7 @@ struct ChatThreadView: View {
 					Button {
 						Task { await conversations.setArchived(row.id, !row.archived) }
 					} label: {
-						Label(row.archived ? "Unarchive" : "Archive", systemImage: "archivebox")
+						Label(row.archived ? L10n.tr("Unarchive") : L10n.tr("Archive"), systemImage: "archivebox")
 					}
 				}
 			} label: {
@@ -411,7 +411,7 @@ struct ChatThreadView: View {
 								.offset(x: MaskinSpace.s2, y: -MaskinSpace.s2)
 						}
 					}
-					.accessibilityValue(linkedEntries.isEmpty ? "" : "\(linkedEntries.count) linked items")
+					.accessibilityValue(linkedEntries.isEmpty ? "" : L10n.tr("{{count}} linked items", ["count": String(linkedEntries.count)]))
 			}
 		}
 	}
@@ -498,7 +498,7 @@ struct ChatThreadView: View {
 					slowOpen = true
 				}
 		case .failed(let message):
-			EmptyState(symbol: "wifi.exclamationmark", title: "Couldn't open this chat", message: message) {
+			EmptyState(symbol: "wifi.exclamationmark", title: L10n.tr("Couldn't open this chat"), message: message) {
 				Button("Try again") { Task { await store.load() } }.buttonStyle(.secondaryAction)
 			}
 		case .loaded:
@@ -513,7 +513,7 @@ struct ChatThreadView: View {
 				thread(proxy)
 					.overlay(alignment: .bottom) {
 						if store.isCatchingUp {
-							MonoLabel("Loading new messages…")
+							MonoLabel(L10n.tr("Loading new messages…"))
 								.padding(.vertical, MaskinSpace.s3)
 								.padding(.horizontal, MaskinSpace.s7)
 								.background(MaskinSurface.card.opacity(0.92), in: Capsule())
@@ -719,8 +719,8 @@ struct ChatThreadView: View {
 	}
 
 	private var contextLabel: String? {
-		if let flow { return "THREAD IN \(flow.name.uppercased())" }
-		if let counterpart { return "WITH \(counterpart.name.uppercased())" }
+		if let flow { return L10n.tr("THREAD IN {{name}}", ["name": flow.name.uppercased()]) }
+		if let counterpart { return L10n.tr("WITH {{name}}", ["name": counterpart.name.uppercased()]) }
 		return nil
 	}
 
@@ -1264,7 +1264,7 @@ struct ThreadTranscript: View {
 	private func finishedTrace(_ turn: ActivityTurn) -> some View {
 		let actorID = store.agentSessions.first { $0.id == turn.sessionID }?.actorID
 		FinishedWorkView(
-			turn: turn, agentName: actorID.map { store.participant(for: $0).name } ?? "The agent",
+			turn: turn, agentName: actorID.map { store.participant(for: $0).name } ?? L10n.tr("The agent"),
 			onTryAgain: {
 				Task { await store.retryTurn(messageID: turn.messageID, agentID: actorID) }
 			})
@@ -1336,7 +1336,7 @@ struct ThreadTranscript: View {
 		}
 		if hasText, !message.isFailed {
 			let reading = SpeechReader.shared.isSpeaking(message.id)
-			actions.readAloudTitle = reading ? "Stop reading" : "Read aloud"
+			actions.readAloudTitle = reading ? L10n.tr("Stop reading") : L10n.tr("Read aloud")
 			actions.onReadAloud = {
 				if reading { SpeechReader.shared.stop() } else { SpeechReader.shared.speak(markdown: message.content, id: message.id) }
 			}

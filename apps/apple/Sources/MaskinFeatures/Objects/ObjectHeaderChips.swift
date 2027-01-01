@@ -94,7 +94,7 @@ struct ObjectHeaderView: View {
 				.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed(.shrink))
-		.accessibilityLabel(object.isStarred ? "Unstar" : "Star")
+		.accessibilityLabel(object.isStarred ? L10n.tr("Unstar") : L10n.tr("Star"))
 	}
 
 	private var typeLabel: some View {
@@ -221,6 +221,18 @@ struct ObjectHeaderView: View {
 /// shown as stored, whatever it is. Outside the chips view because a generic type cannot hold it.
 enum ObjectHeaderPriority {
 	static let options = ["urgent", "high", "medium", "low"]
+
+	/// The four known values in the person's language; nil for any other stored value, which the
+	/// caller shows as stored.
+	static func localized(_ value: String) -> String? {
+		switch value.lowercased() {
+		case "urgent": return L10n.tr("Urgent")
+		case "high": return L10n.tr("High")
+		case "medium": return L10n.tr("Medium")
+		case "low": return L10n.tr("Low")
+		default: return nil
+		}
+	}
 }
 
 /// Status · driver · priority · due, each a 32pt chip opening its picker; a `+` chip offers the
@@ -265,7 +277,7 @@ struct ObjectHeaderChips<Leading: View, Trailing: View>: View {
 
 	private var statusChip: some View {
 		let colors = MaskinStatus.colors(for: object.status)
-		return picker("Status \(MaskinStatus.label(for: object.status)). Change status") {
+		return picker(L10n.tr("Status {{status}}. Change status", ["status": MaskinStatus.label(for: object.status)])) {
 			HeaderChip(fill: colors.bg, foreground: colors.fg, label: MaskinStatus.sentenceLabel(for: object.status)) {
 				Circle().fill(colors.fg).frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
 			}
@@ -304,8 +316,10 @@ struct ObjectHeaderChips<Leading: View, Trailing: View>: View {
 
 	private var driverChip: some View {
 		let driver = store.directory.actor(for: object.driverId)
-		return picker(driver.map { "Owner \($0.name). Change owner" } ?? "No owner. Choose an owner") {
-			HeaderChip(foreground: driver == nil ? MaskinColor.ink4 : MaskinColor.ink, label: driver?.name ?? "No owner") {
+		return picker(
+			driver.map { L10n.tr("Owner {{name}}. Change owner", ["name": $0.name]) } ?? L10n.tr("No owner. Choose an owner")
+		) {
+			HeaderChip(foreground: driver == nil ? MaskinColor.ink4 : MaskinColor.ink, label: driver?.name ?? L10n.tr("No owner")) {
 				if let driver {
 					ActorAvatar(name: driver.name, kind: driver.isAgent ? .agent : .human, size: MaskinSpace.s11, seed: driver.id)
 				} else {
@@ -331,8 +345,10 @@ struct ObjectHeaderChips<Leading: View, Trailing: View>: View {
 	// MARK: Priority
 
 	private func priorityChip(_ priority: String) -> some View {
-		picker("Priority \(priority). Change priority") {
-			HeaderChip(label: priority.replacingOccurrences(of: "_", with: " ").capitalized) {
+		let shown = ObjectHeaderPriority.localized(priority) ?? priority.replacingOccurrences(of: "_", with: " ").capitalized
+		let spoken = ObjectHeaderPriority.localized(priority)?.lowercased() ?? priority
+		return picker(L10n.tr("Priority {{priority}}. Change priority", ["priority": spoken])) {
+			HeaderChip(label: shown) {
 				PriorityBars(level: PriorityBars.level(for: priority))
 			}
 		} menu: {
@@ -342,9 +358,9 @@ struct ObjectHeaderChips<Leading: View, Trailing: View>: View {
 					Task { await store.setPriority(option) }
 				} label: {
 					if option == priority.lowercased() {
-						Label(option.capitalized, systemImage: "checkmark")
+						Label(ObjectHeaderPriority.localized(option) ?? option.capitalized, systemImage: "checkmark")
 					} else {
-						Text(option.capitalized)
+						Text(ObjectHeaderPriority.localized(option) ?? option.capitalized)
 					}
 				}
 			}
@@ -359,26 +375,26 @@ struct ObjectHeaderChips<Leading: View, Trailing: View>: View {
 		Button {
 			pickingDue = true
 		} label: {
-			HeaderChip(label: due.formatted(.dateTime.day().month(.abbreviated))) {
+			HeaderChip(label: UIFormat.date(due, .dateTime.day().month(.abbreviated))) {
 				Image(systemName: "calendar").maskinSymbol(MaskinFontSize.t13, weight: .semibold)
 			}
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityLabel("Due \(due.formatted(date: .long, time: .omitted)). Change due date")
+		.accessibilityLabel("Due \(UIFormat.date(due, date: .long)). Change due date")
 	}
 
 	// MARK: Add
 
 	private var addChip: some View {
-		picker("Add a property") {
-			HeaderChip(foreground: MaskinColor.ink4, label: "Add") {
+		picker(L10n.tr("Add a property")) {
+			HeaderChip(foreground: MaskinColor.ink4, label: L10n.tr("Add")) {
 				Image(systemName: "plus").maskinSymbol(MaskinFontSize.t13, weight: .bold)
 			}
 		} menu: {
 			if store.priority == nil {
 				Menu("Set priority") {
 					ForEach(ObjectHeaderPriority.options, id: \.self) { option in
-						Button(option.capitalized) { Task { await store.setPriority(option) } }
+						Button(ObjectHeaderPriority.localized(option) ?? option.capitalized) { Task { await store.setPriority(option) } }
 					}
 				}
 			}

@@ -21,6 +21,7 @@ struct SettingsRouteView: View {
 		case .workspace:
 			WorkspaceSettingsView(
 				store: services.workspaceStore(), general: services.generalSettingsStore(),
+				language: services.languageSettingsStore(),
 				workspaceId: services.workspaceId ?? "",
 				currentName: services.workspace?.name ?? "", role: services.role)
 		case .members:

@@ -331,7 +331,11 @@ public final class LoopsStore {
 			if let i = loops.firstIndex(where: { $0.id == id }) {
 				loops[i] = loops[i].with(status: before.status)
 			}
-			notice = "Couldn't \(target == .paused ? "pause" : "resume") this flow. \(AutomationError.message(error))"
+			let reason = AutomationError.message(error)
+			notice =
+				target == .paused
+				? L10n.tr("Couldn't pause this flow. {{reason}}", ["reason": reason])
+				: L10n.tr("Couldn't resume this flow. {{reason}}", ["reason": reason])
 		}
 	}
 
@@ -358,7 +362,7 @@ public final class LoopsStore {
 			await refresh()
 			return id
 		} catch {
-			notice = "Couldn't create this flow. \(AutomationError.message(error))"
+			notice = L10n.tr("Couldn't create this flow. {{reason}}", ["reason": AutomationError.message(error)])
 			return nil
 		}
 	}

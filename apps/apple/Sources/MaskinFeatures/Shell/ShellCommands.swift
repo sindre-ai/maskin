@@ -20,7 +20,7 @@ public struct ShellCommands: Commands {
 	static let search = Shortcut(title: "Search", key: "k", modifiers: .command)
 
 	private func item(_ shortcut: Shortcut, action: @escaping () -> Void) -> some View {
-		Button(shortcut.title, action: action)
+		Button(L10n.tr(shortcut.title), action: action)
 			.keyboardShortcut(shortcut.key, modifiers: shortcut.modifiers)
 			.disabled(runtime == nil)
 	}
@@ -36,7 +36,7 @@ public struct ShellCommands: Commands {
 		CommandMenu("Go") {
 			ForEach(Array(Self.shortcutTabs.enumerated()), id: \.element) {
 				index, tab in
-				Button(tab.title) { runtime?.selectedTab = tab }
+				Button(L10n.tr(tab.title)) { runtime?.selectedTab = tab }
 					.keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
 					.disabled(runtime == nil)
 			}

@@ -20,7 +20,7 @@ struct LoopCustomViewTab: View {
 			} else if runtime != nil {
 				LoadingSkeleton(rows: 6)
 			} else {
-				LoopBlockError(message: "Views aren't available here.", onRetry: {})
+				LoopBlockError(message: L10n.tr("Views aren't available here."), onRetry: {})
 			}
 		}
 		.task {
@@ -110,7 +110,7 @@ private struct LoopCustomViewBody: View {
 		.accessibilityElement(children: .combine)
 	}
 
-	private func note(_ text: String) -> some View {
+	private func note(_ text: LocalizedStringKey) -> some View {
 		Text(text).maskinText(.caption).foregroundStyle(MaskinColor.ink4)
 			.fixedSize(horizontal: false, vertical: true)
 	}

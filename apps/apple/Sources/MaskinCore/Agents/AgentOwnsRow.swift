@@ -11,7 +11,7 @@ public enum AgentOwnsRow: Equatable, Sendable {
 	/// The "Owns" label and the text field.
 	case owns
 
-	public static let addPromptTitle = "Add what this agent owns"
+	public static var addPromptTitle: String { L10n.tr("Add what this agent owns") }
 
 	/// - Parameters:
 	///   - text: What the field holds now (the draft, so the row follows typing).

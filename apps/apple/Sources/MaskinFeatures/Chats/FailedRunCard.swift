@@ -17,7 +17,7 @@ struct FailedRunCard: View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s3) {
 			Label("\(message.actorName) couldn't finish", systemImage: "exclamationmark.triangle")
 				.maskinText(.headline)
-			Text(message.failureCause + (message.failureCreatedNothing ? " Nothing was created." : ""))
+			Text(message.failureCause + (message.failureCreatedNothing ? " " + L10n.tr("Nothing was created.") : ""))
 				.maskinText(.body)
 			if let detail = message.errorDetail {
 				DisclosureGroup("Details", isExpanded: $detailsOpen) {
@@ -37,7 +37,7 @@ struct FailedRunCard: View {
 						trying = true
 						onTryAgain()
 					} label: {
-						Label(trying ? "Trying again" : "Try again", systemImage: trying ? "hourglass" : "arrow.clockwise")
+						Label(trying ? L10n.tr("Trying again") : L10n.tr("Try again"), systemImage: trying ? "hourglass" : "arrow.clockwise")
 					}
 					.buttonStyle(SecondaryActionButtonStyle())
 					.fixedSize(horizontal: true, vertical: false)

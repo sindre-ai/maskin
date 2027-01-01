@@ -15,16 +15,7 @@ import { CHAT_GROUP_BY } from '@/lib/chat-list-v2'
 import { CHATS_FILTERS, type ChatsFilter, chatsFilterLabel } from '@/lib/chats-filter'
 import { CHAT_TYPES, type ChatType } from '@maskin/shared'
 import { useMemo } from 'react'
-
-const GROUP_COLUMNS: DisplayPanelColumn[] = CHAT_GROUP_BY.map((g) => ({
-	id: g.value,
-	label: g.label,
-	canHide: false,
-}))
-
-const NO_THREADS = 'Not available for threads'
-const NO_THREADS_SHORT = 'Not for threads'
-const NO_TEAMS_HINT = 'No teams yet. Open an agent and add a tag to group agents into teams.'
+import { useTranslation } from 'react-i18next'
 
 /**
  * The Chats screen's Display button: Group by, then Show, Type and Team under Filters. It is the
@@ -60,13 +51,20 @@ export function ChatDisplayPanel({
 	/** Starts select-several mode. Absent while the list is one that cannot select. */
 	onSelectChats?: () => void
 }) {
+	const { t: tr } = useTranslation('leftovers')
+	// Read at render, not at import, so the labels follow the language shown.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: tr changes with the language
+	const columns = useMemo<DisplayPanelColumn[]>(
+		() => CHAT_GROUP_BY.map((g) => ({ id: g.value, label: g.label, canHide: false })),
+		[tr],
+	)
 	// Threads list from their own endpoint, so nothing here applies to them.
 	const threads = show === 'threads'
 	const sections = useMemo<DisplayFilterSectionModel[]>(
 		() => [
 			{
 				id: 'show',
-				label: 'Show',
+				label: tr('mergechat.show'),
 				summary: chatsFilterLabel(show),
 				pinnable: false,
 				options: CHATS_FILTERS.map((f) => ({
@@ -78,10 +76,10 @@ export function ChatDisplayPanel({
 			},
 			{
 				id: 'type',
-				label: 'Type',
+				label: tr('mergechat.chipType'),
 				summary: typeSummary(types),
 				pinnable: false,
-				disabledNote: threads ? NO_THREADS_SHORT : undefined,
+				disabledNote: threads ? tr('mergechat.notForThreads') : undefined,
 				options: CHAT_TYPES.map((t) => ({
 					id: t,
 					label: CHAT_TYPE_LABELS[t],
@@ -91,11 +89,11 @@ export function ChatDisplayPanel({
 			},
 			{
 				id: 'team',
-				label: 'Team',
+				label: tr('mergechat.chipTeam'),
 				summary: teamSummary(teams),
 				pinnable: false,
-				disabledNote: threads ? NO_THREADS_SHORT : undefined,
-				emptyHint: NO_TEAMS_HINT,
+				disabledNote: threads ? tr('mergechat.notForThreads') : undefined,
+				emptyHint: tr('mergechat.noTeamsHint'),
 				options: teamOptions.map((team) => ({
 					id: team,
 					label: team,
@@ -104,24 +102,26 @@ export function ChatDisplayPanel({
 				})),
 			},
 		],
-		[show, threads, types, teams, teamOptions, onShowChange, onTypesChange, onTeamsChange],
+		[show, threads, types, teams, teamOptions, onShowChange, onTypesChange, onTeamsChange, tr],
 	)
 
 	return (
 		<DisplayPanel
 			showView={false}
-			columns={GROUP_COLUMNS}
+			columns={columns}
 			groupBy={groupBy}
 			onGroupByChange={(id) => id && onGroupByChange(id as ChatListGroupBy)}
 			showNoGrouping={false}
-			groupingDisabledNote={threads ? NO_THREADS : undefined}
+			groupingDisabledNote={threads ? tr('mergechat.notAvailableForThreads') : undefined}
 			filterSections={sections}
 			activeFilterCount={displayCount({ show, types, teams })}
-			resetFiltersLabel="Reset filters"
+			resetFiltersLabel={tr('mergechat.resetFilters')}
 			onResetFilters={onResetFilters}
 			onResetToDefault={onResetAll}
 			resetHint={null}
-			extraAction={onSelectChats ? { label: 'Select chats', onSelect: onSelectChats } : undefined}
+			extraAction={
+				onSelectChats ? { label: tr('mergechat.selectChats'), onSelect: onSelectChats } : undefined
+			}
 		/>
 	)
 }

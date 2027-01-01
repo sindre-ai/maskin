@@ -1,3 +1,4 @@
+import { uiLocale } from '@/lib/ui-language'
 import { MESSAGE_MAX_LENGTH } from '@maskin/shared'
 
 // How much of the typed text stays in the message body, so the chat shows
@@ -26,7 +27,7 @@ export function splitLongMessage(text: string, now: Date = new Date()): LongMess
 	const preview = (lastSpace > PREVIEW_CHARS * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()
 	const name = `message-${now.toISOString().slice(0, 19).replace(/[:T]/g, '-')}.txt`
 	return {
-		body: `${preview}…\n\nThe full message (${text.length.toLocaleString('en-US')} characters) is attached as ${name}.`,
+		body: `${preview}…\n\nThe full message (${text.length.toLocaleString(uiLocale('en-US'))} characters) is attached as ${name}.`,
 		file: { name, content: text },
 	}
 }

@@ -76,7 +76,7 @@ public struct APILoopsSource: LoopsAPI {
 	public func loops() async throws -> [LoopSummary] {
 		let output = try await client.get_sol_api_sol_loops(
 			.init(headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw AutomationError("Couldn't load flows.") }
+		guard case .ok(let ok) = output else { throw AutomationError(L10n.tr("Couldn't load flows.")) }
 		return try Self.decode(LoopsWire.self, from: ok.body.json).loops.map(\.model)
 	}
 
@@ -84,7 +84,7 @@ public struct APILoopsSource: LoopsAPI {
 		let output = try await client.get_sol_api_sol_loops_sol__lcub_id_rcub__sol_steps(
 			.init(
 				path: .init(id: loopID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw AutomationError("Couldn't load this flow's steps.") }
+		guard case .ok(let ok) = output else { throw AutomationError(L10n.tr("Couldn't load this flow's steps.")) }
 		return try Self.decode(StepsWire.self, from: ok.body.json).steps.map(\.model)
 	}
 
@@ -93,7 +93,7 @@ public struct APILoopsSource: LoopsAPI {
 			.init(
 				path: .init(id: loopID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 		guard case .ok(let ok) = output else {
-			throw AutomationError("Couldn't load this flow's activity.")
+			throw AutomationError(L10n.tr("Couldn't load this flow's activity."))
 		}
 		return try Self.decode(ActivityWire.self, from: ok.body.json).events.map(\.model)
 	}
@@ -111,7 +111,7 @@ public struct APILoopsSource: LoopsAPI {
 							query: .init(trigger_id: triggerID, verbose: true, limit: Self.runsPerTrigger),
 							headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 					guard case .ok(let ok) = output else {
-						throw AutomationError("Couldn't load this flow's runs.")
+						throw AutomationError(L10n.tr("Couldn't load this flow's runs."))
 					}
 					// verbose=true asks for the full rows (the default is the lean list shape).
 					return (try ok.body.json.value1 ?? []).map { row in
@@ -134,7 +134,7 @@ public struct APILoopsSource: LoopsAPI {
 	public func views(loopID: String) async throws -> [LoopView] {
 		do {
 			let output = try await client.get_sol_api_sol_objects_sol__lcub_id_rcub_(.init(path: .init(id: loopID)))
-			guard case .ok(let ok) = output else { throw AutomationError("Couldn't load this flow's views.") }
+			guard case .ok(let ok) = output else { throw AutomationError(L10n.tr("Couldn't load this flow's views.")) }
 			return LoopViews.read(metadata: try Self.decode(ObjectMetadataWire.self, from: ok.body.json).metadata)
 		} catch {
 			// A reply that cannot be read leaves no tabs on the phone, so it must reach Sentry
@@ -151,7 +151,7 @@ public struct APILoopsSource: LoopsAPI {
 	public func installs() async throws -> [LoopInstall] {
 		let output = try await client.get_sol_api_sol_installed_hyphen_loops(
 			.init(query: .init(workspaceId: workspaceID)))
-		guard case .ok(let ok) = output else { throw AutomationError("Couldn't load installed flows.") }
+		guard case .ok(let ok) = output else { throw AutomationError(L10n.tr("Couldn't load installed flows.")) }
 		return try Self.decode(InstallsWire.self, from: ok.body.json).installs.map {
 			LoopInstall(
 				objectID: $0.objectId, hasUpdate: $0.hasUpdate, availableVersion: $0.availableVersion,
@@ -168,8 +168,8 @@ public struct APILoopsSource: LoopsAPI {
 		}
 		switch output {
 		case .ok: return
-		case .notFound: throw AutomationError("This flow no longer exists.")
-		default: throw AutomationError("The server refused the change.")
+		case .notFound: throw AutomationError(L10n.tr("This flow no longer exists."))
+		default: throw AutomationError(L10n.tr("The server refused the change."))
 		}
 	}
 
@@ -186,7 +186,7 @@ public struct APILoopsSource: LoopsAPI {
 							status: LoopPill.pilot.rawValue))))
 		}
 		guard case .created(let created) = output else {
-			throw AutomationError("Couldn't create the flow.")
+			throw AutomationError(L10n.tr("Couldn't create the flow."))
 		}
 		return try created.body.json.id
 	}
@@ -200,8 +200,8 @@ public struct APILoopsSource: LoopsAPI {
 		}
 		switch output {
 		case .ok: return
-		case .notFound: throw AutomationError("This flow no longer exists.")
-		default: throw AutomationError("The server refused the change.")
+		case .notFound: throw AutomationError(L10n.tr("This flow no longer exists."))
+		default: throw AutomationError(L10n.tr("The server refused the change."))
 		}
 	}
 
@@ -210,8 +210,8 @@ public struct APILoopsSource: LoopsAPI {
 			.init(path: .init(id: loopID)))
 		switch output {
 		case .ok: return
-		case .notFound: throw AutomationError("This flow no longer exists.")
-		default: throw AutomationError("Couldn't delete the flow.")
+		case .notFound: throw AutomationError(L10n.tr("This flow no longer exists."))
+		default: throw AutomationError(L10n.tr("Couldn't delete the flow."))
 		}
 	}
 

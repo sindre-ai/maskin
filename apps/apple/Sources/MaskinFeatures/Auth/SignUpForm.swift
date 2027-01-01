@@ -23,31 +23,31 @@ struct SignUpForm: Equatable {
 	var trimmedEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
 
 	var nameProblem: String? {
-		trimmedName.isEmpty ? "Enter your name." : nil
+		trimmedName.isEmpty ? L10n.tr("Enter your name.") : nil
 	}
 
 	/// The web form requires both: they feed the signup-context note onboarding starts from.
 	var organizationProblem: String? {
-		trimmedOrganization.isEmpty ? "Enter your organization." : nil
+		trimmedOrganization.isEmpty ? L10n.tr("Enter your organization.") : nil
 	}
 
 	var roleProblem: String? {
-		trimmedRole.isEmpty ? "Enter your role." : nil
+		trimmedRole.isEmpty ? L10n.tr("Enter your role.") : nil
 	}
 
 	var emailProblem: String? {
 		let e = trimmedEmail
-		if e.isEmpty { return "Enter your email." }
-		return Self.looksLikeEmail(e) ? nil : "That doesn't look like an email address."
+		if e.isEmpty { return L10n.tr("Enter your email.") }
+		return Self.looksLikeEmail(e) ? nil : L10n.tr("That doesn't look like an email address.")
 	}
 
 	var passwordProblem: String? {
 		passwordLength >= Self.minPasswordLength
-			? nil : "Use at least \(Self.minPasswordLength) characters."
+			? nil : L10n.tr("Use at least {{count}} characters.", ["count": String(Self.minPasswordLength)])
 	}
 
 	var confirmPasswordProblem: String? {
-		confirmPassword == password ? nil : "Passwords do not match."
+		confirmPassword == password ? nil : L10n.tr("Passwords do not match.")
 	}
 
 	var passwordLength: Int { password.utf16.count }
@@ -74,15 +74,17 @@ extension SignUpError {
 	var message: String {
 		switch self {
 		case .emailTaken:
-			"Email already exists. Sign in instead, or use another email."
+			L10n.tr("Email already exists. Sign in instead, or use another email.")
 		case .invalid(let fields):
-			fields.values.sorted().first ?? "Check the details and try again."
+			fields.values.sorted().first ?? L10n.tr("Check the details and try again.")
 		case .rateLimited:
-			"Too many attempts. Wait a minute and try again."
+			L10n.tr("Too many attempts. Wait a minute and try again.")
 		case .server(let status):
-			"Maskin is having trouble right now (error \(status)). Try again in a moment."
+			L10n.tr(
+				"Maskin is having trouble right now (error {{status}}). Try again in a moment.",
+				["status": String(status)])
 		case .network:
-			"Can't reach Maskin. Check your connection and try again."
+			L10n.tr("Can't reach Maskin. Check your connection and try again.")
 		}
 	}
 }

@@ -57,7 +57,7 @@ public final class GeneralSettingsStore {
 			await refreshWorkspaces()
 		} catch {
 			isDefault = previous
-			self.error = "Failed to update your default workspace"
+			self.error = L10n.tr("Failed to update your default workspace")
 		}
 	}
 
@@ -85,7 +85,7 @@ public final class GeneralSettingsStore {
 			await refreshWorkspaces()
 		} catch {
 			(self.shareUsage, self.anonymize) = previous
-			self.error = "Failed to update privacy settings"
+			self.error = L10n.tr("Failed to update privacy settings")
 		}
 	}
 
@@ -107,7 +107,7 @@ public struct APIGeneralSettingsSource: GeneralSettingsAPI {
 			"PATCH", "api/actors/\(actorId)", body: body, key: idempotencyKey)
 		guard (200..<300).contains(status) else {
 			throw SettingsHTTP.error(
-				status: status, data: data, fallback: "Couldn't update your default workspace.")
+				status: status, data: data, fallback: L10n.tr("Couldn't update your default workspace."))
 		}
 	}
 
@@ -121,7 +121,7 @@ public struct APIGeneralSettingsSource: GeneralSettingsAPI {
 			"PATCH", "api/workspaces/\(workspaceId)", body: body, key: idempotencyKey)
 		guard (200..<300).contains(status) else {
 			throw SettingsHTTP.error(
-				status: status, data: data, fallback: "Couldn't update privacy settings.")
+				status: status, data: data, fallback: L10n.tr("Couldn't update privacy settings."))
 		}
 	}
 }

@@ -14,11 +14,11 @@ enum RemoteFailure {
 					.cannotFindHost, .timedOut, .dataNotAllowed,
 				]
 				let isOffline = offline.contains(url.code)
-				return (isOffline ? "You're offline." : "Couldn't reach the server.", isOffline)
+				return (isOffline ? L10n.tr("You're offline.") : L10n.tr("Couldn't reach the server."), isOffline)
 			}
 			current = (e as? ClientError)?.underlyingError
 		}
-		return ("Something went wrong. Try again.", false)
+		return (L10n.tr("Something went wrong. Try again."), false)
 	}
 
 	/// True when a call ended because it was cancelled (the screen refreshed, a newer load took

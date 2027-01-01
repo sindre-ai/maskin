@@ -51,12 +51,12 @@ public enum KeychainCredentialName {
 	/// Why `name` can't be used, in words for the person; nil when it can.
 	public static func problem(_ name: String) -> String? {
 		let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-		if trimmed.isEmpty { return "Give the credential a name." }
-		if trimmed.count > maxLength { return "Names can be up to \(maxLength) characters." }
+		if trimmed.isEmpty { return L10n.tr("Give the credential a name.") }
+		if trimmed.count > maxLength { return L10n.tr("Names can be up to {{max}} characters.", ["max": String(maxLength)]) }
 		if trimmed.unicodeScalars.contains(where: { $0 == "[" || $0 == "]" || $0.value <= 0x1f || (0x7f...0x9f).contains($0.value) }) {
-			return "Names can't contain square brackets or control characters."
+			return L10n.tr("Names can't contain square brackets or control characters.")
 		}
-		if slug(trimmed).isEmpty { return "Use at least one letter or number in the name." }
+		if slug(trimmed).isEmpty { return L10n.tr("Use at least one letter or number in the name.") }
 		return nil
 	}
 
@@ -177,7 +177,7 @@ public struct APIKeychainCaptureSource: KeychainCapturing {
 
 	public func save(_ input: KeychainCredentialInput, for request: KeychainCredentialRequest) async throws -> Bool {
 		guard input.agentIDs.count <= Self.maxAgents else {
-			throw KeychainAccessError("Pick up to \(Self.maxAgents) agents to share it with.")
+			throw KeychainAccessError(L10n.tr("Pick up to {{max}} agents to share it with.", ["max": String(Self.maxAgents)]))
 		}
 		let body = Self.captureBody(input, sessionID: request.sessionID)
 		var urlRequest = URLRequest(url: baseURL.appendingPathComponent("api/integrations/chat-capture"))
@@ -197,7 +197,7 @@ public struct APIKeychainCaptureSource: KeychainCapturing {
 		do {
 			(data, response) = try await session.data(for: urlRequest)
 		} catch {
-			throw KeychainAccessError("Couldn't reach Maskin. Check your connection and try again.")
+			throw KeychainAccessError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
 		let status = (response as? HTTPURLResponse)?.statusCode ?? 0
 		guard (200..<300).contains(status) else { throw KeychainAccessError(Self.failure(status: status, body: data)) }
@@ -214,9 +214,12 @@ public struct APIKeychainCaptureSource: KeychainCapturing {
 		// The server's reason where it gives one: a 403 is not always "not a person" (a viewer role
 		// gets one too), and a missing session or a taken name each say what to do.
 		switch status {
-		case 403: return message ?? "You can't save a credential here."
-		case 400, 404, 409, 422: return "Couldn't save: \(message ?? "check the name and the value, then try again.")"
-		default: return "Couldn't save. Try again."
+		case 403: return message ?? L10n.tr("You can't save a credential here.")
+		case 400, 404, 409, 422:
+			return L10n.tr(
+				"Couldn't save: {{reason}}",
+				["reason": message ?? L10n.tr("check the name and the value, then try again.")])
+		default: return L10n.tr("Couldn't save. Try again.")
 		}
 	}
 }

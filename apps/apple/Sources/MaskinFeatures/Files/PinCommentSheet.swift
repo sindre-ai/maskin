@@ -55,7 +55,7 @@ struct PinCommentSheet: View {
 				FilePinMarker(number: number, isDraft: isNew).frame(width: MaskinSpace.touchMin, height: MaskinSpace.touchMin)
 					.allowsHitTesting(false)
 				VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-					Text(isNew ? "New comment" : "Pin \(number)").maskinText(.headline).foregroundStyle(MaskinColor.ink)
+					Text(isNew ? L10n.tr("New comment") : L10n.tr("Pin {{number}}", ["number": String(number)])).maskinText(.headline).foregroundStyle(MaskinColor.ink)
 					if !selector.isEmpty {
 						Text(selector).maskinText(.mono).foregroundStyle(MaskinColor.ink4).lineLimit(1)
 					}
@@ -66,7 +66,7 @@ struct PinCommentSheet: View {
 			MaskinComposer(
 				model: model,
 				config: MaskinComposerConfig(
-					variant: .inline, placeholder: "Add a comment…", showsAttach: false, showsSend: false),
+					variant: .inline, placeholder: L10n.tr("Add a comment…"), showsAttach: false, showsSend: false),
 				onSend: {}
 			)
 			.onChange(of: model.text) { _, new in
@@ -83,7 +83,7 @@ struct PinCommentSheet: View {
 				Spacer()
 			}
 
-			Button(isNew ? "Add comment" : "Save") {
+			Button(isNew ? LocalizedStringKey("Add comment") : LocalizedStringKey("Save")) {
 				onSave(trimmed)
 				dismiss()
 			}

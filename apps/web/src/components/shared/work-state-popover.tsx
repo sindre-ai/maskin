@@ -10,9 +10,11 @@ import { trackWorkStateOpenSessionClicked, trackWorkStatePopoverOpened } from '@
 import type { BetStatusResult, WorkTaskRef } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
 import { formatDurationCoarse } from '@/lib/format-duration'
+import i18n from '@/lib/i18n'
 import { Link } from '@tanstack/react-router'
 import { Check } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** The object a popover is for. `driver` and `updatedAt` let a stalled popover offer Ask for an update. */
 export interface PopoverObject {
@@ -29,27 +31,30 @@ const DAY_MS = 24 * HOUR_MS
 function formatAge(ms: number): string {
 	if (ms < DAY_MS) return formatDurationCoarse(ms)
 	const days = Math.floor(ms / DAY_MS)
-	return days === 1 ? '1 day' : `${days} days`
+	return i18n.t('leftovers:mergechat.workState.ageDaysCount', { count: days })
 }
 
 function startedAgo(startedAt: string | null | undefined): string | null {
 	if (!startedAt) return null
 	const ms = Date.now() - Date.parse(startedAt)
 	if (Number.isNaN(ms)) return null
-	return `Started ${formatAge(Math.max(ms, 0))} ago`
+	return i18n.t('leftovers:mergechat.popover.startedAgo', { age: formatAge(Math.max(ms, 0)) })
 }
 
 /** The muted line under a work state: "2 tasks running", "Silent for 3 days". Null when there is none. */
 export function workStateLine(result: BetStatusResult, now: number = Date.now()): string | null {
 	if (result.state === 'progressing') {
 		const n = result.runningTasks?.length ?? result.pendingAction?.tasks.length ?? 0
-		return n > 0 ? `${n} ${n === 1 ? 'task' : 'tasks'} running` : null
+		return n > 0 ? i18n.t('leftovers:mergechat.workState.tasksRunning', { count: n }) : null
 	}
 	if (result.state === 'stalled') {
 		const ts = result.latestTask?.updatedAt ? Date.parse(result.latestTask.updatedAt) : Number.NaN
-		return Number.isNaN(ts) ? 'Silent' : `Silent for ${formatAge(Math.max(now - ts, 0))}`
+		return Number.isNaN(ts)
+			? i18n.t('leftovers:mergechat.workState.silent')
+			: i18n.t('leftovers:mergechat.workState.silentFor', { age: formatAge(Math.max(now - ts, 0)) })
 	}
-	if (result.state === 'waiting_on_human') return 'Waiting on a decision'
+	if (result.state === 'waiting_on_human')
+		return i18n.t('leftovers:mergechat.popover.waitingDecision')
 	return null
 }
 
@@ -75,6 +80,7 @@ export function WorkStatePopover({
 	/** Replaces the default label when the face says something else (the chip's own words). */
 	ariaLabel?: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const [open, setOpen] = useState(false)
 	const triggerRef = useRef<HTMLButtonElement>(null)
 	const contentRef = useRef<HTMLDivElement>(null)
@@ -131,7 +137,12 @@ export function WorkStatePopover({
 						ROW_TEXT[state],
 						className,
 					)}
-					aria-label={ariaLabel ?? `Work state: ${label}.${line ? ` ${line}.` : ''} Show details`}
+					aria-label={
+						ariaLabel ??
+						(line
+							? t('mergechat.popover.ariaWithLine', { label, line })
+							: t('mergechat.popover.aria', { label }))
+					}
 					aria-haspopup="dialog"
 					aria-expanded={open}
 					onClick={(e) => {
@@ -181,7 +192,7 @@ export function WorkStatePopover({
 				align="start"
 				sideOffset={6}
 				className="w-80 p-3.5"
-				aria-label="Work state details"
+				aria-label={t('mergechat.popover.details')}
 				// The popover is portaled, but React still bubbles its clicks to the row.
 				onClick={(e) => e.stopPropagation()}
 				onKeyDown={(e) => e.stopPropagation()}
@@ -222,11 +233,11 @@ export function WorkStatePopover({
 }
 
 const HEADER: Record<BetStatusResult['state'], string> = {
-	progressing: 'Working',
-	waiting_on_human: 'Waiting on a person',
-	stalled: 'Stalled',
-	idle: 'Idle',
-	done: 'Done',
+	progressing: 'mergechat.workFilter.chip.progressing',
+	waiting_on_human: 'mergechat.workFilter.chip.waiting_on_human',
+	stalled: 'mergechat.workFilter.chip.stalled',
+	idle: 'mergechat.workFilter.chip.idle',
+	done: 'mergechat.workFilter.chip.done',
 }
 
 function WorkStatePopoverBody({
@@ -240,6 +251,7 @@ function WorkStatePopoverBody({
 	workspaceId: string
 	line: string | null
 }) {
+	const { t } = useTranslation('leftovers')
 	const { state } = result
 	const running = result.runningTasks ?? []
 
@@ -247,7 +259,7 @@ function WorkStatePopoverBody({
 		<div className="space-y-3">
 			<div>
 				<div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground mb-1">
-					{HEADER[state]}
+					{t(HEADER[state])}
 				</div>
 				{line && <p className="text-sm font-semibold leading-snug text-foreground">{line}</p>}
 			</div>
@@ -255,8 +267,9 @@ function WorkStatePopoverBody({
 			{state === 'progressing' && (
 				<>
 					<p className="text-xs text-muted-foreground">
-						{object.type === 'bet' ? 'The bet itself has no session. ' : ''}
-						Each task below has its own.
+						{object.type === 'bet'
+							? t('mergechat.popover.betNoSession')
+							: t('mergechat.popover.eachTaskOwn')}
 					</p>
 					<ul className="space-y-3">
 						{running.map((task) => (
@@ -278,9 +291,13 @@ function WorkStatePopoverBody({
 					{(result.pendingAction?.tasks ?? []).map((task) => (
 						<li key={task.id} className="flex items-start justify-between gap-2 text-xs">
 							<span className="min-w-0 flex-1 break-words text-foreground">
-								{task.title ?? 'Untitled'}
+								{task.title ?? t('shared.editableTitle.untitled')}
 							</span>
-							<OpenLink workspaceId={workspaceId} objectId={task.id} label="Open task" />
+							<OpenLink
+								workspaceId={workspaceId}
+								objectId={task.id}
+								label={t('mergechat.popover.openTask')}
+							/>
 						</li>
 					))}
 				</ul>
@@ -291,7 +308,7 @@ function WorkStatePopoverBody({
 			)}
 
 			{(state === 'idle' || state === 'done') && (
-				<p className="text-xs text-muted-foreground">No agent is working on this right now.</p>
+				<p className="text-xs text-muted-foreground">{t('mergechat.popover.noAgent')}</p>
 			)}
 		</div>
 	)
@@ -305,13 +322,16 @@ function AgentLine({
 	agentId: string | undefined
 	startedAt: string | null | undefined
 }) {
+	const { t } = useTranslation('leftovers')
 	const { data: actor } = useActor(agentId ?? '')
 	const started = startedAgo(startedAt)
 	if (!agentId) return null
 	return (
 		<div className="flex min-w-0 items-center gap-2 text-xs">
 			{actor && <ActorAvatar name={actor.name} type={actor.type} size="sm" />}
-			<span className="truncate font-medium text-foreground">{actor?.name ?? 'Agent'}</span>
+			<span className="truncate font-medium text-foreground">
+				{actor?.name ?? t('mergechat.popover.agent')}
+			</span>
 			{started && <span className="shrink-0 text-muted-foreground">{started}</span>}
 		</div>
 	)
@@ -376,12 +396,15 @@ function RunningTask({
 	object: PopoverObject
 	workspaceId: string
 }) {
+	const { t } = useTranslation('leftovers')
 	const sessionId = task.activeSessionId
 	const { data: session } = useSession(sessionId, workspaceId)
 	return (
 		<div className="space-y-1.5">
 			{object.type === 'bet' && (
-				<div className="break-words text-xs text-muted-foreground">{task.title ?? 'Untitled'}</div>
+				<div className="break-words text-xs text-muted-foreground">
+					{task.title ?? t('shared.editableTitle.untitled')}
+				</div>
 			)}
 			<AgentLine agentId={session?.actorId} startedAt={session?.startedAt} />
 			{sessionId && <LastOutputBox sessionId={sessionId} workspaceId={workspaceId} logsKept live />}
@@ -390,12 +413,16 @@ function RunningTask({
 					<SessionLink
 						sessionId={sessionId}
 						workspaceId={workspaceId}
-						label="Open session"
+						label={t('mergechat.popover.openSession')}
 						result={result}
 						object={object}
 					/>
 				)}
-				<OpenLink workspaceId={workspaceId} objectId={task.id} label="Open task" />
+				<OpenLink
+					workspaceId={workspaceId}
+					objectId={task.id}
+					label={t('mergechat.popover.openTask')}
+				/>
 			</div>
 		</div>
 	)
@@ -411,6 +438,7 @@ function StalledSession({
 	object: PopoverObject
 	workspaceId: string
 }) {
+	const { t } = useTranslation('leftovers')
 	// A bet has no session of its own: its last session is the one on the task that moved last.
 	const subjectId = result.latestTask?.id ?? object.id
 	const { data: activity } = useObjectSessionActivity(workspaceId, subjectId)
@@ -434,13 +462,17 @@ function StalledSession({
 					<SessionLink
 						sessionId={latest.session_id}
 						workspaceId={workspaceId}
-						label="Open last session"
+						label={t('mergechat.popover.openLastSession')}
 						result={result}
 						object={object}
 					/>
 				)}
 				{result.latestTask && (
-					<OpenLink workspaceId={workspaceId} objectId={result.latestTask.id} label="Open task" />
+					<OpenLink
+						workspaceId={workspaceId}
+						objectId={result.latestTask.id}
+						label={t('mergechat.popover.openTask')}
+					/>
 				)}
 			</div>
 			{object.driver && (

@@ -57,6 +57,7 @@ import {
 	type NextStepContinuation,
 	parseRelativeBound,
 } from '@maskin/shared'
+import { localizeApiMessage } from './api-error-text'
 import { getApiKey } from './auth'
 import { API_BASE, SAME_ORIGIN_API_BASE } from './constants'
 import { readEveryPage } from './data-query-pages'
@@ -109,12 +110,16 @@ export class ApiError extends Error {
 	/** On a 409 from accepting proposed changes: the changes that no longer match the file. */
 	staleChangeIds?: string[]
 
+	/** The text exactly as the server (or the client) wrote it, before it was put in the screen's language. */
+	readonly serverMessage: string
+
 	constructor(
 		public status: number,
 		message: string,
 		fieldErrors?: Record<string, string[]>,
 	) {
-		super(message)
+		super(localizeApiMessage(status, message))
+		this.serverMessage = message
 		this.name = 'ApiError'
 		this.fieldErrors = fieldErrors ?? {}
 	}
@@ -3049,6 +3054,8 @@ export interface UpdateActorInput {
 	llm_config?: Record<string, unknown>
 	/** Your own default workspace; null clears it. */
 	default_workspace_id?: string | null
+	/** Your own interface language: 'da' or 'en'; null means Device. */
+	language?: 'da' | 'en' | null
 	/** The address an agent sends email from. Only a human workspace admin or owner may set it. */
 	mailbox?: string | null
 	/** The Lock switch: while true an agent cannot change this agent. Only a person can set it. */

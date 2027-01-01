@@ -3,12 +3,22 @@
 
 import { NO_TEAM, buildTeamByAgentId, buildTeamChips } from '@/lib/agents-index-filters'
 import type { ChatsFilter } from '@/lib/chats-filter'
+import i18n from '@/lib/i18n'
 import { CHAT_TYPES, type ChatType } from '@maskin/shared'
 
+const tr = (key: string, options: Record<string, unknown> = {}) =>
+	i18n.t(`leftovers:mergechat.${key}`, options)
+
 export const CHAT_TYPE_LABELS: Record<ChatType, string> = {
-	direct: 'Direct',
-	topic: 'Topic',
-	group: 'Group',
+	get direct() {
+		return i18n.t('chats:chatListV2.typeDirect')
+	},
+	get topic() {
+		return i18n.t('chats:chatListV2.typeTopic')
+	},
+	get group() {
+		return i18n.t('chats:chatListV2.typeGroup')
+	},
 }
 
 /** A comma list from the URL: blanks dropped, repeats removed (case-insensitive), order kept. */
@@ -46,11 +56,13 @@ export function toggleItem<T extends string>(items: readonly T[], item: T): T[] 
 
 /** What a collapsed Type row reads: "All" or the chosen types joined by ", ". */
 export function typeSummary(types: readonly ChatType[]): string {
-	return types.length === 0 ? 'All' : types.map((t) => CHAT_TYPE_LABELS[t]).join(', ')
+	return types.length === 0
+		? i18n.t('chats:chatsFilterMenu.all')
+		: types.map((t) => CHAT_TYPE_LABELS[t]).join(', ')
 }
 
 export function teamSummary(teams: readonly string[]): string {
-	return teams.length === 0 ? 'All' : teams.join(', ')
+	return teams.length === 0 ? i18n.t('chats:chatsFilterMenu.all') : teams.join(', ')
 }
 
 /**
@@ -82,7 +94,7 @@ export function displayCount({
 
 export interface ChatFilterChip {
 	id: 'type' | 'team'
-	label: 'Type' | 'Team'
+	label: string
 	value: string
 	/** The muted line beside the Team chip. */
 	explainer?: string
@@ -90,7 +102,7 @@ export interface ChatFilterChip {
 }
 
 function orJoin(items: readonly string[]): string {
-	return items.join(' or ')
+	return items.join(` ${tr('or')} `)
 }
 
 /** The chips above the list, Type first. */
@@ -105,36 +117,26 @@ export function chatFilterChips({
 	if (types.length > 0) {
 		chips.push({
 			id: 'type',
-			label: 'Type',
+			label: tr('chipType'),
 			value: typeSummary(types),
-			clearLabel: 'Clear type filter',
+			clearLabel: tr('clearTypeFilter'),
 		})
 	}
 	if (teams.length > 0) {
 		chips.push({
 			id: 'team',
-			label: 'Team',
+			label: tr('chipTeam'),
 			value: teams.join(', '),
-			explainer: `Chats with at least one ${orJoin(teams)} agent`,
-			clearLabel: 'Clear team filter',
+			explainer: tr('teamExplainer', { teams: orJoin(teams) }),
+			clearLabel: tr('clearTeamFilter'),
 		})
 	}
 	return chips
 }
 
-const TYPE_EMPTY: Record<ChatType, { title: string; body: string }> = {
-	direct: {
-		title: 'No direct chats',
-		body: 'Direct chats are one to one, with an agent or a person.',
-	},
-	topic: { title: 'No topic chats', body: 'Topic chats are about one bet, task or loop.' },
-	group: {
-		title: 'No group chats',
-		body: 'Group chats have two or more people or agents besides you.',
-	},
+function typeEmpty(type: ChatType): { title: string; body: string } {
+	return { title: tr(`empty.${type}.title`), body: tr(`empty.${type}.body`) }
 }
-
-const TEAM_BODY = 'Chats show up here once someone on the team is in the conversation.'
 
 /** The empty state of a list narrowed by Type, Team or both. Null when neither is set. */
 export function chatEmptyCopy({
@@ -145,18 +147,23 @@ export function chatEmptyCopy({
 	teams: readonly string[]
 }): { title: string; body: string } | null {
 	const team =
-		teams.length === 0 ? '' : `the ${orJoin(teams)} ${teams.length === 1 ? 'team' : 'teams'}`
+		teams.length === 0
+			? ''
+			: tr(teams.length === 1 ? 'teamOne' : 'teamMany', { names: orJoin(teams) })
+	const teamBody = tr('teamBody')
 	if (types.length === 0) {
-		return team ? { title: `No chats with ${team}`, body: TEAM_BODY } : null
+		return team ? { title: tr('noChatsWithTeam', { team }), body: teamBody } : null
 	}
 	const single = types.length === 1 ? types[0] : undefined
 	if (!team) {
 		return single
-			? TYPE_EMPTY[single]
-			: { title: 'No chats of these types', body: 'Nothing here yet.' }
+			? typeEmpty(single)
+			: { title: tr('noChatsTheseTypes'), body: tr('nothingHereYet') }
 	}
 	return {
-		title: single ? `No ${single} chats with ${team}` : `No chats of these types with ${team}`,
-		body: TEAM_BODY,
+		title: single
+			? tr(`noTypeWithTeam.${single}`, { team })
+			: tr('noChatsTheseTypesWithTeam', { team }),
+		body: teamBody,
 	}
 }

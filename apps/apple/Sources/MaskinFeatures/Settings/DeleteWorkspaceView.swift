@@ -51,7 +51,9 @@ struct DeleteWorkspaceView: View {
 		.overlay { if store.isDeleting { ProgressView() } }
 		.task { await store.load() }
 		.confirmationDialog(
-			"Delete \(store.preview?.workspaceName ?? "this workspace") permanently?",
+			L10n.tr(
+				"Delete {{name}} permanently?",
+				["name": store.preview?.workspaceName ?? L10n.tr("this workspace")]),
 			isPresented: $confirming, titleVisibility: .visible
 		) {
 			Button("Delete workspace", role: .destructive) {
@@ -100,20 +102,23 @@ struct DeleteWorkspaceView: View {
 	}
 
 	static func finalWarning(isLastWorkspace: Bool) -> String {
-		let base = "Everything in it is deleted for good. This can't be undone."
+		let base = L10n.tr("Everything in it is deleted for good. This can't be undone.")
 		return isLastWorkspace
-			? base + " This is your last workspace, so you will have none left. You can then choose to delete your account too."
+			? base + " "
+				+ L10n.tr(
+					"This is your last workspace, so you will have none left. You can then choose to delete your account too.")
 			: base
 	}
 
 	static func warning(name: String, otherMembers: Int, isLastWorkspace: Bool = false) -> String {
-		var text = "Deleting “\(name)” permanently removes its objects, files, agents and history."
+		var text = L10n.tr(
+			"Deleting “{{name}}” permanently removes its objects, files, agents and history.", ["name": name])
 		switch otherMembers {
 		case 0: break
-		case 1: text += " 1 other person loses access."
-		default: text += " \(otherMembers) other people lose access."
+		case 1: text += " " + L10n.tr("1 other person loses access.")
+		default: text += " " + L10n.tr("{{count}} other people lose access.", ["count": String(otherMembers)])
 		}
-		if isLastWorkspace { text += " It is your last workspace: you will have none left." }
+		if isLastWorkspace { text += " " + L10n.tr("It is your last workspace: you will have none left.") }
 		return text
 	}
 }

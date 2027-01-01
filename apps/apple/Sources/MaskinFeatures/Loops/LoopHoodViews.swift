@@ -106,7 +106,7 @@ struct LoopConditionsSection: View {
 				VStack(alignment: .leading, spacing: MaskinSpace.s5) {
 					ForEach(rows, id: \.0) { label, value in
 						VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-							MonoLabel(label)
+							MonoLabel(L10n.tr(label))
 							Text(value).maskinText(.subhead).foregroundStyle(MaskinColor.ink2)
 						}
 					}
@@ -143,7 +143,7 @@ struct LoopScheduleSection: View {
 							}
 							Spacer(minLength: MaskinSpace.s3)
 							if let next = item.next {
-								Text(next.formatted(date: .abbreviated, time: .shortened))
+								Text(UIFormat.date(next, date: .abbreviated, time: .shortened))
 									.font(MaskinTypeface.mono(MaskinFontSize.t12, weight: .semibold))
 									.foregroundStyle(MaskinColor.ink5)
 									.multilineTextAlignment(.trailing)

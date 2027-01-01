@@ -123,8 +123,8 @@ public enum LoopRunHistory {
 	public static func summary(_ days: [LoopRunDay]) -> String {
 		let runs = days.reduce(0) { $0 + $1.runs }
 		let failed = days.reduce(0) { $0 + $1.failures }
-		guard runs > 0 else { return "No runs" }
-		let base = "\(runs) \(runs == 1 ? "run" : "runs")"
-		return failed > 0 ? base + ", \(failed) failed" : base
+		guard runs > 0 else { return L10n.tr("No runs") }
+		let base = runs == 1 ? L10n.tr("1 run") : L10n.tr("{{count}} runs", ["count": String(runs)])
+		return failed > 0 ? L10n.tr("{{runs}}, {{failed}} failed", ["runs": base, "failed": String(failed)]) : base
 	}
 }

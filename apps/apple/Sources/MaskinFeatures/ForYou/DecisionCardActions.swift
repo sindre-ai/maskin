@@ -75,7 +75,9 @@ struct DraftStackRules {
 
 	/// The one line a message folds down to once it has been dealt with.
 	func receipt(_ draft: DecisionDraft, outcome: DecisionService.DraftAction) -> String {
-		outcome == .send ? "Told the agent to send \u{00B7} \(name(draft))" : "Skipped \u{00B7} \(name(draft))"
+		outcome == .send
+			? L10n.tr("Told the agent to send \u{00B7} {{name}}", ["name": name(draft)])
+			: L10n.tr("Skipped \u{00B7} {{name}}", ["name": name(draft)])
 	}
 
 	/// Every message that offers Send and Skip has been dealt with: the card can settle.

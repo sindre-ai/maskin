@@ -10,6 +10,8 @@ import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { FOR_YOU_KIND, parseCommentDecision } from '@maskin/shared'
 import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm'
 import { trackNotificationSent } from '../lib/analytics/notification-events'
+import { languageOfActor } from '../lib/i18n/language'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import {
 	DEFAULT_PUSH_PREFS,
@@ -323,10 +325,11 @@ export class NotificationPushFanout {
 		let message: PushMessage
 		if (verdict.action === 'rollup') {
 			const badge = await this.pendingCount(targetActorId)
+			const language = await languageOfActor(this.db, targetActorId)
 			message = {
 				title: isChatRollup(verdict)
-					? `${verdict.rollupCount} more ${verdict.rollupCount === 1 ? 'reply' : 'replies'}`
-					: `${verdict.rollupCount} things need you`,
+					? t(language, 'push.chatRollup', { count: verdict.rollupCount ?? 0 })
+					: t(language, 'push.needRollup', { count: verdict.rollupCount ?? 0 }),
 				body: null,
 				workspaceId: n.workspaceId,
 				notificationId: n.id,
@@ -337,15 +340,18 @@ export class NotificationPushFanout {
 				interruption: verdict.interruption,
 				badge,
 				collapseKey: verdict.collapseKey,
+				// Only a non-English person carries it: English pushes stay exactly as they were.
+				...(language !== 'en' ? { language } : {}),
 			}
 		} else {
 			const decision = lookedUp ? earlyDecision : await this.findDecision(n)
 			const badge = await this.pendingCount(targetActorId)
+			const language = await languageOfActor(this.db, targetActorId)
 			const due = category === 'needs_you' ? dueAtOf(meta) : null
 			const body = decision?.ask ?? n.content
 			message = {
 				title: decision?.title ?? n.title,
-				body: due ? withDeadline(body, due, now, prefs.timezone) : body,
+				body: due ? withDeadline(body, due, now, prefs.timezone, language) : body,
 				workspaceId: n.workspaceId,
 				notificationId: n.id,
 				notificationType: n.type,
@@ -356,6 +362,8 @@ export class NotificationPushFanout {
 				interruption: verdict.interruption,
 				badge,
 				collapseKey: verdict.collapseKey,
+				// Only a non-English person carries it: English pushes stay exactly as they were.
+				...(language !== 'en' ? { language } : {}),
 			}
 		}
 

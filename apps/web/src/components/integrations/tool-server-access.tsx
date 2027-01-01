@@ -12,9 +12,11 @@ import {
 import type { AgentGrant, DefaultAgentAccess, IntegrationResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { useWorkspace } from '@/lib/workspace-context'
 import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** Whether an agent gets the server: its own entry, else what every other agent gets. */
 export function toolServerEnabled(
@@ -32,10 +34,14 @@ export function summarizeToolServerAccess(
 ): string {
 	const grantFor = new Map(grants.map((g) => [g.actorId, g]))
 	const on = agentIds.filter((id) => toolServerEnabled(defaultAccess, grantFor.get(id))).length
-	if (agentIds.length === 0) return 'No agents yet'
-	if (on === 0) return 'No agents use it yet'
-	if (on === agentIds.length) return agentIds.length === 1 ? '1 agent' : 'All agents'
-	return `${on} of ${agentIds.length} agents`
+	if (agentIds.length === 0) return i18n.t('area:tools.server.no_agents_yet')
+	if (on === 0) return i18n.t('area:tools.server.none_use_it')
+	if (on === agentIds.length) {
+		return agentIds.length === 1
+			? i18n.t('area:tools.server.one_agent')
+			: i18n.t('area:tools.server.all_agents')
+	}
+	return i18n.t('area:tools.server.n_of_total', { on, total: agentIds.length })
 }
 
 /**
@@ -64,6 +70,7 @@ function ToolServerSwitches({
 	integration: IntegrationResponse
 	workspaceId: string
 }) {
+	const { t } = useTranslation('area')
 	const [open, setOpen] = useState(false)
 	const { workspace } = useWorkspace()
 	const canWrite = useCanWrite()
@@ -81,6 +88,8 @@ function ToolServerSwitches({
 		me?.type === 'human' &&
 		(integration.createdBy === me.id || workspace.role === 'owner' || workspace.role === 'admin')
 	const busy = setGrant.isPending || removeGrant.isPending || setDefault.isPending
+
+	const serverName = integration.displayName ?? t('tools.server.default_name')
 
 	const toggle = (agentId: string, on: boolean) => {
 		// Back to the default when the choice matches it, so the list stays free of redundant rows.
@@ -100,7 +109,7 @@ function ToolServerSwitches({
 				<ChevronRight
 					className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-90')}
 				/>
-				<span className="settings-label shrink-0">Agents</span>
+				<span className="settings-label shrink-0">{t('tools.server.agents')}</span>
 				<span className="min-w-0 text-muted-foreground">
 					{summarizeToolServerAccess(
 						defaultAccess,
@@ -115,9 +124,11 @@ function ToolServerSwitches({
 					<div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border bg-card">
 						<div className="flex items-center gap-2 px-3 py-2.5">
 							<div className="min-w-0 flex-1">
-								<p className="text-[15px] font-semibold text-foreground">All agents</p>
+								<p className="text-[15px] font-semibold text-foreground">
+									{t('tools.server.all_agents')}
+								</p>
 								<p className="text-[13px] text-muted-foreground">
-									Also every agent added later, unless switched off below
+									{t('tools.server.all_agents_hint')}
 								</p>
 							</div>
 							<ViewerTooltip>
@@ -125,7 +136,7 @@ function ToolServerSwitches({
 									checked={defaultAccess !== 'none'}
 									onCheckedChange={(on) => setDefault.mutate(on ? 'read' : 'none')}
 									disabled={!canEdit || busy}
-									aria-label={`${integration.displayName ?? 'Tool server'} for all agents`}
+									aria-label={t('tools.server.aria_all', { name: serverName })}
 								/>
 							</ViewerTooltip>
 						</div>
@@ -144,7 +155,10 @@ function ToolServerSwitches({
 										)}
 										onCheckedChange={(on) => toggle(agent.id, on)}
 										disabled={!canEdit || busy}
-										aria-label={`${integration.displayName ?? 'Tool server'} for ${agent.name}`}
+										aria-label={t('tools.server.aria_agent', {
+											server: serverName,
+											agent: agent.name,
+										})}
 									/>
 								</ViewerTooltip>
 							</div>
@@ -152,9 +166,7 @@ function ToolServerSwitches({
 					</div>
 
 					<p className="text-xs text-muted-foreground">
-						{canEdit
-							? 'Applies to new sessions. A session already running keeps the tools it started with.'
-							: 'Only the person who added this or a workspace admin can change which agents use it.'}
+						{canEdit ? t('tools.server.note_editable') : t('tools.server.note_locked')}
 					</p>
 				</div>
 			)}

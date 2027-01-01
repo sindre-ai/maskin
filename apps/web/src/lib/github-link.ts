@@ -1,3 +1,4 @@
+import i18n from '@/lib/i18n'
 /**
  * What the server's GitHub link lookup returns for one pull request or issue (step 2 of the chat
  * preview cards). `ok: true` carries only these fields; `ok: false` carries nothing, so the browser
@@ -33,13 +34,6 @@ export function githubLinkRef(target: {
 	return `${target.owner}/${target.repo}/${target.type}/${target.number}`.toLowerCase()
 }
 
-const STATE_WORD: Record<GithubLinkOk['state'], string> = {
-	open: 'Open',
-	merged: 'Merged',
-	closed: 'Closed',
-	draft: 'Draft',
-}
-
 /**
  * The workspace status whose ring draws a GitHub state: open is in progress (half ring), draft is
  * to do (dashed), merged is done (solid with a tick), closed is cancelled (cross). Never the GitHub
@@ -56,23 +50,35 @@ export function githubStateStatus(state: GithubLinkOk['state']): string {
 	return STATE_STATUS[state]
 }
 
+/** The word for what the link points at. */
+export function githubKindWord(kind: GithubLinkOk['kind']): string {
+	return i18n.t(`leftovers:mergechat.github.kind.${kind}`)
+}
+
 /** The badge word of a state, as the spec's copy has it. */
 export function githubStateWord(state: GithubLinkOk['state']): string {
-	return STATE_WORD[state]
+	return i18n.t(`leftovers:mergechat.github.state.${state}`)
 }
 
 /** The summary line of a pull request card: "owner/repo, head into base". Issues have none. */
 export function githubSummary(preview: GithubLinkOk): string | undefined {
 	if (preview.kind !== 'pull') return undefined
 	return preview.headBranch && preview.baseBranch
-		? `${preview.repo}, ${preview.headBranch} into ${preview.baseBranch}`
+		? i18n.t('leftovers:mergechat.github.summary', {
+				repo: preview.repo,
+				head: preview.headBranch,
+				base: preview.baseBranch,
+			})
 		: preview.repo
 }
 
 /** The accessible name of a chip or card once its state is known. */
 export function githubOkName(preview: GithubLinkOk): string {
-	const kind = preview.kind === 'pull' ? 'Pull request' : 'Issue'
-	return `${kind}, ${githubStateWord(preview.state)}: ${preview.title}, opens GitHub`
+	return i18n.t('leftovers:mergechat.github.okName', {
+		kind: githubKindWord(preview.kind),
+		state: githubStateWord(preview.state),
+		title: preview.title,
+	})
 }
 
 /**

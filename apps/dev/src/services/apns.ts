@@ -48,6 +48,7 @@ import { type ClientHttp2Session, connect } from 'node:http2'
 import type { Database } from '@maskin/db'
 import { deviceTokens } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import {
 	type EncodedFollowState,
@@ -309,6 +310,8 @@ export interface LiveActivityPush {
 	 * replaces the aggregate content state, and a finished card lingers longer than the aggregate.
 	 */
 	follow?: EncodedFollowState
+	/** The person's language, for the banner words the server writes (the start alert). English when left out. */
+	language?: 'da' | 'en'
 }
 
 export function buildLiveActivityPayload(
@@ -329,7 +332,7 @@ export function buildLiveActivityPayload(
 		const first = aggregate.agents[0]
 		aps.alert =
 			aggregate.count > 1 || !first
-				? { title: `${aggregate.count} agents working` }
+				? { title: t(push.language ?? 'en', 'push.agentsWorking', { count: aggregate.count }) }
 				: { title: truncate(first.name, TITLE_MAX), body: truncate(first.doing, BODY_MAX) }
 	}
 	// Never an alert for a decision waiting on the person: those are notifications and widgets.

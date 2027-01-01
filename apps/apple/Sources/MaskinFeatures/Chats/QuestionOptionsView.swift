@@ -124,7 +124,10 @@ struct QuestionOptionsView: View {
 			Analytics.shared.questionAnswered(secondsSinceShown: Int(seconds))
 			onSubmit(picked)
 		} label: {
-			Text(status.sending ? "Sending\u{2026}" : (status.failure != nil ? "Try again" : "Send answer"))
+			Text(
+				status.sending
+					? L10n.tr("Sending\u{2026}")
+					: (status.failure != nil ? L10n.tr("Try again") : L10n.tr("Send answer")))
 				.maskinText(.subhead).fontWeight(.semibold)
 				.foregroundStyle(MaskinSurface.onInverse)
 				.padding(.horizontal, MaskinSpace.s9)
@@ -203,7 +206,7 @@ struct QuestionOptionsView: View {
 
 	private func accessibilityLabel(_ option: ChatQuestionItem.Option) -> String {
 		var parts = [option.label]
-		if option.recommended { parts.append("recommended") }
+		if option.recommended { parts.append(L10n.tr("recommended")) }
 		if let detail = option.detail, !detail.isEmpty { parts.append(detail) }
 		return parts.joined(separator: ", ")
 	}
@@ -359,7 +362,7 @@ private struct CutText: View {
 					if reduceMotion { expanded.toggle() } else { withAnimation(MaskinMotion.standard) { expanded.toggle() } }
 				} label: {
 					HStack(spacing: MaskinSpace.s3) {
-						Text(expanded ? "Show less" : "Show all")
+						Text(expanded ? L10n.tr("Show less") : L10n.tr("Show all"))
 						Image(systemName: "chevron.down").maskinSymbol(MaskinFontSize.t12, weight: .semibold)
 							.rotationEffect(.degrees(expanded ? 180 : 0))
 					}
@@ -368,7 +371,7 @@ private struct CutText: View {
 					.contentShape(Rectangle())
 				}
 				.buttonStyle(.maskinPressed)
-				.accessibilityValue(expanded ? "Expanded" : "Collapsed")
+				.accessibilityValue(expanded ? L10n.tr("Expanded") : L10n.tr("Collapsed"))
 			}
 		}
 		.accessibilityElement(children: .contain)

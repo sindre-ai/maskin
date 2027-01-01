@@ -117,30 +117,39 @@ public struct IntegrationConnectNotice: Sendable, Equatable {
 /// Plain sentences for every outcome. `name` is the provider's display name, never its id.
 public enum IntegrationConnectCopy {
 	public static func connected(_ name: String) -> IntegrationConnectNotice {
-		IntegrationConnectNotice(.success, "\(name) is connected.")
+		IntegrationConnectNotice(.success, L10n.tr("{{name}} is connected.", ["name": name]))
 	}
 
 	/// Neutral and informational on purpose: no action, no link, no price.
 	public static func connectedBillingRequired(_ name: String) -> IntegrationConnectNotice {
 		IntegrationConnectNotice(
 			.info,
-			"\(name) is connected. Billing for this connection must be completed on the web by the workspace owner.")
+			L10n.tr(
+				"{{name}} is connected. Billing for this connection must be completed on the web by the workspace owner.",
+				["name": name]))
 	}
 
 	public static func cancelled(_ name: String) -> IntegrationConnectNotice {
-		IntegrationConnectNotice(.info, "\(name) wasn't connected. You closed the sign-in before it finished.")
+		IntegrationConnectNotice(
+			.info,
+			L10n.tr("{{name}} wasn't connected. You closed the sign-in before it finished.", ["name": name]))
 	}
 
 	/// For a provider whose setup has a step that only works on a computer.
 	public static func needsComputer(_ name: String) -> IntegrationConnectNotice {
-		IntegrationConnectNotice(.info, "\(name) is set up from a computer. Open Maskin on a computer to connect it.")
+		IntegrationConnectNotice(
+			.info,
+			L10n.tr("{{name}} is set up from a computer. Open Maskin on a computer to connect it.", ["name": name]))
 	}
 
-	public static let offline = IntegrationConnectNotice(
-		.failure, "You're offline. Connect again when you have a connection.")
+	public static var offline: IntegrationConnectNotice {
+		IntegrationConnectNotice(
+			.failure, L10n.tr("You're offline. Connect again when you have a connection."))
+	}
 
 	public static func couldNotStart(_ name: String) -> IntegrationConnectNotice {
-		IntegrationConnectNotice(.failure, "Couldn't start connecting \(name). Try again in a moment.")
+		IntegrationConnectNotice(
+			.failure, L10n.tr("Couldn't start connecting {{name}}. Try again in a moment.", ["name": name]))
 	}
 
 	public static func failure(_ reason: IntegrationConnectFailure, name: String) -> IntegrationConnectNotice {
@@ -150,23 +159,27 @@ public enum IntegrationConnectCopy {
 	public static func failureText(_ reason: IntegrationConnectFailure, name: String) -> String {
 		switch reason {
 		case .denied:
-			"\(name) wasn't connected because access was declined."
+			L10n.tr("{{name}} wasn't connected because access was declined.", ["name": name])
 		case .stateExpired, .invalidState, .notBound:
-			"That sign-in expired or didn't start from this device. Try connecting \(name) again."
+			L10n.tr(
+				"That sign-in expired or didn't start from this device. Try connecting {{name}} again.", ["name": name])
 		case .notMember:
-			"You're not a member of this workspace, so you can't connect \(name) to it."
+			L10n.tr(
+				"You're not a member of this workspace, so you can't connect {{name}} to it.", ["name": name])
 		case .missingCode, .tokenExchangeFailed, .postInstallFailed:
-			"\(name) didn't finish signing in. Try connecting again."
+			L10n.tr("{{name}} didn't finish signing in. Try connecting again.", ["name": name])
 		case .installationUnauthorized:
-			"Your \(name) account doesn't have access to that installation. Pick one you can use, or ask its owner."
+			L10n.tr(
+				"Your {{name}} account doesn't have access to that installation. Pick one you can use, or ask its owner.",
+				["name": name])
 		case .peopleIdFetchFailed, .enumerationFailed:
-			"Couldn't read your \(name) account details. Try connecting again."
+			L10n.tr("Couldn't read your {{name}} account details. Try connecting again.", ["name": name])
 		case .accountRestricted:
-			"\(name) restricted this account, so it can't be connected right now."
+			L10n.tr("{{name}} restricted this account, so it can't be connected right now.", ["name": name])
 		case .unsupported:
-			"\(name) can't be connected from the app yet."
+			L10n.tr("{{name}} can't be connected from the app yet.", ["name": name])
 		case .unknown:
-			"Something went wrong connecting \(name). Try again."
+			L10n.tr("Something went wrong connecting {{name}}. Try again.", ["name": name])
 		}
 	}
 }

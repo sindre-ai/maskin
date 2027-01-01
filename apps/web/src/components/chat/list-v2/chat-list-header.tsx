@@ -6,6 +6,7 @@ import { focusField, usePageSearchShortcut } from '@/lib/page-search-shortcut'
 import { Link } from '@tanstack/react-router'
 import { Plus } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { ChatSearchField } from './chat-search-field'
 
 /**
@@ -34,6 +35,7 @@ export function ChatListHeader({
 	/** The Show filter for the search's @ menu. */
 	showSection?: ListSection
 }) {
+	const { t } = useTranslation('chats')
 	const searchRef = useRef<HTMLInputElement>(null)
 	const [focused, setFocused] = useState(false)
 	usePageSearchShortcut(() => focusField(searchRef.current))
@@ -57,7 +59,12 @@ export function ChatListHeader({
 		)
 	}
 	const newChat = (
-		<Button asChild size="icon" className="size-8 rounded-full" aria-label="New chat">
+		<Button
+			asChild
+			size="icon"
+			className="size-8 rounded-full"
+			aria-label={t('chatListHeader.newChat')}
+		>
 			<Link to="/$workspaceId/chats/new" params={{ workspaceId }}>
 				<Plus size={14} strokeWidth={2.6} aria-hidden />
 			</Link>
@@ -69,7 +76,7 @@ export function ChatListHeader({
 			<Heading
 				className={cn('page-title min-w-0 flex-1 truncate', expanded && 'sr-only flex-none')}
 			>
-				Chats
+				{t('chatListHeader.chats')}
 			</Heading>
 			<ChatSearchField
 				workspaceId={workspaceId}
@@ -89,7 +96,7 @@ export function ChatListHeader({
 				{menu}
 				<Tooltip>
 					<TooltipTrigger asChild>{newChat}</TooltipTrigger>
-					<TooltipContent>New chat</TooltipContent>
+					<TooltipContent>{t('chatListHeader.newChat')}</TooltipContent>
 				</Tooltip>
 			</div>
 		</div>

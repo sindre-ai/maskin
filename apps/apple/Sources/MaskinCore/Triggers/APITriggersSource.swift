@@ -28,7 +28,7 @@ public struct APITriggersSource: TriggersAPI {
 				.init(
 					query: .init(limit: pageSize, offset: offset),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-			guard case .ok(let ok) = output else { throw AutomationError("Couldn't load triggers.") }
+			guard case .ok(let ok) = output else { throw AutomationError(L10n.tr("Couldn't load triggers.")) }
 			let page = try Self.decode([Wire].self, from: ok.body.json)
 			all += page.map(\.model)
 			if page.count < pageSize {
@@ -46,7 +46,7 @@ public struct APITriggersSource: TriggersAPI {
 		case .schedule:
 			when = ("cron", .object(["expression": .string(draft.schedule.expression)]))
 		case .event:
-			guard let event = draft.event else { throw AutomationError("Choose which event starts it.") }
+			guard let event = draft.event else { throw AutomationError(L10n.tr("Choose which event starts it.")) }
 			when = (
 				"event",
 				.object(["entity_type": .string(event.entityType), "action": .string(event.action)])
@@ -69,8 +69,8 @@ public struct APITriggersSource: TriggersAPI {
 		}
 		switch output {
 		case .created(let created): return try Self.decode(Wire.self, from: created.body.json).model
-		case .badRequest: throw AutomationError("The server rejected this trigger. Check the fields.")
-		default: throw AutomationError("Couldn't create the trigger.")
+		case .badRequest: throw AutomationError(L10n.tr("The server rejected this trigger. Check the fields."))
+		default: throw AutomationError(L10n.tr("Couldn't create the trigger."))
 		}
 	}
 
@@ -96,8 +96,8 @@ public struct APITriggersSource: TriggersAPI {
 		}
 		switch output {
 		case .ok(let ok): return try Self.decode(Wire.self, from: ok.body.json).model
-		case .notFound: throw AutomationError("This trigger no longer exists.")
-		default: throw AutomationError("Couldn't save the trigger.")
+		case .notFound: throw AutomationError(L10n.tr("This trigger no longer exists."))
+		default: throw AutomationError(L10n.tr("Couldn't save the trigger."))
 		}
 	}
 
@@ -107,7 +107,7 @@ public struct APITriggersSource: TriggersAPI {
 		}
 		switch output {
 		case .ok: return
-		default: throw AutomationError("Couldn't delete the trigger.")
+		default: throw AutomationError(L10n.tr("Couldn't delete the trigger."))
 		}
 	}
 
@@ -120,7 +120,7 @@ public struct APITriggersSource: TriggersAPI {
 			.init(
 				query: .init(trigger_id: triggerID, limit: limit),
 				headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw AutomationError("Couldn't load recent runs.") }
+		guard case .ok(let ok) = output else { throw AutomationError(L10n.tr("Couldn't load recent runs.")) }
 		let rows = try Self.decode([RunWire].self, from: ok.body.json)
 		return rows.map {
 			TriggerRun(
@@ -134,7 +134,7 @@ public struct APITriggersSource: TriggersAPI {
 	public func backoff(triggerID: String) async throws -> TriggerBackoff? {
 		let output = try await client.get_sol_api_sol_triggers_sol__lcub_id_rcub_(
 			.init(path: .init(id: triggerID), headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-		guard case .ok(let ok) = output else { throw AutomationError("Couldn't load this trigger.") }
+		guard case .ok(let ok) = output else { throw AutomationError(L10n.tr("Couldn't load this trigger.")) }
 		return try Self.decode(DetailWire.self, from: ok.body.json).backoff?.model
 	}
 
@@ -200,7 +200,7 @@ enum AutomationActorsSource {
 					query: .init(limit: pageSize, offset: offset),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
 			guard case .ok(let ok) = output else {
-				throw AutomationError("Couldn't load people and agents.")
+				throw AutomationError(L10n.tr("Couldn't load people and agents."))
 			}
 			let rows = try ok.body.json
 			all += rows.map {

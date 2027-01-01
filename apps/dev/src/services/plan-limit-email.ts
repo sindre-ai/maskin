@@ -33,11 +33,15 @@
 import type { Database } from '@maskin/db'
 import { actors, planLimitEmails, sessions, workspaceMembers, workspaces } from '@maskin/db/schema'
 import { isEmailConfigured, sendEmail } from '@maskin/email'
+import type { UiLanguage } from '@maskin/shared'
 import { and, eq, gt, isNotNull, sql } from 'drizzle-orm'
 import { trackCapNoticeSent } from '../lib/analytics/cap-notice-events'
 import { isInternalWorkspace } from '../lib/analytics/team-member'
 import { loadBillingPeople } from '../lib/billing-people'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
+import { formatLongDate } from '../lib/i18n/format'
+import { messageLanguage } from '../lib/i18n/language'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { button, headline, paragraph, renderEmail } from './email-layout'
 
@@ -80,6 +84,8 @@ export interface PlanLimitEmailInput {
 	periodEnd: number
 	/** The plan picker in the app. */
 	planUrl: string
+	/** The reader's saved language; English when left out. */
+	language?: UiLanguage
 	/** What was refused: something a person started (default), or the workspace's scheduled and event-started runs. */
 	kind?: 'person' | 'background'
 	/** Where usage credits are bought (the Billing page). Set only when the mail should offer them. */
@@ -97,55 +103,65 @@ export function firstNameOf(name: string | null | undefined): string {
 	return name?.trim().split(/\s+/)[0] || 'there'
 }
 
-function renewalDate(periodEnd: number): string {
-	return new Date(periodEnd).toLocaleDateString('en-GB', {
-		day: 'numeric',
-		month: 'long',
-		year: 'numeric',
-		timeZone: 'UTC',
-	})
-}
-
 /** The mail, as pure text: a paid plan and the trial each have their own wording, and so does a refused background run. */
 export function buildPlanLimitEmail(input: PlanLimitEmailInput): PlanLimitEmail {
+	const language = input.language ?? 'en'
 	const isTrial = input.plan === 'trial'
 	const background = input.kind === 'background'
 	const planName = PLAN_NAME[input.plan] ?? input.plan
-	const greeting = `Hey ${input.firstName},`
-	const subject = background
-		? isTrial
-			? 'Your Maskin automations are paused'
-			: 'Your Maskin automations are paused until your plan renews'
-		: isTrial
-			? 'Your Maskin trial usage is used up'
-			: 'Your Maskin plan is used up for this month'
+	// A person with no name gets the plain greeting; firstNameOf says "there" for them.
+	const greeting =
+		language === 'da' && input.firstName === 'there'
+			? t(language, 'planLimit.greetingNoName')
+			: t(language, 'planLimit.greeting', { name: input.firstName })
+	const renewal = formatLongDate(language, new Date(input.periodEnd), 'UTC')
+	const subject = t(
+		language,
+		background
+			? isTrial
+				? 'planLimit.bgTrialSubject'
+				: 'planLimit.bgPaidSubject'
+			: isTrial
+				? 'planLimit.trialSubject'
+				: 'planLimit.paidSubject',
+	)
 	const body = background
 		? isTrial
 			? [
-					`Your ${input.workspaceName} workspace has used all of the usage that comes with the free trial, so your scheduled automations are paused. Nothing is lost, and everything you have built is still there.`,
-					'To get them running again, pick a plan. They start again as soon as you do.',
+					t(language, 'planLimit.bgTrialBody1', { workspace: input.workspaceName }),
+					t(language, 'planLimit.bgTrialBody2'),
 				]
 			: [
-					`Your ${input.workspaceName} workspace has used 100% of its ${planName} plan, so your scheduled automations are paused until your plan renews on ${renewalDate(input.periodEnd)}. Nothing is lost, and everything already done stays where it is.`,
-					'If you want them running before then, you can change plan.',
+					t(language, 'planLimit.bgPaidBody1', {
+						workspace: input.workspaceName,
+						plan: planName,
+						date: renewal,
+					}),
+					t(language, 'planLimit.bgPaidBody2'),
 				]
 		: isTrial
 			? [
-					`Your ${input.workspaceName} workspace has used all of the usage that comes with the free trial, so new work is paused. Everything you have built is still there.`,
-					'To keep going, pick a plan. Work starts again as soon as you do.',
+					t(language, 'planLimit.trialBody1', { workspace: input.workspaceName }),
+					t(language, 'planLimit.trialBody2'),
 				]
 			: [
-					`Your ${input.workspaceName} workspace has used 100% of its ${planName} plan. New work waits until your plan renews on ${renewalDate(input.periodEnd)}. Nothing is lost, and everything already done stays where it is.`,
-					'If you want to keep going before then, you can change plan.',
+					t(language, 'planLimit.paidBody1', {
+						workspace: input.workspaceName,
+						plan: planName,
+						date: renewal,
+					}),
+					t(language, 'planLimit.paidBody2'),
 				]
-	const buttonLabel = isTrial ? 'Choose a plan' : 'Change plan'
-	const topUpLabel = 'Buy usage credits'
+	const buttonLabel = t(language, isTrial ? 'planLimit.trialButton' : 'planLimit.paidButton')
+	const topUpLabel = t(language, 'planLimit.topUpButton')
 	const topUp = input.topUpUrl
 		? {
-				line: 'You can also buy usage credits to keep going now.',
+				line: t(language, 'planLimit.topUpLine'),
 				url: input.topUpUrl,
 			}
 		: null
+	const signoff = t(language, 'mail.signoff')
+	const signature = t(language, 'mail.signature')
 	const text = [
 		greeting,
 		'',
@@ -154,25 +170,29 @@ export function buildPlanLimitEmail(input: PlanLimitEmailInput): PlanLimitEmail 
 		`${buttonLabel}:`,
 		input.planUrl,
 		'',
-		'Best,',
-		'Maskin',
+		signoff,
+		signature,
 	].join('\n')
 	const html = renderEmail({
-		preheader: background
-			? isTrial
-				? 'Your automations are paused until you pick a plan.'
-				: 'Your automations are paused until your plan renews.'
-			: isTrial
-				? 'New work is paused until you pick a plan.'
-				: 'New work waits until your plan renews.',
+		preheader: t(
+			language,
+			background
+				? isTrial
+					? 'planLimit.bgTrialPreheader'
+					: 'planLimit.bgPaidPreheader'
+				: isTrial
+					? 'planLimit.trialPreheader'
+					: 'planLimit.paidPreheader',
+		),
 		blocks: [
 			headline(greeting),
 			...body.map(paragraph),
 			...(topUp ? [paragraph(topUp.line), button(topUp.url, topUpLabel)] : []),
 			button(input.planUrl, buttonLabel),
-			paragraph('Best,'),
-			paragraph('Maskin'),
+			paragraph(signoff),
+			paragraph(signature),
 		],
+		language,
 	})
 	return { subject, text, html }
 }
@@ -180,6 +200,7 @@ export function buildPlanLimitEmail(input: PlanLimitEmailInput): PlanLimitEmail 
 interface Recipient {
 	email: string
 	name: string
+	language: string | null
 }
 
 /** The billing owner; with none (or no address for them), the human owners of the workspace. */
@@ -191,16 +212,16 @@ async function loadOwnerRecipients(db: Database, workspaceId: string): Promise<R
 		.limit(1)
 	if (ws?.billingOwnerId) {
 		const [owner] = await db
-			.select({ email: actors.email, name: actors.name })
+			.select({ email: actors.email, name: actors.name, language: actors.language })
 			.from(actors)
 			.where(
 				and(eq(actors.id, ws.billingOwnerId), eq(actors.type, 'human'), isNotNull(actors.email)),
 			)
 			.limit(1)
-		if (owner?.email) return [{ email: owner.email, name: owner.name }]
+		if (owner?.email) return [{ email: owner.email, name: owner.name, language: owner.language }]
 	}
 	const owners = await db
-		.select({ email: actors.email, name: actors.name })
+		.select({ email: actors.email, name: actors.name, language: actors.language })
 		.from(workspaceMembers)
 		.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
 		.where(
@@ -212,7 +233,9 @@ async function loadOwnerRecipients(db: Database, workspaceId: string): Promise<R
 			),
 		)
 		.limit(MAX_OWNER_RECIPIENTS)
-	return owners.flatMap((o) => (o.email ? [{ email: o.email, name: o.name }] : []))
+	return owners.flatMap((o) =>
+		o.email ? [{ email: o.email, name: o.name, language: o.language }] : [],
+	)
 }
 
 /**
@@ -230,7 +253,7 @@ async function loadRecipients(db: Database, workspaceId: string): Promise<Recipi
 		const key = p.email?.trim().toLowerCase()
 		if (!p.email || !key || seen.has(key)) continue
 		seen.add(key)
-		out.push({ email: p.email, name: p.name })
+		out.push({ email: p.email, name: p.name, language: p.language ?? null })
 	}
 	return out
 }
@@ -379,6 +402,7 @@ export async function notifyPlanLimitReached(
 				plan,
 				periodEnd,
 				planUrl,
+				language: messageLanguage(person.language),
 				topUpUrl,
 				kind: background ? 'background' : 'person',
 			})

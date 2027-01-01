@@ -1,3 +1,4 @@
+import { accessLabel } from '@/components/integrations/action-group-rows'
 import { ImportMcpDialog } from '@/components/integrations/import-mcp-dialog'
 import { ProviderCard } from '@/components/integrations/provider-card'
 import { ProviderLogo } from '@/components/integrations/provider-logo'
@@ -15,23 +16,24 @@ import {
 } from '@/hooks/use-integrations'
 import { ApiError, type CustomMcpServerSpec, type IntegrationResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
+import i18n from '@/lib/i18n'
 import { type IntegrationVendor, vendorForToolServer } from '@/lib/integration-catalog'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
-import { AGENT_ACCESS_LABELS } from '@maskin/shared'
 import { FileJson, Lock, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 function errorText(err: unknown): string {
 	if (err instanceof ApiError) return err.message
-	return err instanceof Error ? err.message : 'Something went wrong'
+	return err instanceof Error ? err.message : i18n.t('area:tools.section.error_generic')
 }
 
 /** The non-secret summary the server stores on the row: transport and where it points. */
 function describeServer(row: IntegrationResponse): string {
 	const summary = (row.config as { custom_mcp?: { transport?: string; target?: string } })
 		.custom_mcp
-	if (!summary) return 'Custom MCP server'
+	if (!summary) return i18n.t('area:tools.section.custom_server')
 	return `${summary.transport === 'http' ? 'HTTP' : 'stdio'} · ${summary.target ?? ''}`
 }
 
@@ -49,7 +51,8 @@ export function matchingToolServers(
 			i.provider === 'custom-mcp' &&
 			i.status === 'active' &&
 			(!vendor || vendorForToolServer(i.displayName) === vendor) &&
-			(!needle || (i.displayName ?? 'Tool server').toLowerCase().includes(needle)),
+			(!needle ||
+				(i.displayName ?? i18n.t('area:tools.server.default_name')).toLowerCase().includes(needle)),
 	)
 }
 
@@ -82,6 +85,7 @@ export function ToolsSection({
 	adding?: boolean
 	onAddingChange?: (adding: boolean) => void
 }) {
+	const { t } = useTranslation('area')
 	const { workspace } = useWorkspace()
 	const canWrite = useCanWrite()
 	const { data: integrations } = useIntegrations(workspaceId)
@@ -130,7 +134,7 @@ export function ToolsSection({
 			try {
 				await create.mutateAsync({ name, server })
 			} catch (err) {
-				failed.push(`${name}: ${errorText(err)}`)
+				failed.push(t('tools.section.import_failed', { name, error: errorText(err) }))
 			}
 		}
 		if (failed.length === 0) setImportOpen(false)
@@ -140,7 +144,7 @@ export function ToolsSection({
 	if (!showServers) return null
 
 	return (
-		<section aria-label="Tool servers" className="space-y-3">
+		<section aria-label={t('tools.section.aria')} className="space-y-3">
 			{maskinRowMatches(needle) && (
 				<ProviderCard
 					logo={<ProviderLogo name="Maskin" />}
@@ -149,7 +153,7 @@ export function ToolsSection({
 					actions={
 						<span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
 							<Lock className="h-3.5 w-3.5" aria-hidden="true" />
-							{AGENT_ACCESS_LABELS.read_write} · always on
+							{t('tools.section.always_on', { level: accessLabel('read_write') })}
 						</span>
 					}
 				/>
@@ -205,10 +209,10 @@ export function ToolsSection({
 							</span>
 							<span className="min-w-0">
 								<span className="block text-base font-semibold text-foreground">
-									Add your own MCP server
+									{t('tools.section.add_title')}
 								</span>
 								<span className="block text-[13px] text-muted-foreground">
-									Paste a server URL and choose what your agents can use.
+									{t('tools.section.add_hint')}
 								</span>
 							</span>
 						</button>
@@ -222,7 +226,7 @@ export function ToolsSection({
 							onClick={() => setImportOpen(true)}
 						>
 							<FileJson className="mr-1 h-3.5 w-3.5" />
-							Import from Claude
+							{t('tools.section.import_from_claude')}
 						</Button>
 					</ViewerTooltip>
 				</div>
@@ -256,6 +260,7 @@ function ServerRow({
 	restoreFocus: boolean
 	onFocusRestored: () => void
 }) {
+	const { t } = useTranslation('area')
 	const { workspace } = useWorkspace()
 	const canWrite = useCanWrite()
 	const remove = useRemoveCustomMcpServer(workspaceId)
@@ -268,7 +273,7 @@ function ServerRow({
 	const canEdit =
 		me?.type === 'human' &&
 		(row.createdBy === me.id || workspace.role === 'owner' || workspace.role === 'admin')
-	const name = row.displayName ?? 'Tool server'
+	const name = row.displayName ?? t('tools.server.default_name')
 
 	// The bin button and the confirm group replace each other, so focus is moved by hand:
 	// to Cancel (the safe choice) when asking, back to the bin button when the ask is dropped.
@@ -295,7 +300,7 @@ function ServerRow({
 			name={name}
 			subtitle={describeServer(row)}
 			tone="connected"
-			status={{ tone: 'ok', label: 'Active' }}
+			status={{ tone: 'ok', label: t('shared:status.active') }}
 			// The pencil lives in the opened section, so the row comes back open to take focus.
 			defaultOpen={restoreFocus}
 			actions={
@@ -316,11 +321,11 @@ function ServerRow({
 								disabled={remove.isPending || !canWrite}
 								onClick={() => remove.mutate(row.id)}
 							>
-								Remove
+								{t('tools.action.remove')}
 							</Button>
 						</ViewerTooltip>
 						<Button ref={cancelRef} size="sm" variant="ghost" onClick={cancelDelete}>
-							Cancel
+							{t('shared:action.cancel')}
 						</Button>
 					</div>
 				) : (
@@ -333,7 +338,7 @@ function ServerRow({
 								className="text-muted-foreground"
 								disabled={!canWrite}
 								onClick={onEdit}
-								aria-label={`Edit ${name}`}
+								aria-label={t('tools.section.edit_aria', { name })}
 							>
 								<Pencil className="h-3.5 w-3.5" />
 							</Button>
@@ -346,7 +351,7 @@ function ServerRow({
 								className="text-muted-foreground hover:text-error"
 								disabled={!canWrite}
 								onClick={() => setConfirmDelete(true)}
-								aria-label={`Remove ${name}`}
+								aria-label={t('tools.section.remove_aria', { name })}
 							>
 								<Trash2 className="h-3.5 w-3.5" />
 							</Button>
@@ -368,22 +373,23 @@ function EditServer({
 	workspaceId: string
 	onDone: () => void
 }) {
+	const { t } = useTranslation('area')
 	const { data, isLoading, error: loadError } = useCustomMcpServer(workspaceId, row.id)
 	const update = useUpdateCustomMcpServer(workspaceId, row.id)
 
 	if (isLoading) {
 		return (
 			<p className="rounded-lg border border-border bg-card p-4 text-xs text-muted-foreground">
-				Loading…
+				{t('shared:state.loading')}
 			</p>
 		)
 	}
 	if (loadError || !data) {
 		return (
 			<div className="flex items-center gap-2 rounded-lg border border-border bg-card p-4">
-				<p className="flex-1 text-xs text-error">Couldn't load this server.</p>
+				<p className="flex-1 text-xs text-error">{t('tools.section.load_failed')}</p>
 				<Button size="sm" variant="ghost" onClick={onDone}>
-					Close
+					{t('shared:action.close')}
 				</Button>
 			</div>
 		)

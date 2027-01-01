@@ -16,13 +16,12 @@ import { useWorkspace } from '@/lib/workspace-context'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { ClipboardPaste, KeyRound, Link2, MessageSquare, Plus } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/settings/keychain/')({
 	component: KeychainPage,
 	errorComponent: ({ error }) => <RouteError error={error} />,
 })
-
-const INTRO = 'Secrets the agents may use, with who can read them.'
 
 function AddCredentialButton({ workspaceId, label }: { workspaceId: string; label: string }) {
 	const canWrite = useCanWrite()
@@ -48,7 +47,8 @@ function AddCredentialButton({ workspaceId, label }: { workspaceId: string; labe
 }
 
 function KeychainPage() {
-	useDocumentTitle('Keychain')
+	const { t } = useTranslation('area')
+	useDocumentTitle(t('access.nav.keychain'))
 	const { workspaceId } = useWorkspace()
 	const { data: integrations, isLoading, isError, error, refetch } = useIntegrations(workspaceId)
 
@@ -86,13 +86,13 @@ function KeychainPage() {
 
 	return (
 		<div ref={rootRef} className="max-w-[760px]">
-			<SettingsPageTitle title="Keychain" subtitle={INTRO} />
+			<SettingsPageTitle title={t('access.nav.keychain')} subtitle={t('access.keychain.intro')} />
 
 			{isLoading ? (
 				<ListSkeleton />
 			) : isError && !integrations ? (
 				<QueryStateError
-					title="Couldn't load your credentials"
+					title={t('access.keychain.loadFailed')}
 					error={error}
 					onRetry={() => refetch()}
 				/>
@@ -100,39 +100,41 @@ function KeychainPage() {
 				<div className="flex flex-col items-center rounded-xl border border-border px-4 py-10 text-center">
 					<KeyRound size={32} aria-hidden className="text-muted-foreground" />
 					<h3 className="mt-3 text-[17px] font-bold text-foreground">
-						One place for every credential your agents need
+						{t('access.keychain.empty.title')}
 					</h3>
 					<p className="mt-1.5 max-w-[48ch] text-[12.5px] leading-relaxed text-muted-foreground">
-						Paste an API key, connect a service with OAuth, or just drop the key into a chat —
-						Maskin will vault it, redact it from the transcript, and ask you which agents can use
-						it. Encrypted, scoped, and logged.
+						{t('access.keychain.empty.description')}
 					</p>
 					<div className="mt-4">
-						<AddCredentialButton workspaceId={workspaceId} label="Add your first credential" />
+						<AddCredentialButton workspaceId={workspaceId} label={t('access.keychain.empty.add')} />
 					</div>
 					<ul className="mt-6 grid w-full gap-3 text-left sm:grid-cols-3">
 						<li className="rounded-xl border border-border p-3">
 							<ClipboardPaste size={16} aria-hidden className="text-muted-foreground" />
-							<div className="mt-2 text-sm font-semibold">Paste</div>
+							<div className="mt-2 text-sm font-semibold">
+								{t('access.keychain.empty.paste.title')}
+							</div>
 							<p className="mt-1 text-xs text-muted-foreground">
-								API key, Bearer, or Basic Auth — for any service you have a raw secret for.
+								{t('access.keychain.empty.paste.description')}
 							</p>
 						</li>
 						<li className="rounded-xl border border-border p-3">
 							<Link2 size={16} aria-hidden className="text-muted-foreground" />
 							<div className="mt-2 text-sm font-semibold">OAuth</div>
 							<p className="mt-1 text-xs text-muted-foreground">
-								Connect a service you own; bring your OAuth app, we run the dance.
+								{t('access.keychain.empty.oauth.description')}
 							</p>
 						</li>
 						<li className="rounded-xl border border-brand/40 bg-brand-subtle p-3">
 							<MessageSquare size={16} aria-hidden className="text-brand-subtle-foreground" />
 							<div className="mt-2 flex items-center gap-1.5 text-sm font-semibold">
-								Chat capture <Badge className="px-1.5 py-0 text-[10px]">NEW</Badge>
+								{t('access.keychain.empty.chat.title')}{' '}
+								<Badge className="px-1.5 py-0 text-[10px]">
+									{t('access.keychain.empty.chat.badge')}
+								</Badge>
 							</div>
 							<p className="mt-1 text-xs text-muted-foreground">
-								Paste a key into any chat session. Maskin detects, redacts, and vaults it — you
-								scope it in the same message.
+								{t('access.keychain.empty.chat.description')}
 							</p>
 						</li>
 					</ul>
@@ -140,8 +142,10 @@ function KeychainPage() {
 			) : (
 				<section>
 					<div className="mb-2 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-						<h2 className="min-w-0 px-2 text-[15px] font-semibold text-foreground">Secrets</h2>
-						<AddCredentialButton workspaceId={workspaceId} label="Add secret" />
+						<h2 className="min-w-0 px-2 text-[15px] font-semibold text-foreground">
+							{t('access.keychain.secrets')}
+						</h2>
+						<AddCredentialButton workspaceId={workspaceId} label={t('access.keychain.addSecret')} />
 					</div>
 					<div className="border-t border-border-subtle">
 						{credentials.map((credential) => (

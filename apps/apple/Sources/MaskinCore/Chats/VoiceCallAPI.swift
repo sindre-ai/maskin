@@ -44,10 +44,10 @@ public enum VoiceCallFailure: Error, Sendable, Equatable {
 	/// What to show on the call screen.
 	public var message: String {
 		switch self {
-		case .unavailable: return "Voice calls aren't available right now."
-		case .notAnAgent: return "That isn't an agent, so it can't take a call."
-		case .alreadyInCall: return "You're already in a call. End it and try again."
-		case .rateLimited: return "Voice is busy right now. Try again in a moment."
+		case .unavailable: return L10n.tr("Voice calls aren't available right now.")
+		case .notAnAgent: return L10n.tr("That isn't an agent, so it can't take a call.")
+		case .alreadyInCall: return L10n.tr("You're already in a call. End it and try again.")
+		case .rateLimited: return L10n.tr("Voice is busy right now. Try again in a moment.")
 		case .server(let text), .network(let text): return text
 		}
 	}
@@ -170,17 +170,17 @@ public struct URLSessionVoiceCalls: VoiceCalling {
 			var current: Error? = error
 			while let e = current {
 				if e is URLError {
-					throw VoiceCallFailure.network("Couldn't reach Maskin. Check your connection and try again.")
+					throw VoiceCallFailure.network(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 				}
 				current = (e as? ClientError)?.underlyingError
 			}
-			throw VoiceCallFailure.server("Unexpected response from Maskin.")
+			throw VoiceCallFailure.server(L10n.tr("Unexpected response from Maskin."))
 		}
 	}
 
 	/// Reading a documented body can still throw when the server sent a different content type.
 	private func decoded<T>(_ read: () throws -> T) throws -> T {
-		do { return try read() } catch { throw VoiceCallFailure.server("Unexpected response from Maskin.") }
+		do { return try read() } catch { throw VoiceCallFailure.server(L10n.tr("Unexpected response from Maskin.")) }
 	}
 
 	/// The error a non-2xx answer means. `message` is the server's own text, used for 5xx.
@@ -192,7 +192,7 @@ public struct URLSessionVoiceCalls: VoiceCalling {
 		case 400: return .notAnAgent
 		case 409: return .alreadyInCall
 		case 429: return .rateLimited(retryAfterSeconds: retryAfterSeconds.map { Int($0) })
-		default: return .server(message ?? "Voice call failed (\(status)).")
+		default: return .server(message ?? L10n.tr("Voice call failed ({{status}}).", ["status": String(status)]))
 		}
 	}
 }

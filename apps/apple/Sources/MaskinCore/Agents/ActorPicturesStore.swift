@@ -77,7 +77,7 @@ struct APIActorPicturesSource: ActorPicturesAPI {
 				.init(
 					query: .init(limit: pageSize, offset: offset),
 					headers: .init(x_hyphen_workspace_hyphen_id: workspaceID)))
-			guard case .ok(let ok) = output else { throw AgentsError("Couldn't load pictures.") }
+			guard case .ok(let ok) = output else { throw AgentsError(L10n.tr("Couldn't load pictures.")) }
 			let rows = try ok.body.json
 			for row in rows {
 				if let path = row.avatar_url, !path.isEmpty { found.picturePaths[row.id] = path }

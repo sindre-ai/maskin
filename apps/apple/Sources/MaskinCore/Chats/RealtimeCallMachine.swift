@@ -153,9 +153,9 @@ public struct RealtimeCallMachine: Sendable, Equatable {
 			let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
 		{
 			let query = (object["q"] as? String) ?? (object["query"] as? String)
-			if let query = query?.trimmedOrNil { return "searching for \(query)…" }
+			if let query = query?.trimmedOrNil { return L10n.tr("searching for {{query}}…", ["query": query]) }
 		}
-		return "running \(name)…"
+		return L10n.tr("running {{name}}…", ["name": name])
 	}
 
 	/// A line someone typed in the chat during the call, as a conversation item the agent can use. It

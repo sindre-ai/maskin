@@ -1,6 +1,7 @@
 import type { LoopView } from '@maskin/shared'
 import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
+import i18n from '../lib/i18n'
 
 /**
  * Rename and remove for the view tabs on a list or an item page, the same as on a flow: the
@@ -47,11 +48,11 @@ export function usePageViewActions({
 				if (
 					current.some((v) => v.fileId !== fileId && v.name.toLowerCase() === name.toLowerCase())
 				) {
-					toast.error('Another view already has that name')
+					toast.error(i18n.t('leftovers:sweep.toast.viewNameTaken'))
 					return null
 				}
 				return current.map((v) => (v.fileId === fileId ? { ...v, name } : v))
-			}, 'Could not rename the view')
+			}, i18n.t('leftovers:sweep.toast.viewRenameFailed'))
 			return saved !== null
 		},
 		[save],
@@ -62,14 +63,17 @@ export function usePageViewActions({
 		async (fileId: string) => {
 			const previous = await save(
 				(current) => current.filter((v) => v.fileId !== fileId),
-				'Could not remove the view',
+				i18n.t('leftovers:sweep.toast.viewRemoveFailed'),
 			)
 			if (!previous) return false
-			toast.success('View removed', {
+			toast.success(i18n.t('leftovers:sweep.toast.viewRemoved'), {
 				duration: 15_000,
 				action: {
-					label: 'Undo',
-					onClick: () => write(previous).catch(() => toast.error('Could not restore the view')),
+					label: i18n.t('leftovers:sweep.toast.undo'),
+					onClick: () =>
+						write(previous).catch(() =>
+							toast.error(i18n.t('leftovers:sweep.toast.viewRestoreFailed')),
+						),
 				},
 			})
 			return true

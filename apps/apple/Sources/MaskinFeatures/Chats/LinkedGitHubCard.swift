@@ -60,8 +60,8 @@ struct LinkedGitHubCard: View {
 			topRow
 			titleBlock
 			VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-				fact(label: "Repo", value: preview.repo)
-				if let branches = preview.branches { fact(label: "Branches", value: branches) }
+				fact(label: L10n.tr("Repo"), value: preview.repo)
+				if let branches = preview.branches { fact(label: L10n.tr("Branches"), value: branches) }
 				Rectangle().fill(MaskinSurface.line).frame(height: 1)
 				footer
 			}
@@ -299,7 +299,7 @@ struct LinkedGitHubSheet: View {
 
 	private var copyButton: some View {
 		Button(action: copyLink) {
-			Label(copied ? "Copied" : "Copy link", systemImage: copied ? "checkmark" : "link")
+			Label(copied ? L10n.tr("Copied") : L10n.tr("Copy link"), systemImage: copied ? "checkmark" : "link")
 				.maskinText(.body).fontWeight(.semibold)
 				.foregroundStyle(MaskinColor.ink)
 				.frame(maxWidth: .infinity, minHeight: Self.buttonHeight)

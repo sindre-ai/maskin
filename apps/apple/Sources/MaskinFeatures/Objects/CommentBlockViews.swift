@@ -13,7 +13,9 @@ struct CommentTaskList: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			MonoLabel("Tasks · \(doneCount) of \(tasks.count)", color: MaskinColor.ink4)
+			MonoLabel(
+				L10n.tr("Tasks · {{done}} of {{total}}", ["done": String(doneCount), "total": String(tasks.count)]),
+				color: MaskinColor.ink4)
 				.padding(.bottom, MaskinSpace.s3)
 			ForEach(Array(tasks.enumerated()), id: \.element.id) { _, task in
 				Button { open?(task.id) } label: {
@@ -21,7 +23,7 @@ struct CommentTaskList: View {
 						Image(systemName: task.state?.isDone == true ? "checkmark.square.fill" : "square")
 							.maskinSymbol(MaskinFontSize.t20, weight: .regular)
 							.foregroundStyle(task.state?.isDone == true ? MaskinColor.ok : MaskinColor.ink5)
-						Text(task.state?.title ?? "Task unavailable")
+						Text(task.state?.title ?? L10n.tr("Task unavailable"))
 							.maskinText(.subhead)
 							.foregroundStyle(task.state?.isDone == true ? MaskinColor.ink4 : MaskinColor.ink)
 							.strikethrough(task.state?.isDone == true)
@@ -50,7 +52,7 @@ struct CommentDecisionCard: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			MonoLabel("Decision", color: MaskinColor.sigInk)
+			MonoLabel(L10n.tr("Decision"), color: MaskinColor.sigInk)
 			if !decision.title.isEmpty {
 				Text(decision.title).maskinText(.headline).foregroundStyle(MaskinColor.ink)
 			}

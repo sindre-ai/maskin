@@ -61,7 +61,7 @@ private struct ShellRailItem: View {
 					.frame(width: MaskinSpace.s14, height: MaskinSpace.s12 + MaskinSpace.s2)
 					.overlay(alignment: .topTrailing) { RailBadge(badge: badge).offset(x: MaskinSpace.s4, y: -MaskinSpace.s2) }
 				if showsLabel {
-					Text(tab.title).maskinText(.caption).lineLimit(1)
+					Text(L10n.tr(tab.title)).maskinText(.caption).lineLimit(1)
 				}
 			}
 			.foregroundStyle(isSelected ? MaskinColor.ink : MaskinColor.ink4)
@@ -74,7 +74,7 @@ private struct ShellRailItem: View {
 		}
 		.buttonStyle(.plain)
 		.animation(MaskinMotion.standard, value: isSelected)
-		.accessibilityLabel(tab.title)
+		.accessibilityLabel(L10n.tr(tab.title))
 		.accessibilityValue(badge.spokenValue(needsYou: tab == .forYou) ?? "")
 		.accessibilityAddTraits(isSelected ? .isSelected : [])
 	}
@@ -168,7 +168,7 @@ private struct ShellRailMenu: View {
 		VStack(alignment: .leading, spacing: 0) {
 			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
 				Text(name).maskinText(.headline).foregroundStyle(MaskinColor.ink).lineLimit(1)
-				Text("Workspace: \(workspace ?? "none")").maskinText(.caption).foregroundStyle(MaskinColor.ink4).lineLimit(1)
+				Text("Workspace: \(workspace ?? L10n.tr("none"))").maskinText(.caption).foregroundStyle(MaskinColor.ink4).lineLimit(1)
 			}
 			.padding(.horizontal, MaskinSpace.s9)
 			.padding(.vertical, MaskinSpace.s7)
@@ -183,7 +183,7 @@ private struct ShellRailMenu: View {
 	private func row(_ title: String, detail: String?, action: @escaping () -> Void) -> some View {
 		Button(action: action) {
 			HStack(spacing: MaskinSpace.s5) {
-				Text(title).foregroundStyle(MaskinColor.ink)
+				Text(L10n.tr(title)).foregroundStyle(MaskinColor.ink)
 				Spacer(minLength: MaskinSpace.s5)
 				if let detail { Text(detail).foregroundStyle(MaskinColor.ink4).lineLimit(1) }
 			}

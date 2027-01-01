@@ -48,6 +48,7 @@ import { unreadPreviewsByRoot, unreadThreadCount } from '@/lib/message-threads'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute, useNavigate, useSearch } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
@@ -107,6 +108,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/chats/$conversationI
 })
 
 function ConversationThreadPage() {
+	const { t } = useTranslation('chats')
 	const { conversationId } = Route.useParams()
 	const {
 		msg: deepLinkMessageId,
@@ -389,7 +391,7 @@ function ConversationThreadPage() {
 					const node = document.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`)
 					if (!node) {
 						// Older than the pages loaded so far; the transcript loads more as it scrolls up.
-						toast.info('That message is further up. Scroll up in the chat to load it.')
+						toast.info(t('ConversationId.thatMessageIsFurtherUp'))
 						return
 					}
 					node.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -399,7 +401,7 @@ function ConversationThreadPage() {
 				slot === 'sheet' ? 300 : 0,
 			)
 		},
-		[slot],
+		[slot, t],
 	)
 	const consumeLinkedFocus = useCallback(() => setLinkedFocus(null), [])
 	// A focus request that was never acted on (item not listed) must not linger into a later open.
@@ -434,9 +436,9 @@ function ConversationThreadPage() {
 	// One right slot at a time: an open reply thread takes it over from the Overview.
 	const rail = openThreadRootId
 		? {
-				label: 'Thread pane',
-				title: 'Thread',
-				description: 'The replies under one message.',
+				label: t('conversationId.threadPane'),
+				title: t('conversationId.thread'),
+				description: t('conversationId.theRepliesUnderOneMessage'),
 				node: (
 					<MessageThreadPane
 						key={openThreadRootId}
@@ -450,10 +452,9 @@ function ConversationThreadPage() {
 			}
 		: overview
 			? {
-					label: 'Overview pane',
-					title: 'Overview',
-					description:
-						'Work this chat handed to other agents, what it produced, and what it links to.',
+					label: t('conversationId.overviewPane'),
+					title: t('conversationId.overview'),
+					description: t('conversationId.overviewDescription'),
 					node: overviewNode,
 					onClose: () => setOverview(null),
 				}

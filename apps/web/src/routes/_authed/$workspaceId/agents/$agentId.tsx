@@ -13,6 +13,7 @@ import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 export const Route = createFileRoute('/_authed/$workspaceId/agents/$agentId')({
@@ -25,6 +26,7 @@ export const Route = createFileRoute('/_authed/$workspaceId/agents/$agentId')({
 })
 
 function AgentDetailPage() {
+	const { t } = useTranslation('agents')
 	const { agentId } = Route.useParams()
 	const { tab } = Route.useSearch()
 	const navigate = Route.useNavigate()
@@ -68,7 +70,7 @@ function AgentDetailPage() {
 				// The server adds the agent to this workspace in the same request.
 				workspace_id: workspaceId,
 			})
-			toast.success('Agent created')
+			toast.success(t('agentDetail.created'))
 		} catch {
 			// The create itself failed. Allow a retry, and let the error surface
 			// through `createActor.error`, which AgentCreateForm renders inline.
@@ -79,7 +81,7 @@ function AgentDetailPage() {
 	const handleUpdate = (data: Record<string, unknown>) => {
 		updateActor.mutate(
 			{ id: agentId, data },
-			{ onError: (err) => toast.error(errorSentence(err, "Couldn't save that change")) },
+			{ onError: (err) => toast.error(errorSentence(err, t('agentDetail.saveChangeFailed'))) },
 		)
 	}
 
@@ -113,6 +115,7 @@ function AgentDetailLoaded({
 	tab?: AgentTab
 	onTabChange: (tab: AgentTab) => void
 }) {
+	const { t } = useTranslation('agents')
 	const { data: agent, isLoading, isError, error, refetch } = useActor(agentId)
 
 	// One event per open of an agent's page. Keyed on the id so refetches and
@@ -140,8 +143,8 @@ function AgentDetailLoaded({
 		return (
 			<div className="mx-auto w-full max-w-280">
 				<QueryStateError
-					title={is404 ? 'Agent not found' : "Couldn't load this agent"}
-					error={error ?? new Error('Something went wrong.')}
+					title={is404 ? t('agentDetail.notFound') : t('agentDetail.loadFailed')}
+					error={error ?? new Error(t('agentDetail.somethingWrong'))}
 					onRetry={() => refetch()}
 				/>
 			</div>

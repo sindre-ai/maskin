@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/button'
 import { useAskBillingOwner } from '@/hooks/use-billing'
+import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 /**
@@ -16,13 +17,16 @@ export function AskBillingOwnerButton({
 	workspaceId: string
 	ownerName: string | null
 }) {
+	const { t } = useTranslation('area')
 	const ask = useAskBillingOwner(workspaceId)
 	const firstName = ownerName?.trim().split(/\s+/)[0]
 
 	if (ask.isSuccess) {
 		return (
 			<output className="shrink-0 text-sm text-muted-foreground">
-				{firstName ? `Asked ${firstName}` : 'Asked'}
+				{firstName
+					? t('billing.askOwner.askedName', { name: firstName })
+					: t('billing.askOwner.asked')}
 			</output>
 		)
 	}
@@ -34,11 +38,15 @@ export function AskBillingOwnerButton({
 			disabled={ask.isPending}
 			onClick={() =>
 				ask.mutate(undefined, {
-					onError: (err) => toast.error(err.message || 'Could not send the request'),
+					onError: (err) => toast.error(err.message || t('billing.askOwner.failed')),
 				})
 			}
 		>
-			{ask.isPending ? 'Asking…' : firstName ? `Ask ${firstName}` : 'Ask the owner'}
+			{ask.isPending
+				? t('billing.askOwner.asking')
+				: firstName
+					? t('billing.askOwner.askName', { name: firstName })
+					: t('billing.askOwner.askOwner')}
 		</Button>
 	)
 }

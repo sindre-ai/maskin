@@ -32,12 +32,16 @@ public struct ApprovalGroup: Identifiable, Equatable, Sendable {
 
 	/// "Review 5 wiki pages". `typeLabel` is the workspace's name for the type ("Wiki page").
 	public func title(typeLabel: String) -> String {
-		"Review \(total) \(ApprovalGrouping.plural(typeLabel.lowercased(), count: total))"
+		L10n.tr(
+			"Review {{count}} {{type}}",
+			["count": String(total), "type": ApprovalGrouping.plural(typeLabel.lowercased(), count: total)])
 	}
 
 	/// "5 wiki pages approved."
 	public func doneText(typeLabel: String) -> String {
-		"\(total) \(ApprovalGrouping.plural(typeLabel.lowercased(), count: total)) approved."
+		L10n.tr(
+			"{{count}} {{type}} approved.",
+			["count": String(total), "type": ApprovalGrouping.plural(typeLabel.lowercased(), count: total)])
 	}
 }
 

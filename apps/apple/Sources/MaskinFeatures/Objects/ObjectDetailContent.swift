@@ -79,11 +79,11 @@ struct ObjectDetailContent<Decision: View>: View {
 				switch store.phase {
 				case .gone:
 					EmptyState(
-						symbol: "trash", title: "This object was deleted",
-						message: "It's no longer in the workspace.")
+						symbol: "trash", title: L10n.tr("This object was deleted"),
+						message: L10n.tr("It's no longer in the workspace."))
 				case .failed(let message):
 					EmptyState(
-						symbol: "exclamationmark.triangle", title: "Couldn't load this object", message: message
+						symbol: "exclamationmark.triangle", title: L10n.tr("Couldn't load this object"), message: message
 					) {
 						Button("Try again") { Task { await store.refresh() } }.buttonStyle(.secondaryAction)
 					}

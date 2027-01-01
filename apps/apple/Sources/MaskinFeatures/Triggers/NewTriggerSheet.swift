@@ -38,7 +38,7 @@ struct NewTriggerSheet: View {
 				}
 				Section {
 					AgentPicker(
-						title: "Agent", agents: store.directory.agents, selection: $draft.targetActorID)
+						title: L10n.tr("Agent"), agents: store.directory.agents, selection: $draft.targetActorID)
 					TextField("What should the agent do?", text: $draft.actionPrompt, axis: .vertical)
 						.lineLimit(3...12)
 				} header: {
@@ -92,6 +92,6 @@ struct NewTriggerSheet: View {
 
 enum AutomationErrorText {
 	static func message(_ error: Error) -> String {
-		(error as? AutomationError)?.message ?? "Couldn't create the trigger. Check your connection."
+		(error as? AutomationError)?.message ?? L10n.tr("Couldn't create the trigger. Check your connection.")
 	}
 }

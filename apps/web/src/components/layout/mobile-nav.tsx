@@ -7,6 +7,7 @@ import { getEnabledObjectTypeTabs } from '@maskin/module-sdk'
 import { Link, useMatchRoute, useRouterState } from '@tanstack/react-router'
 import { Layers, MessageSquare, MoreHorizontal, RefreshCw, Zap } from 'lucide-react'
 import { useMemo } from 'react'
+import { useTranslation } from 'react-i18next'
 
 // On mobile (≤767px) the sidebar becomes an off-canvas sheet, so the fixed bottom
 // bar is the primary navigation rail. Item keys mirror the desktop sidebar's
@@ -46,6 +47,7 @@ export function showsMobileNav(pathname: string, workspaceId: string): boolean {
 }
 
 export function MobileNav() {
+	const { t } = useTranslation()
 	const { workspaceId } = useWorkspace()
 	const pathname = useRouterState({ select: (state) => state.location.pathname })
 	const { setOpenMobile } = useSidebar()
@@ -68,13 +70,14 @@ export function MobileNav() {
 
 	return (
 		<nav
-			aria-label="Primary"
+			aria-label={t('nav.primary')}
 			data-testid="mobile-nav"
 			className="shrink-0 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
 		>
 			<div className="flex items-stretch justify-around">
 				{items.map((item) => {
 					const Icon = item.icon
+					const label = t(`nav.${item.key}`, { defaultValue: item.label })
 					const isActive = !!matchRoute({
 						to: item.to,
 						params: { workspaceId },
@@ -87,7 +90,7 @@ export function MobileNav() {
 							params={{ workspaceId } as never}
 							search={{} as never}
 							onClick={() => trackNavItemClicked({ item_key: item.key, source: 'bottom-nav' })}
-							aria-label={`${item.label}, ${isActive ? 'current page' : 'navigate to'}`}
+							aria-label={t(isActive ? 'nav.itemCurrent' : 'nav.itemGo', { label })}
 							aria-current={isActive ? 'page' : undefined}
 							className={cn(
 								'flex min-h-14 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-[11px] font-medium transition-colors duration-150',
@@ -95,19 +98,19 @@ export function MobileNav() {
 							)}
 						>
 							<Icon size={18} aria-hidden />
-							<span className="leading-none">{item.label}</span>
+							<span className="leading-none">{label}</span>
 						</Link>
 					)
 				})}
 				<button
 					type="button"
 					onClick={() => setOpenMobile(true)}
-					aria-label="More"
+					aria-label={t('nav.more')}
 					aria-haspopup="dialog"
 					className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors duration-150"
 				>
 					<MoreHorizontal size={18} aria-hidden />
-					<span className="leading-none">More</span>
+					<span className="leading-none">{t('nav.more')}</span>
 				</button>
 			</div>
 		</nav>

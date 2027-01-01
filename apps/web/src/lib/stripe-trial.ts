@@ -1,4 +1,6 @@
 import type { StripeTrial } from '@/lib/api'
+import i18n from '@/lib/i18n'
+import { uiLocale } from '@/lib/ui-language'
 
 // The trial of a paid plan that starts with a Stripe trial (see apps/dev lib/stripe-trial.ts).
 // Shown in Copenhagen time: the product's first market, and the same clock Stripe's own
@@ -6,7 +8,7 @@ import type { StripeTrial } from '@/lib/api'
 const TRIAL_TIME_ZONE = 'Europe/Copenhagen'
 
 function formatTrialEnd(endsAtSec: number): string {
-	return new Intl.DateTimeFormat('en-GB', {
+	return new Intl.DateTimeFormat(uiLocale('en-GB'), {
 		day: 'numeric',
 		month: 'short',
 		year: 'numeric',
@@ -23,7 +25,7 @@ function formatTrialEnd(endsAtSec: number): string {
 function formatMinor(amountMinor: number, currency: string): string {
 	const code = currency.toUpperCase()
 	try {
-		return new Intl.NumberFormat(code === 'DKK' ? 'da-DK' : 'en-GB', {
+		return new Intl.NumberFormat(code === 'DKK' ? 'da-DK' : uiLocale('en-GB'), {
 			style: 'currency',
 			currency: code,
 		}).format(amountMinor / 100)
@@ -42,13 +44,15 @@ function formatMinor(amountMinor: number, currency: string): string {
 export function stripeTrialNotice(trial: StripeTrial): { title: string; charge: string | null } {
 	const ends = formatTrialEnd(trial.ends_at)
 	const charge = trial.first_charge
-	if (!charge) return { title: `Trial ends ${ends}`, charge: null }
+	const title = i18n.t('leftovers:mergechat.stripe.title', { date: ends })
+	if (!charge) return { title, charge: null }
 	const hasVat = charge.amount_minor !== charge.amount_excl_tax_minor
+	const gross = formatMinor(charge.amount_minor, charge.currency)
 	const amount = hasVat
-		? `${formatMinor(charge.amount_minor, charge.currency)} incl. VAT (${formatMinor(charge.amount_excl_tax_minor, charge.currency)} ex VAT)`
-		: `${formatMinor(charge.amount_minor, charge.currency)} before VAT`
-	return {
-		title: `Trial ends ${ends}`,
-		charge: `First charge ${amount}, taken when the trial ends.`,
-	}
+		? i18n.t('leftovers:mergechat.stripe.amountVat', {
+				gross,
+				net: formatMinor(charge.amount_excl_tax_minor, charge.currency),
+			})
+		: i18n.t('leftovers:mergechat.stripe.beforeVat', { gross })
+	return { title, charge: i18n.t('leftovers:mergechat.stripe.charge', { amount }) }
 }

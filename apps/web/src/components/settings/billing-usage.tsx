@@ -10,7 +10,11 @@ import {
 	useWorkspaceModelUsage,
 } from '@/hooks/use-workspace-model-usage'
 import { cn } from '@/lib/cn'
+import { formatMoney } from '@/lib/format-number'
+import i18n from '@/lib/i18n'
 import { agentPercentOfHeadline, formatPlanPercent, periodEndLabel } from '@/lib/plan-usage'
+import { uiLocale } from '@/lib/ui-language'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Model usage for the billing page (mockup 2803–2813 and 2841–2858).
@@ -23,22 +27,18 @@ import { agentPercentOfHeadline, formatPlanPercent, periodEndLabel } from '@/lib
  * the figure without a meter rather than inventing the ceiling.
  */
 
-const usdFormat = new Intl.NumberFormat('en-US', {
-	style: 'currency',
-	currency: 'USD',
-	minimumFractionDigits: 2,
-	maximumFractionDigits: 2,
-})
+// Built per call, not once at load: the language can change while the app is open.
+const compactTokens = (tokens: number) =>
+	new Intl.NumberFormat(uiLocale('en-US'), {
+		notation: 'compact',
+		maximumFractionDigits: 1,
+	}).format(tokens)
 
-const compactTokens = new Intl.NumberFormat('en-US', {
-	notation: 'compact',
-	maximumFractionDigits: 1,
-})
-
-const DAY_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
+const dayFormat = (date: Date) =>
+	new Intl.DateTimeFormat(uiLocale('en-GB'), { day: 'numeric', month: 'short' }).format(date)
 
 export function formatUsd(amount: number): string {
-	return usdFormat.format(amount)
+	return formatMoney(amount, 'USD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 /**
@@ -47,13 +47,12 @@ export function formatUsd(amount: number): string {
  * would be an affirmative false claim about money.
  */
 function IncompleteUsageNotice({ usage }: { usage: WorkspaceModelUsage }) {
+	const { t } = useTranslation('area')
 	if (usage.failedAgentCount === 0) return null
 	const n = usage.failedAgentCount
 	return (
 		<output className="block text-xs text-muted-foreground">
-			{usage.isError
-				? "Couldn't load model usage. No figure is shown because none is known."
-				: `Couldn't load usage for ${n} agent${n === 1 ? '' : 's'} — the figures below are incomplete.`}
+			{usage.isError ? t('billing.usage.loadFailed') : t('billing.usage.incomplete', { count: n })}
 		</output>
 	)
 }
@@ -66,6 +65,7 @@ export function BillingUsageSummary({
 	usage,
 	workspaceId,
 }: { usage: WorkspaceModelUsage; workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const percentOn = usePlanPercentEnabled()
 	if (percentOn) return <PlanPercentSummary workspaceId={workspaceId} />
 	if (usage.isLoading) {
@@ -75,16 +75,16 @@ export function BillingUsageSummary({
 	return (
 		<div>
 			{usage.isError ? (
-				<p className="text-xs text-muted-foreground">Model usage is unavailable right now.</p>
+				<p className="text-xs text-muted-foreground">{t('billing.usage.unavailable')}</p>
 			) : usage.hasUsage ? (
 				<>
 					<p className="text-[27px] font-bold tabular-nums leading-tight tracking-tight text-foreground">
 						{formatUsd(usage.totalCostUsd)}
 					</p>
-					<p className="text-[13px] text-muted-foreground">Model usage this month</p>
+					<p className="text-[13px] text-muted-foreground">{t('billing.usage.thisMonth')}</p>
 				</>
 			) : (
-				<p className="text-xs text-muted-foreground">No model usage recorded this month yet.</p>
+				<p className="text-xs text-muted-foreground">{t('billing.usage.noneYet')}</p>
 			)}
 			<IncompleteUsageNotice usage={usage} />
 		</div>
@@ -96,14 +96,11 @@ export function BillingUsageSummary({
  * The number is the stored cap the server stops on, so it reads 100 exactly when work stops.
  */
 function PlanPercentSummary({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const { state, usage, isPending } = usePlanUsage(workspaceId)
 	if (isPending) return <Skeleton className="h-12 w-48" />
 	if (!state || !usage) {
-		return (
-			<p className="text-xs text-muted-foreground">
-				Usage is unavailable right now. We do not show a figure because none is known.
-			</p>
-		)
+		return <p className="text-xs text-muted-foreground">{t('billing.usage.percentUnavailable')}</p>
 	}
 	const resets = periodEndLabel(usage.period_resets_in_ms)
 	const isTrial = usage.plan === 'trial'
@@ -112,15 +109,15 @@ function PlanPercentSummary({ workspaceId }: { workspaceId: string }) {
 			<p className="text-[27px] font-bold tabular-nums leading-tight tracking-tight text-foreground">
 				{state.percent}%
 			</p>
-			<p className="mb-2 text-[13px] text-muted-foreground">of your plan used</p>
+			<p className="mb-2 text-[13px] text-muted-foreground">{t('billing.usage.ofYourPlan')}</p>
 			<PlanMeter percent={state.percent} tone={state.tone} />
 			<p className="mt-2 text-xs text-muted-foreground">
 				{state.warn
-					? 'Work will wait at 100%. Buy a top-up or choose a plan to keep going.'
+					? t('billing.usage.waitAt100')
 					: isTrial
-						? 'One-time usage. It does not renew.'
+						? t('billing.usage.oneTimeSentence')
 						: resets
-							? `Resets ${resets}`
+							? t('billing.usage.resetsOn', { date: resets })
 							: null}
 			</p>
 		</div>
@@ -129,21 +126,25 @@ function PlanPercentSummary({ workspaceId }: { workspaceId: string }) {
 
 /** "since 1 Oct · resets 1 Nov" — the billing period the usage figures cover. */
 export function billingPeriodLabel(usage: WorkspaceModelUsage): string {
-	return `since ${DAY_FORMAT.format(usage.periodStart)} · resets ${DAY_FORMAT.format(usage.resetsAt)}`
+	return i18n.t('area:billing.usage.period', {
+		from: dayFormat(usage.periodStart),
+		to: dayFormat(usage.resetsAt),
+	})
 }
 
 /** The "Usage details" frame: heading, the By agent chip, a one-line summary and the body. */
 function UsageDetailsShell({ summary, children }: { summary: string; children: React.ReactNode }) {
+	const { t } = useTranslation('area')
 	return (
 		<section aria-labelledby="billing-usage-heading" className="border-t border-border pt-4">
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
 				<h2 id="billing-usage-heading" className="text-[13px] font-semibold text-foreground">
-					Usage details
+					{t('billing.usage.details')}
 				</h2>
 				{/* The split is by agent only: usage is recorded per actor, so there is no
 				    per-model or per-flow breakdown to show yet. */}
 				<span className="rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground">
-					By agent
+					{t('billing.usage.byAgent')}
 				</span>
 				<span className="text-xs text-muted-foreground">{summary}</span>
 			</div>
@@ -162,18 +163,17 @@ export function BillingUsageDetails({
 	usage,
 	workspaceId,
 }: { usage: WorkspaceModelUsage; workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const percentOn = usePlanPercentEnabled()
 	if (percentOn) return <PlanPercentDetails workspaceId={workspaceId} />
 
 	const summary = usage.isLoading
-		? 'loading…'
+		? t('billing.usage.summaryLoading')
 		: usage.isError
-			? 'usage unavailable'
+			? t('billing.usage.summaryUnavailable')
 			: usage.hasUsage
-				? `${usage.rows.length} agent${usage.rows.length === 1 ? '' : 's'} · ${usage.totalSessions} session${
-						usage.totalSessions === 1 ? '' : 's'
-					}`
-				: 'no agent sessions this month'
+				? `${t('billing.usage.agentCount', { count: usage.rows.length })} · ${t('billing.usage.sessionCount', { count: usage.totalSessions })}`
+				: t('billing.usage.summaryNone')
 
 	return (
 		<UsageDetailsShell summary={summary}>
@@ -187,7 +187,7 @@ export function BillingUsageDetails({
 					))}
 					<div className="flex items-center gap-3 py-3">
 						<span className="min-w-0 flex-1 text-xs text-muted-foreground">
-							Model usage as agents run · the cost each session reported
+							{t('billing.usage.footerCost')}
 						</span>
 						<span className="shrink-0 text-[12.5px] font-bold tabular-nums text-foreground">
 							{formatUsd(usage.totalCostUsd)}
@@ -196,9 +196,7 @@ export function BillingUsageDetails({
 				</div>
 			) : (
 				<p className="rounded-xl border border-border bg-muted/30 px-4 py-4 text-xs text-muted-foreground">
-					{usage.isError
-						? "Couldn't load model usage, so there is nothing to break down. This is a loading failure, not an absence of usage."
-						: 'No agent has finished a session this month, so there is nothing to break down yet.'}
+					{usage.isError ? t('billing.usage.breakdownFailed') : t('billing.usage.breakdownEmpty')}
 				</p>
 			)}
 		</UsageDetailsShell>
@@ -211,6 +209,7 @@ export function BillingUsageDetails({
  * and add up to it. Rows past the top ten are folded into one "Other agents" row.
  */
 function PlanPercentDetails({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
 	const { state, usage: billing } = usePlanUsage(workspaceId)
 	const breakdown = useBillingUsageBreakdown(workspaceId)
 	const split = breakdown.data?.by_agent
@@ -224,18 +223,25 @@ function PlanPercentDetails({ workspaceId }: { workspaceId: string }) {
 					cents: r.usd_cents,
 				})),
 				...(split.other_usd_cents > 0
-					? [{ key: 'other', id: null, name: 'Other agents', cents: split.other_usd_cents }]
+					? [
+							{
+								key: 'other',
+								id: null,
+								name: t('billing.usage.otherAgents'),
+								cents: split.other_usd_cents,
+							},
+						]
 					: []),
 			]
 		: []
 	const agentCount = split ? split.rows.length : 0
 	const summary = breakdown.isPending
-		? 'loading…'
+		? t('billing.usage.summaryLoading')
 		: breakdown.isError
-			? 'usage unavailable'
+			? t('billing.usage.summaryUnavailable')
 			: rows.length > 0
-				? `${agentCount} agent${agentCount === 1 ? '' : 's'}`
-				: 'no agent sessions this period'
+				? t('billing.usage.agentCount', { count: agentCount })
+				: t('billing.usage.summaryNonePeriod')
 
 	return (
 		<UsageDetailsShell summary={summary}>
@@ -259,19 +265,19 @@ function PlanPercentDetails({ workspaceId }: { workspaceId: string }) {
 					<div className="flex items-center gap-3 py-3">
 						<span className="min-w-0 flex-1 text-xs text-muted-foreground">
 							{billing?.period_start
-								? 'Share of your plan used this period, by agent'
-								: 'Share of your plan used, by agent'}
+								? t('billing.usage.footerPercentPeriod')
+								: t('billing.usage.footerPercent')}
 						</span>
 						<span className="shrink-0 text-[12.5px] font-bold tabular-nums text-foreground">
-							{state ? `${state.percent}% of plan used` : null}
+							{state ? t('billing.plan.percentUsed', { percent: state.percent }) : null}
 						</span>
 					</div>
 				</div>
 			) : breakdown.isPending ? null : (
 				<p className="rounded-xl border border-border bg-muted/30 px-4 py-4 text-xs text-muted-foreground">
 					{breakdown.isError
-						? "Couldn't load model usage, so there is nothing to break down. This is a loading failure, not an absence of usage."
-						: 'No agent has finished a session this period, so there is nothing to break down yet.'}
+						? t('billing.usage.breakdownFailed')
+						: t('billing.usage.breakdownEmptyPeriod')}
 				</p>
 			)}
 		</UsageDetailsShell>
@@ -287,6 +293,7 @@ function UsageRow({
 	total,
 	planPercent,
 }: { row: WorkspaceUsageRow; total: number; planPercent: number | null | undefined }) {
+	const { t } = useTranslation('area')
 	const percentOnly = planPercent !== undefined
 	const share = total > 0 ? Math.min(1, row.costUsd / total) : 0
 	const pct = percentOnly ? Math.min(100, Math.round(planPercent ?? 0)) : Math.round(share * 100)
@@ -305,15 +312,20 @@ function UsageRow({
 				</div>
 				{percentOnly ? null : (
 					<span className="block text-[11px] text-muted-foreground">
-						{`${row.sessions} session${row.sessions === 1 ? '' : 's'} · ${compactTokens.format(row.tokens)} tokens`}
+						{t('billing.usage.sessionsTokens', {
+							count: row.sessions,
+							tokens: compactTokens(row.tokens),
+						})}
 					</span>
 				)}
 				<span
 					className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted"
 					title={
 						percentOnly
-							? `${formatPlanPercent(planPercent ?? null)} of your plan this period`
-							: `${pct}% of this month's model usage`
+							? t('billing.usage.rowTitlePercentPeriod', {
+									percent: formatPlanPercent(planPercent ?? null),
+								})
+							: t('billing.usage.rowTitleShare', { percent: pct })
 					}
 				>
 					<span

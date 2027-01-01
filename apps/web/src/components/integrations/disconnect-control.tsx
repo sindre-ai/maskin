@@ -4,6 +4,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { cn } from '@/lib/cn'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /**
  * Disconnect on a connected tool's row. Pressing it swaps the button for the question on the
@@ -31,6 +32,7 @@ export function DisconnectControl({
 	/** Extra classes for the Disconnect button. */
 	className?: string
 }) {
+	const { t } = useTranslation('area')
 	const canWrite = useCanWrite()
 	const [confirming, setConfirming] = useState(false)
 	const buttonRef = useRef<HTMLButtonElement>(null)
@@ -59,7 +61,7 @@ export function DisconnectControl({
 					onClick={() => setConfirming(true)}
 					disabled={pending || !canWrite}
 				>
-					Disconnect
+					{t('integrations.disconnect.action')}
 				</Button>
 			</ViewerTooltip>
 		)
@@ -69,7 +71,7 @@ export function DisconnectControl({
 		// biome-ignore lint/a11y/useSemanticElements: <fieldset> is meant for form controls; a Keep or Disconnect pair is more idiomatic as role="group"
 		<div
 			role="group"
-			aria-label={`Disconnect ${name}`}
+			aria-label={t('integrations.disconnect.groupLabel', { name })}
 			className="flex flex-wrap items-center gap-2"
 			onKeyDown={(e) => {
 				if (e.key !== 'Escape') return
@@ -77,15 +79,17 @@ export function DisconnectControl({
 				keep()
 			}}
 		>
-			<p className="text-[13px] text-foreground">Disconnect {name}? Agents lose access.</p>
+			<p className="text-[13px] text-foreground">
+				{t('integrations.disconnect.question', { name })}
+			</p>
 			{billingNote && (
 				<p className="basis-full text-xs text-muted-foreground">
-					Disconnecting stops the per-identity charge at the end of the current period.
+					{t('integrations.disconnect.billingNote')}
 				</p>
 			)}
 			{note && <p className="basis-full text-xs text-muted-foreground">{note}</p>}
 			<Button ref={keepRef} variant="outline" size="sm" className={PILL_BUTTON} onClick={keep}>
-				Keep
+				{t('integrations.disconnect.keep')}
 			</Button>
 			<Button
 				variant="destructive"
@@ -94,7 +98,7 @@ export function DisconnectControl({
 				disabled={pending}
 				onClick={() => onDisconnect(() => setConfirming(false))}
 			>
-				Disconnect
+				{t('integrations.disconnect.action')}
 			</Button>
 		</div>
 	)

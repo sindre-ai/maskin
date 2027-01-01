@@ -1,12 +1,17 @@
+import i18n from '@/lib/i18n'
+
 /** What a person can do about each error code the server sends, in a plain sentence. */
-const CODE_SENTENCES: Record<string, string> = {
-	FILE_TOO_LARGE: 'That file is too large. Pick a smaller one.',
-	RATE_LIMITED: 'Too many requests. Wait a moment, then try again.',
-	UNSUPPORTED_MEDIA_TYPE: 'That kind of file is not supported.',
-	UNAUTHORIZED: 'You are signed out. Sign in again, then try again.',
-	FORBIDDEN: "You don't have access to do that.",
-	NOT_FOUND: 'That item no longer exists. Refresh the page and try again.',
-}
+const CODE_SENTENCE_KEYS = new Set([
+	'FILE_TOO_LARGE',
+	'RATE_LIMITED',
+	'UNSUPPORTED_MEDIA_TYPE',
+	'UNAUTHORIZED',
+	'FORBIDDEN',
+	'NOT_FOUND',
+])
+
+const te = (key: string, options: Record<string, unknown> = {}) =>
+	i18n.t(`leftovers:mergechat.errorSentence.${key}`, options)
 
 /** The server's own wording when a request did not match the schema. It says nothing a person can use. */
 const GENERIC_MESSAGES = new Set([
@@ -28,7 +33,7 @@ const STACK_TEXT = /\n\s+at\s|\bat\s\S+\s\(.*:\d+:\d+\)|\[object Object\]|Error:
 function fieldNoun(field: string): string {
 	const parts = field.split('.').filter((p) => p && !/^\d+$/.test(p) && p !== '_root')
 	const last = parts[parts.length - 1]
-	return last ? last.replace(/_/g, ' ') : 'a field'
+	return last ? last.replace(/_/g, ' ') : te('aField')
 }
 
 /** One plain sentence for a zod-style message on a field, e.g. "Array must contain at most 30 element(s)". */
@@ -37,20 +42,17 @@ function fieldSentence(field: string, message: string): string {
 	const more = message.match(/must contain at most (\d+) element/i)
 	if (more) {
 		const max = more[1]
-		return noun === 'attachments'
-			? `You can attach up to ${max} files at a time. Attach fewer, then send again.`
-			: `Too many ${noun}: ${max} at most. Remove some, then try again.`
+		return noun === 'attachments' ? te('tooManyFiles', { max }) : te('tooMany', { noun, max })
 	}
 	const longer = message.match(/must contain at most (\d+) character/i)
-	if (longer)
-		return `The ${noun} is too long: ${longer[1]} characters at most. Shorten it, then try again.`
+	if (longer) return te('tooLong', { noun, max: longer[1] })
 	const shorter = message.match(/must contain at least (\d+) character/i)
-	if (shorter) return `The ${noun} is too short: ${shorter[1]} characters at least.`
+	if (shorter) return te('tooShort', { noun, min: shorter[1] })
 	const fewer = message.match(/must contain at least (\d+) element/i)
-	if (fewer) return `Add at least ${fewer[1]} ${noun}, then try again.`
-	if (/^required$/i.test(message)) return `The ${noun} is required. Fill it in, then try again.`
+	if (fewer) return te('addAtLeast', { noun, min: fewer[1] })
+	if (/^required$/i.test(message)) return te('required', { noun })
 	if (/^invalid/i.test(message) && !/\s{2,}/.test(message) && message.length < 40) {
-		return `The ${noun} is not valid. Check it, then try again.`
+		return te('notValid', { noun })
 	}
 	return message
 }
@@ -75,7 +77,7 @@ export function errorSentence(err: unknown, fallback: string): string {
 	}
 	const [field, messages] = Object.entries(fieldErrors ?? {})[0] ?? []
 	if (field !== undefined && messages?.[0]) return fieldSentence(field, messages[0])
-	if (code && CODE_SENTENCES[code] && isUnreadable(err.message)) return CODE_SENTENCES[code]
+	if (code && CODE_SENTENCE_KEYS.has(code) && isUnreadable(err.message)) return te(`code.${code}`)
 	const message = err.message.trim()
 	if (!message || isUnreadable(message)) return fallback
 	return message

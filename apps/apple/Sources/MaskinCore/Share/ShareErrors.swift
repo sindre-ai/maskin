@@ -28,19 +28,19 @@ public enum ShareError: Error, Equatable, Sendable {
 
 	public var message: String {
 		switch self {
-		case .signedOut: "Open Maskin to sign in, then share again."
-		case .noWorkspace: "Open Maskin and choose a workspace, then share again."
-		case .sessionUnreadable: "Couldn't read your Maskin sign-in. Unlock your device or open Maskin."
-		case .sessionExpired: "Your Maskin sign-in expired. Open Maskin to sign in again."
-		case .offline: "You're offline. Your share is kept, so you can try again."
-		case .nothingToShare: "There's nothing here Maskin can take."
-		case .rejected: "Maskin couldn't accept this. Check the title and try again."
-		case .fileRejected(let name): "Maskin couldn't accept \(name)."
-		case .server: "Maskin had a problem on its side. Try again in a moment."
-		case .queueFull: "Too many shares are waiting to send. Open Maskin while online, then share again."
-		case .queueUnavailable: "You're offline and this share couldn't be saved for later."
-		case .noAgents: "There are no agents in this workspace yet. Add one in Maskin, then share again."
-		case .unknown: "Something went wrong. Try again."
+		case .signedOut: L10n.tr("Open Maskin to sign in, then share again.")
+		case .noWorkspace: L10n.tr("Open Maskin and choose a workspace, then share again.")
+		case .sessionUnreadable: L10n.tr("Couldn't read your Maskin sign-in. Unlock your device or open Maskin.")
+		case .sessionExpired: L10n.tr("Your Maskin sign-in expired. Open Maskin to sign in again.")
+		case .offline: L10n.tr("You're offline. Your share is kept, so you can try again.")
+		case .nothingToShare: L10n.tr("There's nothing here Maskin can take.")
+		case .rejected: L10n.tr("Maskin couldn't accept this. Check the title and try again.")
+		case .fileRejected(let name): L10n.tr("Maskin couldn't accept {{name}}.", ["name": name])
+		case .server: L10n.tr("Maskin had a problem on its side. Try again in a moment.")
+		case .queueFull: L10n.tr("Too many shares are waiting to send. Open Maskin while online, then share again.")
+		case .queueUnavailable: L10n.tr("You're offline and this share couldn't be saved for later.")
+		case .noAgents: L10n.tr("There are no agents in this workspace yet. Add one in Maskin, then share again.")
+		case .unknown: L10n.tr("Something went wrong. Try again.")
 		}
 	}
 

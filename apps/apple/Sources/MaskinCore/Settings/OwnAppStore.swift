@@ -79,19 +79,26 @@ public final class OwnAppStore: Identifiable {
 	public var canRemove: Bool { replacing && !isBusy && !didSave && !didRemove }
 
 	public var title: String {
-		replacing ? "Change the \(providerName) app" : "Connect \(providerName)"
+		replacing
+			? L10n.tr("Change the {{name}} app", ["name": providerName])
+			: L10n.tr("Connect {{name}}", ["name": providerName])
 	}
 
 	public var explanation: String {
-		"\(providerName) lets only your own admin create the app that signs in. Create it in your \(providerName) account, then paste its id and secret here. The secret is stored encrypted and is never shown again."
-			+ (replacing && prompt.connected ? " If you change to a different app, reconnect afterwards." : "")
+		replacing && prompt.connected
+			? L10n.tr(
+				"{{name}} lets only your own admin create the app that signs in. Create it in your {{name}} account, then paste its id and secret here. The secret is stored encrypted and is never shown again. If you change to a different app, reconnect afterwards.",
+				["name": providerName])
+			: L10n.tr(
+				"{{name}} lets only your own admin create the app that signs in. Create it in your {{name}} account, then paste its id and secret here. The secret is stored encrypted and is never shown again.",
+				["name": providerName])
 	}
 
 	public var secretPlaceholder: String {
-		replacing ? "Paste the secret again to replace it" : "Consumer secret"
+		replacing ? L10n.tr("Paste the secret again to replace it") : L10n.tr("Consumer secret")
 	}
-	public var idPlaceholder: String { status?.clientId ?? "Consumer key" }
-	public var saveTitle: String { prompt.connected || replacing ? "Save" : "Save and connect" }
+	public var idPlaceholder: String { status?.clientId ?? L10n.tr("Consumer key") }
+	public var saveTitle: String { prompt.connected || replacing ? L10n.tr("Save") : L10n.tr("Save and connect") }
 
 	/// Whether saving carries on to the sign-in: only for a tool that is not connected yet.
 	public var connectsAfterSave: Bool { !prompt.connected }
@@ -105,7 +112,7 @@ public final class OwnAppStore: Identifiable {
 			error = nil
 		} catch {
 			// The form still works without the callback address; say why it is missing.
-			self.error = (error as? SettingsError)?.message ?? "Couldn't load the app."
+			self.error = (error as? SettingsError)?.message ?? L10n.tr("Couldn't load the app.")
 		}
 	}
 
@@ -121,7 +128,7 @@ public final class OwnAppStore: Identifiable {
 			clientSecret = ""
 			didSave = true
 		} catch {
-			self.error = (error as? SettingsError)?.message ?? "Couldn't save the \(providerName) app."
+			self.error = (error as? SettingsError)?.message ?? L10n.tr("Couldn't save the {{name}} app.", ["name": providerName])
 		}
 	}
 
@@ -135,7 +142,7 @@ public final class OwnAppStore: Identifiable {
 			clientSecret = ""
 			didRemove = true
 		} catch {
-			self.error = (error as? SettingsError)?.message ?? "Couldn't remove the \(providerName) app."
+			self.error = (error as? SettingsError)?.message ?? L10n.tr("Couldn't remove the {{name}} app.", ["name": providerName])
 		}
 	}
 }

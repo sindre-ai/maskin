@@ -1,3 +1,4 @@
+import MaskinCore
 import MaskinDesign
 import MaskinUI
 import SwiftUI
@@ -39,9 +40,9 @@ struct JumpToLatest: View {
 
 	static func accessibilityLabel(unseen: Int) -> String {
 		switch unseen {
-		case 0: "Jump to latest"
-		case 1: "Jump to latest, 1 new message"
-		default: "Jump to latest, \(unseen) new messages"
+		case 0: L10n.tr("Jump to latest")
+		case 1: L10n.tr("Jump to latest, 1 new message")
+		default: L10n.tr("Jump to latest, {{count}} new messages", ["count": String(unseen)])
 		}
 	}
 }

@@ -3,7 +3,26 @@ import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
 import { cn } from '@/lib/cn'
+import i18n from '@/lib/i18n'
 import { Check, Plus } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
+
+/** The wording key of each scope the Drive connect asks for, so the label and the description follow the language. */
+const SCOPE_KEYS: Record<string, string> = {
+	'https://www.googleapis.com/auth/drive': 'tools.drive.scope.drive',
+}
+
+/** What a Drive scope is called, in the reader's language. A scope without wording keeps the label it came with. */
+export function driveScopeLabel(scope: string, fallback: string): string {
+	const key = SCOPE_KEYS[scope]
+	return key ? i18n.t(`area:${key}.label`) : fallback
+}
+
+/** What a Drive scope powers, as the tail of a sentence. Empty for a scope without wording. */
+export function driveScopeDescription(scope: string): string {
+	const key = SCOPE_KEYS[scope]
+	return key ? i18n.t(`area:${key}.description`) : ''
+}
 
 export type ScopeState = 'granted' | 'missing'
 
@@ -18,6 +37,7 @@ export function ScopeChip({
 	sublabel: string
 	state: ScopeState
 }) {
+	const { t } = useTranslation('area')
 	const granted = state === 'granted'
 	return (
 		<li
@@ -25,7 +45,9 @@ export function ScopeChip({
 				'flex items-start gap-2 rounded-md border p-2',
 				granted ? 'border-success/30 bg-success/5' : 'border-warning/30 bg-warning/5 text-warning',
 			)}
-			aria-label={`${label}, ${granted ? 'granted' : 'not granted'}`}
+			aria-label={t(granted ? 'tools.drive.scope_granted_aria' : 'tools.drive.scope_missing_aria', {
+				label,
+			})}
 			data-state={granted ? 'granted' : 'is-missing'}
 		>
 			<div
@@ -42,7 +64,7 @@ export function ScopeChip({
 					{label}
 				</p>
 				<p className="font-mono text-[10px] text-muted-foreground">
-					{granted ? sublabel : 'not granted'}
+					{granted ? sublabel : t('tools.drive.not_granted')}
 				</p>
 			</div>
 		</li>

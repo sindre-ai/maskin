@@ -28,17 +28,18 @@ public struct ChatQuestionCardStatus: Sendable, Equatable {
 
 	/// The line after a refused tap on a card somebody answered first.
 	public static func answeredFirst(by note: ChatQuestionState.Note?) -> String {
-		if note?.byViewer == true { return "You already answered this." }
+		if note?.byViewer == true { return L10n.tr("You already answered this.") }
 		let name = note?.actorName ?? ""
-		return "\(name.isEmpty ? "Someone" : name) already answered. Your pick wasn't sent."
+		return L10n.tr(
+			"{{name}} already answered. Your pick wasn't sent.", ["name": name.isEmpty ? L10n.tr("Someone") : name])
 	}
 
 	/// The line after a refused tap on a card closed with no answer.
-	public static let noLongerNeededRefusal = "No longer needed. Your pick wasn't sent."
+	public static var noLongerNeededRefusal: String { L10n.tr("No longer needed. Your pick wasn't sent.") }
 
 	/// The warning for a send that failed: no connection, or the server said no.
 	public static func failureText(for error: any Error) -> String {
 		(error as? ChatsError)?.status == nil
-			? "Couldn't send. Check your connection." : "Couldn't send. Try again."
+			? L10n.tr("Couldn't send. Check your connection.") : L10n.tr("Couldn't send. Try again.")
 	}
 }

@@ -7,6 +7,7 @@ import {
 	type GroupLevels,
 	api,
 } from '../lib/api'
+import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 
 export function useIntegrations(workspaceId: string) {
@@ -186,7 +187,7 @@ export function useLinkGithubInstallation(workspaceId: string) {
 		mutationFn: (installationId: string) =>
 			api.integrations.githubLink(workspaceId, installationId),
 		onSuccess: () => {
-			toast.success('GitHub organization added to this workspace')
+			toast.success(i18n.t('leftovers:sweep.toast.githubOrgAdded'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 			queryClient.invalidateQueries({
 				queryKey: queryKeys.integrations.githubLinkable(workspaceId),
@@ -214,7 +215,7 @@ export function useSelectGithubInstallation(workspaceId: string) {
 		}: { integrationId: string; installationId: string }) =>
 			api.integrations.githubSelectInstallation(workspaceId, integrationId, installationId),
 		onSuccess: () => {
-			toast.success('GitHub organization connected')
+			toast.success(i18n.t('leftovers:sweep.toast.githubOrgConnected'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 			queryClient.invalidateQueries({
 				queryKey: queryKeys.integrations.githubLinkable(workspaceId),
@@ -229,7 +230,7 @@ export function useCompleteIntegration(workspaceId: string) {
 		mutationFn: ({ id, secret }: { id: string; secret: string }) =>
 			api.integrations.complete(id, workspaceId, secret),
 		onSuccess: () => {
-			toast.success('Integration connected')
+			toast.success(i18n.t('leftovers:sweep.toast.integrationConnected'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 		},
 	})
@@ -253,7 +254,7 @@ export function useDisconnectIntegration(workspaceId: string) {
 	return useMutation({
 		mutationFn: (id: string) => api.integrations.disconnect(id, workspaceId),
 		onSuccess: () => {
-			toast.success('Integration disconnected')
+			toast.success(i18n.t('leftovers:sweep.toast.integrationDisconnected'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 			queryClient.invalidateQueries({
 				queryKey: queryKeys.integrations.githubLinkable(workspaceId),
@@ -366,7 +367,7 @@ export function useUpdateCredential(workspaceId: string, integrationId: string) 
 			siteSubstitution?: { query: boolean; body: boolean }
 		}) => api.integrations.updateCredential(integrationId, workspaceId, body),
 		onSuccess: () => {
-			toast.success('Credential updated')
+			toast.success(i18n.t('leftovers:sweep.toast.credentialUpdated'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 		},
 	})
@@ -383,7 +384,7 @@ export function useRemoveCredential(workspaceId: string) {
 		meta: { handlesOwnErrors: true },
 		mutationFn: (integrationId: string) => api.integrations.remove(integrationId, workspaceId),
 		onSuccess: () => {
-			toast.success('Credential removed')
+			toast.success(i18n.t('leftovers:sweep.toast.credentialRemoved'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 		},
 	})
@@ -422,7 +423,7 @@ export function useSetAgentGrant(workspaceId: string, integrationId: string) {
 		workspaceId,
 		(v: { actorId: string; access: AgentGrantAccess; groupLevels?: GroupLevels | null }) =>
 			api.integrations.setGrant(integrationId, workspaceId, v.actorId, v.access, v.groupLevels),
-		'Agent access updated',
+		i18n.t('leftovers:sweep.toast.agentAccessUpdated'),
 	)
 }
 
@@ -434,7 +435,8 @@ export function useSetIntegrationOwner(workspaceId: string, integrationId: strin
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 		},
-		onError: (err: Error) => toast.error(err.message || 'Could not save the owner'),
+		onError: (err: Error) =>
+			toast.error(err.message || i18n.t('leftovers:sweep.toast.ownerSaveFailed')),
 	})
 }
 
@@ -442,7 +444,7 @@ export function useRemoveAgentGrant(workspaceId: string, integrationId: string) 
 	return useGrantMutation(
 		workspaceId,
 		(actorId: string) => api.integrations.removeGrant(integrationId, workspaceId, actorId),
-		'Agent access removed',
+		i18n.t('leftovers:sweep.toast.agentAccessRemoved'),
 	)
 }
 
@@ -450,7 +452,7 @@ export function useRemoveChatGrant(workspaceId: string, integrationId: string) {
 	return useGrantMutation(
 		workspaceId,
 		(grantId: string) => api.integrations.removeChatGrant(integrationId, workspaceId, grantId),
-		'Chat access removed',
+		i18n.t('leftovers:sweep.toast.chatAccessRemoved'),
 	)
 }
 
@@ -462,7 +464,7 @@ export function useSetDefaultAgentAccess(workspaceId: string, integrationId: str
 			typeof v === 'string'
 				? api.integrations.setDefaultAccess(integrationId, workspaceId, v)
 				: api.integrations.setDefaultAccess(integrationId, workspaceId, v.access, v.groupLevels),
-		'Default access updated',
+		i18n.t('leftovers:sweep.toast.defaultAccessUpdated'),
 	)
 }
 
@@ -485,7 +487,7 @@ export function useCreateCustomMcpServer(workspaceId: string) {
 		mutationFn: (input: { name: string; server: CustomMcpServerSpec }) =>
 			api.customMcpServers.create(workspaceId, input),
 		onSuccess: () => {
-			toast.success('Tool server added')
+			toast.success(i18n.t('leftovers:sweep.toast.toolServerAdded'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 		},
 	})
@@ -498,7 +500,7 @@ export function useUpdateCustomMcpServer(workspaceId: string, id: string) {
 		mutationFn: (input: { name: string; server: CustomMcpServerSpec }) =>
 			api.customMcpServers.update(id, workspaceId, input),
 		onSuccess: () => {
-			toast.success('Tool server saved')
+			toast.success(i18n.t('leftovers:sweep.toast.toolServerSaved'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 		},
 	})
@@ -510,7 +512,7 @@ export function useRemoveCustomMcpServer(workspaceId: string) {
 	return useMutation({
 		mutationFn: (id: string) => api.integrations.disconnect(id, workspaceId),
 		onSuccess: () => {
-			toast.success('Tool server removed')
+			toast.success(i18n.t('leftovers:sweep.toast.toolServerRemoved'))
 			queryClient.invalidateQueries({ queryKey: queryKeys.integrations.all(workspaceId) })
 		},
 	})

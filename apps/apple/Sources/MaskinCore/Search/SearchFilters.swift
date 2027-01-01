@@ -13,11 +13,11 @@ public enum SearchStatus: String, Sendable, Equatable, Hashable, CaseIterable, I
 	/// The word on the sheet, as on the web.
 	public var title: String {
 		switch self {
-		case .needsYou: "Needs you"
-		case .inProgress: "In progress"
-		case .new: "New"
-		case .done: "Done"
-		case .archived: "Archived"
+		case .needsYou: L10n.tr("Needs you")
+		case .inProgress: L10n.tr("In progress")
+		case .new: L10n.tr("New")
+		case .done: L10n.tr("Done")
+		case .archived: L10n.tr("Archived")
 		}
 	}
 }
@@ -30,10 +30,10 @@ public enum SearchUpdated: String, Sendable, Equatable, Hashable, CaseIterable, 
 
 	public var title: String {
 		switch self {
-		case .any: "Any time"
-		case .day: "Past day"
-		case .week: "Past week"
-		case .month: "Past month"
+		case .any: L10n.tr("Any time")
+		case .day: L10n.tr("Past day")
+		case .week: L10n.tr("Past week")
+		case .month: L10n.tr("Past month")
 		}
 	}
 
@@ -58,9 +58,9 @@ public enum SearchSort: String, Sendable, Equatable, Hashable, CaseIterable, Ide
 
 	public var title: String {
 		switch self {
-		case .relevance: "Relevance"
-		case .recent: "Recently updated"
-		case .az: "A to Z"
+		case .relevance: L10n.tr("Relevance")
+		case .recent: L10n.tr("Recently updated")
+		case .az: L10n.tr("A to Z")
 		}
 	}
 }

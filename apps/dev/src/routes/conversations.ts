@@ -86,6 +86,7 @@ import {
 	threadListItemSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { withDeviceLanguages } from '../lib/person-language'
 import { withViaMetadata } from '../lib/request-via'
 import { serialize } from '../lib/serialize'
 import { serializeMessage } from '../lib/serialize-message'
@@ -763,7 +764,11 @@ app.openapi(createConversationRoute, (async (c) => {
 						actorId: callerId,
 						content: body.initial_message,
 						metadata: withViaMetadata(
-							stripServerOwnedMetadata(body.initial_message_metadata) ?? null,
+							withDeviceLanguages(
+								stripServerOwnedMetadata(body.initial_message_metadata) ?? null,
+								c.req.header('accept-language'),
+								c.get('actorType'),
+							),
 						),
 					})
 					.returning()
@@ -2088,7 +2093,13 @@ app.openapi(postMessageRoute, (async (c) => {
 	// end-of-turn output. A client (or an agent via the MCP tool) must not be
 	// able to claim them — the frontend reconciles its optimistic bubble
 	// against `source`, so a forged one would strand that bubble forever.
-	const metadata = withViaMetadata(stripServerOwnedMetadata(body.metadata, { callerType }) ?? null)
+	const metadata = withViaMetadata(
+		withDeviceLanguages(
+			stripServerOwnedMetadata(body.metadata, { callerType }) ?? null,
+			c.req.header('accept-language'),
+			callerType,
+		),
+	)
 
 	// A model named for the session this message starts: refused here, in plain words, for every
 	// agent it would wake, before the message exists.
@@ -2125,6 +2136,7 @@ app.openapi(postMessageRoute, (async (c) => {
 			originMessageId: turnMessageId,
 			source: 'post',
 			contentLength: body.content.length,
+			content: body.content,
 		})
 		shareReplyDigest(db, {
 			conversationId: id,

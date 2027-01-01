@@ -30,7 +30,7 @@ struct RunAgentSheet: View {
 			.toolbar {
 				ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
 				ToolbarItem(placement: .confirmationAction) {
-					Button("Run") { Task { await run() } }.disabled(isRunning)
+					Button(L10n.tr("agent.run.start")) { Task { await run() } }.disabled(isRunning)
 				}
 			}
 			.overlay { if isRunning { ProgressView() } }

@@ -18,6 +18,8 @@ export interface BillingPerson {
 	name: string
 	/** Null when the person has no address on file. */
 	email: string | null
+	/** The person's saved language (null for the device's). The plan-used-up mail is written in it. */
+	language?: string | null
 }
 
 /** The billing owner (when a person), then the human owners and admins, each listed once. */
@@ -39,7 +41,12 @@ export async function loadBillingPeople(
 	}
 	if (ws?.billingOwnerId) {
 		const [owner] = await db
-			.select({ actorId: actors.id, email: actors.email, name: actors.name })
+			.select({
+				actorId: actors.id,
+				email: actors.email,
+				name: actors.name,
+				language: actors.language,
+			})
 			.from(actors)
 			.where(and(eq(actors.id, ws.billingOwnerId), eq(actors.type, 'human')))
 			.limit(1)
@@ -50,6 +57,7 @@ export async function loadBillingPeople(
 			actorId: actors.id,
 			email: actors.email,
 			name: actors.name,
+			language: actors.language,
 			role: workspaceMembers.role,
 		})
 		.from(workspaceMembers)
@@ -64,6 +72,7 @@ export async function loadBillingPeople(
 		// Owners before admins, then a stable order, so the same people are told each time.
 		.orderBy(desc(workspaceMembers.role), asc(actors.id))
 		.limit(MAX_BILLING_PEOPLE + 1)
-	for (const a of admins) add({ actorId: a.actorId, name: a.name, email: a.email })
+	for (const a of admins)
+		add({ actorId: a.actorId, name: a.name, email: a.email, language: a.language })
 	return people
 }

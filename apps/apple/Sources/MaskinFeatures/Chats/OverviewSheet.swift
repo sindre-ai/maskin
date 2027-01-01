@@ -44,7 +44,7 @@ struct OverviewSheet: View {
 			VStack(spacing: 0) {
 				Picker("Overview", selection: $tab) {
 					ForEach(OverviewTab.allCases) { tab in
-						Text("\(tab.title) \(count(tab))").tag(tab)
+						Text(verbatim: "\(L10n.tr(tab.title)) \(count(tab))").tag(tab)
 					}
 				}
 				.pickerStyle(.segmented)

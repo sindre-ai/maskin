@@ -90,7 +90,7 @@ struct LiveCallSummaryCard: View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s9) {
 			header
 			VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-				Text(summary.title.isEmpty ? "Live meeting" : summary.title)
+				Text(summary.title.isEmpty ? L10n.tr("Live meeting") : summary.title)
 					.maskinText(.headline).foregroundStyle(MaskinColor.ink)
 					.fixedSize(horizontal: false, vertical: true)
 				if let when = Self.whenText(start: summary.startedAt, end: summary.endedAt) {
@@ -100,9 +100,9 @@ struct LiveCallSummaryCard: View {
 			if let closing = summary.closing {
 				Text(closing).maskinText(.subhead).foregroundStyle(MaskinColor.ink2).lineLimit(4)
 			}
-			checks("Decided", summary.decided)
+			checks(L10n.tr("Decided"), summary.decided)
 			created
-			checks("Next", summary.next)
+			checks(L10n.tr("Next"), summary.next)
 			notDone
 			if transcript != nil {
 				Button {
@@ -156,7 +156,7 @@ struct LiveCallSummaryCard: View {
 	@ViewBuilder private var created: some View {
 		if !summary.created.isEmpty {
 			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-				MonoLabel("Created · \(summary.created.count)")
+				MonoLabel(L10n.tr("Created · {{count}}", ["count": String(summary.created.count)]))
 				FlowLayout(spacing: MaskinSpace.s4) {
 					ForEach(Array(summary.created.enumerated()), id: \.offset) { _, object in chip(object) }
 				}
@@ -184,7 +184,7 @@ struct LiveCallSummaryCard: View {
 	@ViewBuilder private var notDone: some View {
 		if !summary.notDone.isEmpty {
 			VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-				MonoLabel("Not done · \(summary.notDone.count)")
+				MonoLabel(L10n.tr("Not done · {{count}}", ["count": String(summary.notDone.count)]))
 				ForEach(Array(summary.notDone.enumerated()), id: \.offset) { _, item in
 					Text(item).maskinText(.subhead).foregroundStyle(MaskinColor.ink3)
 						.fixedSize(horizontal: false, vertical: true)
@@ -197,9 +197,11 @@ struct LiveCallSummaryCard: View {
 	/// "Tue 14:02 to 15:02"; just the start when the end is unknown.
 	static func whenText(start: Date?, end: Date?) -> String? {
 		guard let start else { return nil }
-		let day = start.formatted(.dateTime.weekday(.abbreviated))
-		let from = start.formatted(.dateTime.hour().minute())
+		let day = UIFormat.date(start, .dateTime.weekday(.abbreviated))
+		let from = UIFormat.date(start, .dateTime.hour().minute())
 		guard let end else { return "\(day) \(from)" }
-		return "\(day) \(from) to \(end.formatted(.dateTime.hour().minute()))"
+		return L10n.tr(
+			"{{day}} {{from}} to {{to}}",
+			["day": day, "from": from, "to": UIFormat.date(end, .dateTime.hour().minute())])
 	}
 }

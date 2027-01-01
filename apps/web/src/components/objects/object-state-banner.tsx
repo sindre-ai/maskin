@@ -10,20 +10,34 @@ import { useSession } from '@/hooks/use-sessions'
 import type { ObjectResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatDurationCoarse } from '@/lib/format-duration'
+import i18n from '@/lib/i18n'
 import { toPopoverResult } from '@/lib/object-work-state-result'
 import { type WorkState, formatAge } from '@/lib/work-state'
 import { Link } from '@tanstack/react-router'
 import { Check, CircleHelp, Clock, MessageCircleQuestion } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 /** The visible word for each state, on the chip and as the banner's lead. */
 export const WORK_STATE_WORD: Record<WorkState | 'unknown', string> = {
-	working: 'Working',
-	waiting: 'Waiting on a person',
-	stalled: 'Stalled',
-	idle: 'Idle',
-	done: 'Done',
-	unknown: 'Unknown',
+	get working() {
+		return i18n.t('objects:workState.working')
+	},
+	get waiting() {
+		return i18n.t('objects:workState.waiting')
+	},
+	get stalled() {
+		return i18n.t('objects:workState.stalled')
+	},
+	get idle() {
+		return i18n.t('objects:workState.idle')
+	},
+	get done() {
+		return i18n.t('objects:workState.done')
+	},
+	get unknown() {
+		return i18n.t('objects:workState.unknown')
+	},
 }
 
 const DOT: Record<WorkState | 'unknown', string> = {
@@ -56,7 +70,10 @@ const BANNER_SURFACE: Record<WorkState | 'unknown', string> = {
 }
 
 function ariaLabel(state: WorkState | 'unknown', line: string | null): string {
-	return `Work state: ${WORK_STATE_WORD[state].toLowerCase()}.${line ? ` ${line}.` : ''}`
+	return i18n.t('objects:workState.aria', {
+		state: WORK_STATE_WORD[state].toLowerCase(),
+		line: line ? ` ${line}.` : '',
+	})
 }
 
 /**
@@ -76,6 +93,7 @@ export function WorkStateChip({
 	workState: ObjectWorkState
 	onRetry?: () => void
 }) {
+	const { t } = useTranslation('objects')
 	if (workState.status === 'loading') return null
 	const state: WorkState | 'unknown' = workState.result?.state ?? 'unknown'
 	const line = workState.result?.line ?? null
@@ -101,7 +119,7 @@ export function WorkStateChip({
 					object={object}
 					workspaceId={workspaceId}
 					className={cn(chipClass, 'text-xs leading-[inherit] hover:opacity-90')}
-					ariaLabel={`${ariaLabel(state, line)} Show details`}
+					ariaLabel={`${ariaLabel(state, line)} ${t('workState.showDetails')}`}
 				>
 					{face}
 				</WorkStatePopover>
@@ -116,7 +134,7 @@ export function WorkStateChip({
 					onClick={onRetry}
 					className="text-[11.5px] font-semibold text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					Retry
+					{t('workState.retry')}
 				</button>
 			)}
 		</span>
@@ -164,6 +182,7 @@ const MAX_RUNNING_ROWS = 3
 
 /** One running task under a bet banner: agent, task, how long, and its own Open session. */
 function RunningTaskRow({ task, workspaceId }: { task: ObjectResponse; workspaceId: string }) {
+	const { t } = useTranslation('objects')
 	const agent = useSessionAgent(task.activeSessionId, workspaceId)
 	const time = useDuration(agent.startedAt, formatDurationCoarse)
 	return (
@@ -177,18 +196,18 @@ function RunningTaskRow({ task, workspaceId }: { task: ObjectResponse; workspace
 					className="size-5 shrink-0 text-[8.5px]"
 				/>
 			)}
-			<span className="shrink-0 font-semibold">{agent.name ?? 'Agent'}</span>
+			<span className="shrink-0 font-semibold">{agent.name ?? t('workState.agent')}</span>
 			<Link
 				to="/$workspaceId/objects/$objectId"
 				params={{ workspaceId, objectId: task.id }}
 				className="min-w-0 flex-1 truncate text-muted-foreground hover:text-foreground hover:underline"
 			>
-				{task.title ?? 'Untitled'}
+				{task.title ?? t('workState.untitled')}
 			</Link>
 			{time && <span className="shrink-0 text-muted-foreground">{time}</span>}
 			{task.activeSessionId && (
 				<SessionLink sessionId={task.activeSessionId} workspaceId={workspaceId}>
-					Open session
+					{t('workState.openSession')}
 				</SessionLink>
 			)}
 		</li>
@@ -250,6 +269,7 @@ export function ObjectStateBanner({
 	onAnswer,
 	askForUpdateSlot,
 }: ObjectStateBannerProps) {
+	const { t } = useTranslation('objects')
 	const isBet = object.type === 'bet'
 	const { data: actors } = useActors(workspaceId)
 	const agent = useSessionAgent(object.activeSessionId, workspaceId)
@@ -281,7 +301,10 @@ export function ObjectStateBanner({
 	const queued = !isBet && state === 'idle' && line === 'Queued'
 	const agentName = agent.name ?? driverName
 	const sinceMs = object.updatedAt ? Date.now() - Date.parse(object.updatedAt) : null
-	const ago = sinceMs !== null && !Number.isNaN(sinceMs) ? `${formatAge(sinceMs)} ago` : null
+	const ago =
+		sinceMs !== null && !Number.isNaN(sinceMs)
+			? t('workState.ago', { age: formatAge(sinceMs) })
+			: null
 
 	let lead: string = WORK_STATE_WORD[state]
 	let text: string | null = null
@@ -289,8 +312,8 @@ export function ObjectStateBanner({
 	let rows: ReactNode = null
 
 	if (state === 'unknown') {
-		lead = 'Work state unknown'
-		text = "Couldn't read the sessions."
+		lead = t('workState.unknownLead')
+		text = t('workState.unknownText')
 		actions = (
 			<Button
 				size="sm"
@@ -298,38 +321,46 @@ export function ObjectStateBanner({
 				onClick={workState.retry}
 				className="h-7 shrink-0 rounded-lg px-3 text-[12px] font-semibold"
 			>
-				Retry
+				{t('workState.retry')}
 			</Button>
 		)
 	} else if (state === 'working') {
 		if (isBet) {
 			const running = result?.byState?.working ?? []
-			lead = `${running.length} ${running.length === 1 ? 'task' : 'tasks'} running`
-			const runningTasks = workState.tasks.filter((t) => running.some((r) => r.id === t.id))
+			lead = t('workState.tasksRunning', { count: running.length })
+			const runningTasks = workState.tasks.filter((task) => running.some((r) => r.id === task.id))
 			const hidden = runningTasks.length - MAX_RUNNING_ROWS
 			rows = (
 				<ul className="mt-2 space-y-1.5">
 					{runningTasks.slice(0, MAX_RUNNING_ROWS).map((task) => (
 						<RunningTaskRow key={task.id} task={task} workspaceId={workspaceId} />
 					))}
-					{hidden > 0 && <li className="text-[12px] text-muted-foreground">+ {hidden} more</li>}
+					{hidden > 0 && (
+						<li className="text-[12px] text-muted-foreground">
+							{t('workState.more', { count: hidden })}
+						</li>
+					)}
 				</ul>
 			)
 		} else {
-			lead = `${agent.name ?? 'Agent'} working`
+			lead = t('workState.agentWorking', { name: agent.name ?? t('workState.agent') })
 			text =
-				[time ? `started ${time} ago` : null, agent.activity].filter(Boolean).join(' · ') || null
+				[time ? t('workState.startedAgo', { time }) : null, agent.activity]
+					.filter(Boolean)
+					.join(' · ') || null
 			if (object.activeSessionId) {
 				actions = (
 					<SessionLink sessionId={object.activeSessionId} workspaceId={workspaceId}>
-						Open session
+						{t('workState.openSession')}
 					</SessionLink>
 				)
 			}
 		}
 	} else if (state === 'waiting') {
 		if (ask) {
-			lead = ask.actorName ? `${ask.actorName} asks` : 'Open question'
+			lead = ask.actorName
+				? t('workState.asks', { name: ask.actorName })
+				: t('workState.openQuestion')
 			text = ask.text
 			actions = (
 				<Button
@@ -338,19 +369,19 @@ export function ObjectStateBanner({
 					className="h-7 shrink-0 rounded-lg px-3 text-[12px] font-semibold"
 					data-ask-answer
 				>
-					Answer it
+					{t('workState.answerIt')}
 				</Button>
 			)
 		} else if (isBet) {
-			text = line ? `${line} needs a decision.` : 'A task needs a decision.'
+			text = line ? t('workState.needsDecision', { line }) : t('workState.taskNeedsDecision')
 		} else {
 			text = object.activeSessionId
-				? `${agentName ?? 'The agent'} is waiting for a reply in its session.`
-				: 'A decision is open on this task.'
+				? t('workState.waitingForReply', { name: agentName ?? t('workState.theAgent') })
+				: t('workState.decisionOpen')
 			if (object.activeSessionId) {
 				actions = (
 					<SessionLink sessionId={object.activeSessionId} workspaceId={workspaceId}>
-						Open session
+						{t('workState.openSession')}
 					</SessionLink>
 				)
 			}
@@ -358,38 +389,45 @@ export function ObjectStateBanner({
 	} else if (state === 'stalled') {
 		if (isBet) {
 			const n = result?.byState?.stalled.length ?? 0
-			text = `${line ?? 'Silent'}. ${n} claimed ${n === 1 ? 'task has' : 'tasks have'} no update.`
+			text = t('workState.stalledBet', { line: line ?? t('workState.silent'), count: n })
 		} else {
 			const quiet = result?.stalledMs != null ? formatAge(result.stalledMs) : null
 			text =
 				line === 'Last session failed'
-					? `${agentName ? `${agentName}'s` : 'The'} last session failed. No update since.`
-					: `${agentName ? `${agentName} claimed this` : 'Claimed'}${quiet ? ` ${quiet} ago` : ''}. No update since.`
+					? agentName
+						? t('workState.lastFailedNamed', { name: agentName })
+						: t('workState.lastFailed')
+					: t('workState.claimedNoUpdate', {
+							who: agentName
+								? t('workState.claimedBy', { name: agentName })
+								: t('workState.claimed'),
+							ago: quiet ? ` ${t('workState.ago', { age: quiet })}` : '',
+						})
 			if (object.last_session) {
 				actions = (
 					<SessionLink sessionId={object.last_session.id} workspaceId={workspaceId}>
-						Open last session
+						{t('workState.openLastSession')}
 					</SessionLink>
 				)
 			}
 		}
 	} else if (state === 'done') {
 		text = isBet
-			? `All ${result?.total ?? 0} tasks are done.${ago ? ` Finished ${ago}.` : ''}`
-			: `${agentName ? `${agentName} finished` : 'Finished'}${ago ? ` ${ago}` : ''}`
+			? t('workState.allDone', { count: result?.total ?? 0 }) +
+				(ago ? ` ${t('workState.finishedAgo', { ago })}` : '')
+			: (agentName ? t('workState.finishedBy', { name: agentName }) : t('workState.finished')) +
+				(ago ? ` ${ago}` : '')
 	} else if (queued) {
-		lead = 'Queued'
-		text = `${agentName ?? 'The agent'} accepted, waiting for a free runner`
+		lead = t('workState.queued')
+		text = t('workState.acceptedWaiting', { name: agentName ?? t('workState.theAgent') })
 	} else if (isBet) {
-		text =
-			line === 'No tasks yet'
-				? 'This bet has no tasks yet, so no agent is working on it.'
-				: 'No task is running right now.'
+		text = line === 'No tasks yet' ? t('workState.betNoTasks') : t('workState.noTaskRunning')
 	} else {
 		text =
 			object.status === 'backlog' || object.status === 'todo'
-				? `Nobody has claimed this yet.${driverName ? ` ${driverName} is the driver.` : ''}`
-				: 'No session is running right now.'
+				? t('workState.nobodyClaimed') +
+					(driverName ? ` ${t('workState.isTheDriver', { name: driverName })}` : '')
+				: t('workState.noSession')
 	}
 
 	return (

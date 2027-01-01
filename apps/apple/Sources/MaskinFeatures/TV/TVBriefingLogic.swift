@@ -70,12 +70,19 @@ public enum TVFlowsHeader {
 	/// The line under the Flows title, from the loaded flows: "4 flows · 2 need you".
 	public static func subtitle(for flows: [LoopSummary]) -> String? {
 		guard !flows.isEmpty else { return nil }
-		let count = flows.count == 1 ? "1 flow" : "\(flows.count) flows"
 		let waiting = flows.filter { $0.waitingCount > 0 }.count
+		let slots = ["count": String(flows.count), "waiting": String(waiting)]
+		let one = flows.count == 1
 		switch waiting {
-		case 0: return "\(count) · nothing needs you"
-		case 1: return "\(count) · 1 needs you"
-		default: return "\(count) · \(waiting) need you"
+		case 0:
+			return one
+				? L10n.tr("1 flow · nothing needs you")
+				: L10n.tr("{{count}} flows · nothing needs you", slots)
+		case 1:
+			return one
+				? L10n.tr("1 flow · 1 needs you")
+				: L10n.tr("{{count}} flows · 1 needs you", slots)
+		default: return L10n.tr("{{count}} flows · {{waiting}} need you", slots)
 		}
 	}
 }

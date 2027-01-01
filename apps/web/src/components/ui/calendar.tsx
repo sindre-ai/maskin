@@ -4,6 +4,8 @@ import { type DayButton, DayPicker, getDefaultClassNames } from 'react-day-picke
 
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
+import { getUiLanguage, uiLocale } from '@/lib/ui-language'
+import { da } from 'date-fns/locale/da'
 
 function Calendar({
 	className,
@@ -18,10 +20,13 @@ function Calendar({
 	buttonVariant?: React.ComponentProps<typeof Button>['variant']
 }) {
 	const defaultClassNames = getDefaultClassNames()
+	// Danish: Danish month and day names, and the week starts on Monday.
+	const danish = getUiLanguage() === 'da'
 
 	return (
 		<DayPicker
 			showOutsideDays={showOutsideDays}
+			{...(danish ? { locale: da, weekStartsOn: 1 as const } : {})}
 			className={cn(
 				'bg-background group/calendar p-3 [--cell-size:2rem] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent',
 				String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
@@ -30,7 +35,7 @@ function Calendar({
 			)}
 			captionLayout={captionLayout}
 			formatters={{
-				formatMonthDropdown: (date) => date.toLocaleString('default', { month: 'short' }),
+				formatMonthDropdown: (date) => date.toLocaleString(uiLocale('default'), { month: 'short' }),
 				...formatters,
 			}}
 			classNames={{
@@ -152,7 +157,7 @@ function CalendarDayButton({
 			ref={ref}
 			variant="ghost"
 			size="icon"
-			data-day={day.date.toLocaleDateString()}
+			data-day={day.date.toLocaleDateString(uiLocale())}
 			data-selected-single={
 				modifiers.selected &&
 				!modifiers.range_start &&

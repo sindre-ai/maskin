@@ -4,6 +4,7 @@ import { WhyList } from '@/components/why/why-list'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useWorkspace } from '@/lib/workspace-context'
 import { createFileRoute } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 export const Route = createFileRoute('/_authed/$workspaceId/why/')({
 	component: WhyListPage,
@@ -12,14 +13,12 @@ export const Route = createFileRoute('/_authed/$workspaceId/why/')({
 
 /** Recent gate decisions. */
 function WhyListPage() {
+	const { t } = useTranslation('leftovers')
 	const { workspaceId } = useWorkspace()
-	useDocumentTitle('Why did this go out')
+	useDocumentTitle(t('home.why.title'))
 	return (
 		<div className="mx-auto flex w-full max-w-3xl flex-col px-4 py-6">
-			<SettingsPageTitle
-				title="Why did this go out"
-				subtitle="Every decision the gate made, with the record behind it."
-			/>
+			<SettingsPageTitle title={t('home.why.title')} subtitle={t('home.why.listSubtitle')} />
 			<WhyList workspaceId={workspaceId} />
 		</div>
 	)

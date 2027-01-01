@@ -95,7 +95,7 @@ struct AttachmentChip: View {
 				Button("Retry", action: onRetry).font(ComposerChipStyle.label).buttonStyle(.maskinPressed)
 					.foregroundStyle(MaskinColor.ink)
 			}
-			if !readOnly { ChipRemoveButton(label: "Remove \(draft.name)", action: onRemove) }
+			if !readOnly { ChipRemoveButton(label: L10n.tr("Remove {{name}}", ["name": draft.name]), action: onRemove) }
 		}
 		.padding(.leading, MaskinSpace.s6)
 		.padding(.trailing, readOnly ? MaskinSpace.s6 : 0)
@@ -159,8 +159,9 @@ private struct UploadBar: View {
 		.padding(.horizontal, MaskinSpace.s6)
 		.padding(.bottom, MaskinSpace.s2)
 		.accessibilityElement()
-		.accessibilityLabel("Uploading \(label)")
-		.accessibilityValue("\(Int((min(max(fraction, 0), 1) * 100).rounded())) percent")
+		.accessibilityLabel(L10n.tr("Uploading {{name}}", ["name": label]))
+		.accessibilityValue(
+			L10n.tr("{{percent}} percent", ["percent": String(Int((min(max(fraction, 0), 1) * 100).rounded()))]))
 	}
 }
 
@@ -175,7 +176,7 @@ struct MentionChip: View {
 				.foregroundStyle(MaskinColor.ink3).accessibilityHidden(true)
 			Text(mention.name).font(ComposerChipStyle.label).foregroundStyle(MaskinColor.ink2).lineLimit(1)
 			if let onRemove {
-				ChipRemoveButton(label: "Remove mention of \(mention.name)", action: onRemove)
+				ChipRemoveButton(label: L10n.tr("Remove mention of {{name}}", ["name": mention.name]), action: onRemove)
 			}
 		}
 		.padding(.leading, MaskinSpace.s6)
