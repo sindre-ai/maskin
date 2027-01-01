@@ -7,6 +7,8 @@ import SwiftUI
 enum WatchRoute: Hashable {
 	case decisions
 	case conversation
+	/// An earlier chat opened from the Chats list: its last answer, and Reply into the same chat.
+	case openedChat
 	/// The watch listening by itself, then tap to talk when the line is weak.
 	case listening
 }
@@ -225,8 +227,8 @@ private struct WatchAnswer: View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: MaskinSpace.s5) {
 				HStack(spacing: MaskinSpace.gapDefault) {
-					WatchTile(name: "Chief of Staff")
-					Text("Chief of Staff").font(WatchType.name()).foregroundStyle(MaskinColor.ink).lineLimit(1)
+					WatchTile(name: conversation.agentName)
+					Text(conversation.agentName).font(WatchType.name()).foregroundStyle(MaskinColor.ink).lineLimit(1)
 				}
 				Text(WatchConversation.stateLabel(speaking: speaker.isSpeaking, muted: muted, speechAllowed: speechAllowed))
 					.font(WatchType.microMono()).tracking(0.8)
@@ -247,7 +249,7 @@ private struct WatchAnswer: View {
 
 	@ViewBuilder
 	private var controls: some View {
-		WatchDictate(accessibility: "Reply to Chief of Staff", send: conversation.ask) {
+		WatchDictate(accessibility: "Reply to \(conversation.agentName)", send: conversation.ask) {
 			WatchCapsule(title: "Reply", prominent: true, font: WatchType.action())
 		}
 		Button {
@@ -322,8 +324,10 @@ private struct WatchWeakSignal: View {
 				.accessibilityHidden(true)
 			Text("Couldn't answer").font(WatchType.question()).foregroundStyle(MaskinColor.ink)
 			Text(message).font(WatchType.caption()).foregroundStyle(MaskinColor.ink3).multilineTextAlignment(.center)
-			Button { conversation.ask(conversation.heard) } label: { WatchCapsule(title: "Try again", prominent: true) }
-				.buttonStyle(.plain)
+			if !conversation.heard.isEmpty {
+				Button { conversation.ask(conversation.heard) } label: { WatchCapsule(title: "Try again", prominent: true) }
+					.buttonStyle(.plain)
+			}
 			WatchQuietButton(title: "Done") { conversation.reset() }
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)
