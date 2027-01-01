@@ -152,7 +152,8 @@ struct WatchHome: View {
 			.tag(WatchArea.forYou)
 			NavigationStack(path: $path) {
 				WatchChatsArea(
-					count: needsCount, chats: chats, open: openChat, listen: listen, showForYou: { area = .forYou })
+					count: needsCount, chats: chats, open: openChat, newChat: { path.append(.agentPicker) }, listen: listen,
+					showForYou: { area = .forYou })
 					.containerBackground(for: .navigation) { WatchBackdrop() }
 					.toolbar(.hidden, for: .navigationBar)
 					.navigationDestination(for: WatchRoute.self) { route in
@@ -163,6 +164,10 @@ struct WatchHome: View {
 							WatchConversationScreen(conversation: conversation)
 						case .openedChat:
 							if let openedChat { WatchConversationScreen(conversation: openedChat) }
+						case .agentPicker:
+							WatchAgentPicker(chats: chats) { path.append(.newChat($0)) }
+						case .newChat(let agent):
+							WatchNewChatScreen(agent: agent) { startChat(with: agent, asking: $0) }
 						case .listening:
 							WatchListeningScreen(listening: listening, ask: ask)
 						}
@@ -195,6 +200,10 @@ struct WatchHome: View {
 							WatchConversationScreen(conversation: conversation)
 						case .openedChat:
 							if let openedChat { WatchConversationScreen(conversation: openedChat) }
+						case .agentPicker:
+							WatchAgentPicker(chats: chats) { path.append(.newChat($0)) }
+						case .newChat(let agent):
+							WatchNewChatScreen(agent: agent) { startChat(with: agent, asking: $0) }
 						case .listening:
 							WatchListeningScreen(listening: listening, ask: ask)
 						}
@@ -225,6 +234,23 @@ struct WatchHome: View {
 		openedChat = store
 		path.append(.openedChat)
 		Task { await store.showLatest() }
+	}
+
+	/// The first question of a new chat: it goes to that agent in the wearer's chat with them, and the
+	/// answer shows like an earlier chat's. The picker and Tap to ask leave the stack.
+	private func startChat(with agent: WatchAgentChoice, asking text: String) {
+		guard let chats else { return }
+		openedChat?.stop()
+		let store = WatchConversationStore { try await chats.newChatThread(with: agent) }
+		openedChat = store
+		path.removeAll {
+			switch $0 {
+			case .agentPicker, .newChat: true
+			default: false
+			}
+		}
+		path.append(.openedChat)
+		store.ask(text)
 	}
 
 	/// The wearer asked something: hand it to the Chief of Staff and show the conversation.
