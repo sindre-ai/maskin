@@ -38,14 +38,17 @@ public enum WatchConversation {
 	}
 }
 
-/// One open thread with the Chief of Staff.
+/// One open thread with an agent: the Chief of Staff for the wrist's own "Watch" thread, any agent
+/// for an earlier chat opened from the Chats list. `chiefID` is the agent whose answers are read.
 public struct WatchConversationThread {
 	public let chat: ChatStore
 	public let chiefID: String
+	public let agentName: String
 
-	public init(chat: ChatStore, chiefID: String) {
+	public init(chat: ChatStore, chiefID: String, agentName: String = "Chief of Staff") {
 		self.chat = chat
 		self.chiefID = chiefID
+		self.agentName = agentName
 	}
 }
 
@@ -103,6 +106,29 @@ public final class WatchConversationStore {
 				queue: ChatsRuntime.shared(environment: environment).queue, events: environment.events,
 				pollInterval: .seconds(2), cache: environment.snapshotCache)
 			return WatchConversationThread(chat: chat, chiefID: chief.id)
+		}
+	}
+
+	/// Who the wearer is talking to: shown on the answer.
+	public var agentName: String { thread?.agentName ?? "Chief of Staff" }
+
+	/// An earlier chat was opened from the list: show its newest answer from the agent. A chat the
+	/// agent has not answered yet says so, and a reply still goes into it.
+	public func showLatest() async {
+		task?.cancel()
+		phase = .thinking
+		let opened: WatchConversationThread
+		do {
+			opened = try await open()
+		} catch {
+			if !Task.isCancelled { phase = .failed("Can't reach Maskin.") }
+			return
+		}
+		if let latest = WatchConversation.answer(in: opened.chat.messages, after: nil, from: opened.chiefID) {
+			answer = latest
+			phase = .answered
+		} else {
+			phase = .failed("No answer in this chat yet.")
 		}
 	}
 
