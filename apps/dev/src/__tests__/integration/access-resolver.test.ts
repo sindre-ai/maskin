@@ -643,6 +643,66 @@ describe('the new protections start in shadow', () => {
 		await countSpendAction(db as Database, { ...spend, amount: null })
 		expect(await countSpendToday(db as Database, spend)).toBe(401)
 	})
+
+	it('pauses an agent on a burst, with the reason, only once daily cap is on', async () => {
+		const s = await setup()
+		const kindCall = {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			kind: 'email',
+			tag: 'send' as const,
+		}
+		// In shadow the burst is only logged: the agent is not paused.
+		await countKindAction(db as Database, { ...kindCall, items: 20 })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(false)
+
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		await countKindAction(db as Database, { ...kindCall, items: 1 })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(true)
+		const [stop] = await db
+			.select()
+			.from(accessStops)
+			.where(and(eq(accessStops.workspaceId, s.ws.id), eq(accessStops.agentId, s.agent.id)))
+		expect(stop?.stoppedBy).toBeNull()
+		expect(stop?.reason).toContain('actions')
+		// One stop state: a second burst call does not add a second row.
+		await countKindAction(db as Database, { ...kindCall, items: 1 })
+		const rows = await db
+			.select()
+			.from(accessStops)
+			.where(and(eq(accessStops.workspaceId, s.ws.id), eq(accessStops.agentId, s.agent.id)))
+		expect(rows).toHaveLength(1)
+	})
+
+	it('pauses an agent on a burst of spend, and never a person', async () => {
+		const s = await setup()
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		await countSpendAction(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			tag: 'spend',
+			amount: 2500,
+		})
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(true)
+		const person = getTestActorId()
+		await countSpendAction(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: person,
+			tag: 'spend',
+			amount: 9000,
+		})
+		expect(await isAgentStopped(db as Database, s.ws.id, person)).toBe(false)
+	})
 })
 
 describe('the count a per-day limit reads', () => {

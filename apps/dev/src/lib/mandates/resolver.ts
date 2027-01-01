@@ -1,5 +1,6 @@
 import {
 	type AgentCaps,
+	BURST_WINDOW_MINUTES,
 	type CapabilityTag,
 	PROTECTION_IDS,
 	type ProtectionId,
@@ -7,6 +8,7 @@ import {
 	type ProtectionResult,
 	allProtectionsOn,
 	applyProtections,
+	burstReason,
 	decideByDate,
 	defaultModes,
 	directCallOutcome,
@@ -516,6 +518,7 @@ export async function countSpendAction(
 			by: Math.ceil(p.amount),
 			data: { kind: 'spend_kr', day: dayKey() },
 		})
+		await pauseOnBurst(db, p)
 	} catch (err) {
 		logger.warn('Could not count an amount spent', {
 			workspaceId: p.workspaceId,
@@ -525,6 +528,78 @@ export async function countSpendAction(
 }
 
 const dayKey = (): string => new Date().toISOString().slice(0, 10)
+
+/** The actions and kr this agent counted in the last burst window, read from the same daily counter. */
+export async function countRecent(
+	db: Database,
+	p: { workspaceId: string; agentId: string },
+): Promise<{ actions: number; spendKr: number }> {
+	const since = new Date(Date.now() - BURST_WINDOW_MINUTES * 60 * 1000)
+	const sumOf = async (keyPrefix: string): Promise<number> => {
+		const [row] = await db
+			.select({ total: sql<string>`coalesce(sum((${events.data}->>'count')::int), 0)` })
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, p.workspaceId),
+					eq(events.actorId, p.agentId),
+					eq(events.action, ACCESS_DAILY_COUNT_ACTION),
+					gt(events.createdAt, since),
+					like(sql<string>`${events.data}->>'key'`, `${keyPrefix}%`),
+				),
+			)
+		return Number(row?.total ?? 0)
+	}
+	return {
+		actions: await sumOf(`${p.agentId}:kind:`),
+		spendKr: await sumOf(`${p.agentId}:spend_kr:`),
+	}
+}
+
+/**
+ * A burst of actions or of spend pauses the agent itself, with the reason, in the same stop state a
+ * person's Pause uses (no second one). It only ever tightens: reads and saved drafts go on, and
+ * only a person resumes. Like the daily cap it acts only once a person has turned daily_cap on;
+ * until then it says what it would have done in the log and nothing else changes. Only an agent is
+ * paused, never a person. Never throws: a failed check must not fail the call that was counted.
+ */
+export async function pauseOnBurst(
+	db: Database,
+	p: { workspaceId: string; agentId: string },
+): Promise<{ paused: boolean; reason?: string }> {
+	try {
+		const recent = await countRecent(db, p)
+		const reason = burstReason(recent)
+		if (!reason) return { paused: false }
+		const [actor] = await db
+			.select({ type: actors.type })
+			.from(actors)
+			.where(eq(actors.id, p.agentId))
+			.limit(1)
+		if (actor?.type !== 'agent') return { paused: false }
+		const modes = await loadProtectionModes(db, p.workspaceId)
+		if (modes.daily_cap !== 'on') {
+			logger.info('A burst would have paused an agent (daily cap is in shadow)', {
+				workspaceId: p.workspaceId,
+				agentId: p.agentId,
+			})
+			return { paused: false }
+		}
+		const stop = await stopAgent(db, {
+			workspaceId: p.workspaceId,
+			agentId: p.agentId,
+			stoppedBy: null,
+			reason,
+		})
+		return stop.alreadyStopped ? { paused: false } : { paused: true, reason }
+	} catch (err) {
+		logger.warn('Could not check an agent for a burst', {
+			workspaceId: p.workspaceId,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+		return { paused: false }
+	}
+}
 
 /** How many items this agent did today under this capability and tag. */
 export async function countToday(
@@ -567,6 +642,7 @@ export async function countKindAction(
 			by: p.items ?? 1,
 			data: { kind: p.kind, day: dayKey() },
 		})
+		await pauseOnBurst(db, p)
 	} catch (err) {
 		logger.warn('Could not count an action of a kind', {
 			workspaceId: p.workspaceId,
