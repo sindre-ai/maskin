@@ -65,7 +65,9 @@ public final class WatchLiveSession {
 	@ObservationIgnored private let listening: WatchListeningStore
 	@ObservationIgnored private let conversation: WatchConversationStore
 	@ObservationIgnored private let isMuted: @MainActor () -> Bool
-	@ObservationIgnored private var lastAnswerID: String?
+	/// The id of the newest answer Live has taken in. The answer screen under Live stays quiet for it,
+	/// so one answer is never read twice.
+	@ObservationIgnored public private(set) var lastAnswerID: String?
 
 	/// - Parameters:
 	///   - listening: a listening store built with `WatchLive.silenceBeforeSend` and

@@ -39,6 +39,20 @@ struct WatchLiveTests {
 		#expect(conversation.askedBySpeech)
 	}
 
+	@Test("the newest answer Live took in is named, so the answer screen under it stays quiet for it")
+	func remembersLastAnswer() {
+		let (live, listening, _) = makeSession()
+		live.start()
+		#expect(live.lastAnswerID == nil)
+		listening.deliver("Question")
+		live.conversationChanged(phase: .answered, answer: answer("a1", "Here."), waitingToSend: false)
+		#expect(live.lastAnswerID == "a1")
+		// Paused: the answer lands in the chat, Live says nothing aloud, and still owns it.
+		live.wristDown()
+		live.conversationChanged(phase: .answered, answer: answer("a2", "Later."), waitingToSend: false)
+		#expect(live.lastAnswerID == "a2")
+	}
+
 	@Test("an answer is spoken, and when the speech ends the microphone reopens by itself")
 	func answerThenReopen() {
 		let (live, listening, _) = makeSession()

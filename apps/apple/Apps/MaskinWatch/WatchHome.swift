@@ -21,6 +21,9 @@ struct WatchHome: View {
 	@State private var openedChat: WatchConversationStore?
 	/// The Live conversation that is open, if any.
 	@State private var liveRun: WatchLiveRun?
+	/// The newest answer the last Live conversation took in, so the answer screen it returns to does
+	/// not read it again.
+	@State private var liveAnswerID: String?
 	@State private var listening: WatchListeningStore
 	@State private var page: Page = WatchHome.startingPage
 	@State private var path: [WatchRoute] = []
@@ -101,6 +104,7 @@ struct WatchHome: View {
 		.onChange(of: path) { _, next in
 			if !next.contains(.live), let run = liveRun {
 				run.session.end()
+				liveAnswerID = run.session.lastAnswerID
 				liveRun = nil
 			}
 			guard !next.contains(.openedChat), let closing = openedChat else { return }
@@ -169,9 +173,9 @@ struct WatchHome: View {
 						case .decisions:
 							WatchNeedsYou(store: store, watch: watch, workspaceId: environment.workspaceId)
 						case .conversation:
-							WatchConversationScreen(conversation: conversation, live: { startLive(in: conversation) })
+							WatchConversationScreen(conversation: conversation, live: { startLive(in: conversation) }, isQuiet: liveOwns)
 						case .openedChat:
-							if let openedChat { WatchConversationScreen(conversation: openedChat, live: { startLive(in: openedChat) }) }
+							if let openedChat { WatchConversationScreen(conversation: openedChat, live: { startLive(in: openedChat) }, isQuiet: liveOwns) }
 						case .agentPicker:
 							WatchAgentPicker(chats: chats) { path.append(.newChat($0)) }
 						case .newChat(let agent):
@@ -230,6 +234,12 @@ struct WatchHome: View {
 		.tabViewStyle(.verticalPage)
 		// A complication tap lands where it points, whichever page was showing last.
 		.onOpenURL(perform: open)
+	}
+
+	/// Live speaks while it is open, and already spoke its last answer: the answer screen under it
+	/// says nothing for those.
+	private func liveOwns(_ answerID: String) -> Bool {
+		liveRun != nil || answerID == liveAnswerID
 	}
 
 	/// The mic was tapped: listen by itself, and show what is heard.

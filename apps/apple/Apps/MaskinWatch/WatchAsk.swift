@@ -157,6 +157,9 @@ struct WatchConversationScreen: View {
 	let conversation: WatchConversationStore
 	/// Live was tapped. Nil where Live is not offered; the button also needs `WatchLive.isOn`.
 	var live: (@MainActor () -> Void)?
+	/// True for an answer Live speaks or has already spoken: this screen then shows it as text and
+	/// says nothing, so one answer is never read twice and the answer-spoken event fires once.
+	var isQuiet: @MainActor (String) -> Bool = { _ in false }
 	@Environment(\.dismiss) private var dismiss
 
 	var body: some View {
@@ -169,7 +172,7 @@ struct WatchConversationScreen: View {
 				WatchThinking(conversation: conversation)
 			case .answered:
 				if let answer = conversation.answer {
-					WatchAnswer(conversation: conversation, answer: answer, live: live)
+					WatchAnswer(conversation: conversation, answer: answer, live: live, isQuiet: isQuiet)
 				}
 			case .failed(let message):
 				WatchWeakSignal(message: message, conversation: conversation)
@@ -226,6 +229,7 @@ private struct WatchAnswer: View {
 	let conversation: WatchConversationStore
 	let answer: ChatMessage
 	let live: (@MainActor () -> Void)?
+	let isQuiet: @MainActor (String) -> Bool
 	@State private var speaker = BriefingSpeaker(title: "Chief of Staff")
 	@State private var muted = false
 	@State private var voice = WatchAnswerVoice.text
@@ -253,6 +257,11 @@ private struct WatchAnswer: View {
 		.task(id: answer.id) {
 			muted = false
 			reported = false
+			// Live owns this answer: it speaks it (or did), so this screen stays silent.
+			if isQuiet(answer.id) {
+				voice = .text
+				return
+			}
 			let setting = SpokenAnswersSetting.stored()
 			voice = WatchAnswerVoice.decide(
 				setting: setting, questionWasSpoken: conversation.askedBySpeech,
