@@ -337,6 +337,28 @@ final class MustKeepMoreTests: XCTestCase {
 		expectExists(app.staticTexts["edited"].firstMatch, "the comment carries the edited mark", dump: "mk18-mark", timeout: 5)
 	}
 
+	// MARK: MK-29 The top of an item page
+
+	/// MK-29: the Q4 webinar bet shows its next step, one Done when row and the go-ahead under the meta line, and
+	/// Take back ends the go-ahead. The demo server keeps the taken-back state for the run, so this row reads the
+	/// page once and takes the go-ahead back last.
+	func testMK29_ItemPageTopAndTakeBack() throws {
+		app.tabBars.buttons["Items"].tap()
+		let item = app.staticTexts["Q4 webinar"].firstMatch
+		expectExists(item, "Items lists the Q4 webinar bet", dump: "mk29-items")
+		item.tap()
+		expectExists(anyLabel(containing: "Send the speaker brief"), "the Now card names the next step", dump: "mk29-step")
+		expectExists(anyLabel(containing: "Done when: 1 of 2 true"), "the Done when row counts the lines", dump: "mk29-done")
+		expectExists(anyLabel(containing: "Go-ahead from Sindre Aasen"), "the go-ahead shows on the row", dump: "mk29-go")
+		let takeBack = expectExists(app.buttons["Take back"].firstMatch, "the row offers Take back", dump: "mk29-take")
+		takeBack.tap()
+		let gone = NSPredicate(format: "exists == false")
+		let done = XCTWaiter().wait(
+			for: [XCTNSPredicateExpectation(predicate: gone, object: anyLabel(containing: "Go-ahead from"))], timeout: 10)
+		XCTAssertEqual(done, .completed, "the go-ahead line leaves the page")
+		XCTAssertTrue(anyLabel(containing: "Done when: 1 of 2 true").exists, "the Done when row stays")
+	}
+
 	// MARK: MK-19 Edit your own reply in a thread
 
 	/// Contoso renewal chat → the thread under "Which clause did Legal flag?" → long-press your own reply → Edit.
