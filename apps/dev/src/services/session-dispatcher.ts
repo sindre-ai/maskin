@@ -88,6 +88,24 @@ export interface SessionDispatcherDeps {
 	 * which is how every server was picked before this existed.
 	 */
 	checkServerHealth?: (server: { id: string; url: string }) => Promise<ServerHealth>
+	/**
+	 * Called when a start finds servers with free capacity and every one of them answered
+	 * red, so nothing can start. The dispatcher still parks the start; this is the hook
+	 * that turns a silent skip into an alert. A throw is logged and ignored.
+	 */
+	onNoEligibleServer?: (info: NoEligibleServerInfo) => Promise<void>
+}
+
+export interface RedServer {
+	id: string
+	url: string
+	reason: string
+}
+
+export interface NoEligibleServerInfo {
+	sessionId: string
+	idempotencyKey: string
+	red: RedServer[]
 }
 
 export interface PickedServer {
@@ -102,6 +120,7 @@ export class SessionDispatcher {
 	private readonly clientFactory: AgentServerClientFactory
 	private readonly seedInteractiveTurn?: SeedInteractiveTurnFn
 	private readonly checkServerHealth?: SessionDispatcherDeps['checkServerHealth']
+	private readonly onNoEligibleServer?: SessionDispatcherDeps['onNoEligibleServer']
 
 	constructor(deps: SessionDispatcherDeps) {
 		this.db = deps.db
@@ -109,6 +128,7 @@ export class SessionDispatcher {
 		this.clientFactory = deps.clientFactory ?? ((server) => new AgentServerClient({ server }))
 		this.seedInteractiveTurn = deps.seedInteractiveTurn
 		this.checkServerHealth = deps.checkServerHealth
+		this.onNoEligibleServer = deps.onNoEligibleServer
 	}
 
 	/**
@@ -117,10 +137,15 @@ export class SessionDispatcher {
 	 * slot on failure.
 	 */
 	dispatch = async (sessionId: string, idempotencyKey: string): Promise<DispatchResult> => {
-		const picked =
-			(await this.getStickyAssignment(sessionId)) ?? (await this.pickLeastLoadedServer())
+		let picked = await this.getStickyAssignment(sessionId)
 		if (!picked) {
-			return { kind: 'no_capacity' }
+			const pick = await this.pickServer()
+			picked = pick.picked
+			if (!picked) {
+				if (pick.red.length > 0)
+					await this.reportNoEligibleServer(sessionId, idempotencyKey, pick.red)
+				return { kind: 'no_capacity' }
+			}
 		}
 
 		const claim = await this.claimSlot(sessionId, picked.server.id)
@@ -366,6 +391,14 @@ export class SessionDispatcher {
 	 * doesn't pingpong between equally-loaded hosts.
 	 */
 	async pickLeastLoadedServer(): Promise<PickedServer | null> {
+		return (await this.pickServer()).picked
+	}
+
+	/**
+	 * `red` is filled only when no server was picked because every server with free
+	 * capacity answered red. A full pool leaves it empty: that is plain backpressure.
+	 */
+	private async pickServer(): Promise<{ picked: PickedServer | null; red: RedServer[] }> {
 		const rows = await this.db
 			.select({
 				id: agentServers.id,
@@ -393,19 +426,37 @@ export class SessionDispatcher {
 			(a, b) => a.active / a.max - b.active / b.max || (a.server.id < b.server.id ? -1 : 1),
 		)
 
-		if (!this.checkServerHealth) return candidates[0] ?? null
+		if (!this.checkServerHealth) return { picked: candidates[0] ?? null, red: [] }
 		// Walk down the list until one is not red. All red → null, so the caller parks
 		// the start like a full pool and tries again on the queue's backoff.
+		const red: RedServer[] = []
 		for (const candidate of candidates) {
 			const health = await this.checkServerHealth(candidate.server)
-			if (health.status !== 'red') return candidate
+			if (health.status !== 'red') return { picked: candidate, red: [] }
+			red.push({ ...candidate.server, reason: health.reason })
 			logger.warn('Skipping agent-server that reports red', {
 				agentServerId: candidate.server.id,
 				agentServerUrl: candidate.server.url,
 				reason: health.reason,
 			})
 		}
-		return null
+		return { picked: null, red }
+	}
+
+	private async reportNoEligibleServer(
+		sessionId: string,
+		idempotencyKey: string,
+		red: RedServer[],
+	): Promise<void> {
+		if (!this.onNoEligibleServer) return
+		try {
+			await this.onNoEligibleServer({ sessionId, idempotencyKey, red })
+		} catch (err) {
+			logger.warn('No-eligible-server alert failed', {
+				sessionId,
+				error: err instanceof Error ? err.message : String(err),
+			})
+		}
 	}
 
 	private async fetchSecret(serverId: string): Promise<string | null> {

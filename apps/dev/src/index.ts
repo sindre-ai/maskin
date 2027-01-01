@@ -91,6 +91,7 @@ import { MeetTranscriptReconciler } from './services/meet-transcript-reconciler'
 import { MeetWatchRenewer } from './services/meet-watch-renewer'
 import { MicrosoftSyncScheduler } from './services/microsoft-sync-scheduler'
 import { NextStepSweep } from './services/next-step-sweep'
+import { NoAgentServerAlarm, queueWaitReader } from './services/no-agent-server-alarm'
 import { NotificationPushFanout } from './services/notification-push'
 import { OAuthSweeper } from './services/oauth-sweeper'
 import { OpenRouterBalanceMonitor } from './services/openrouter-balance-monitor'
@@ -738,6 +739,9 @@ if (process.env.NODE_ENV === 'production') {
 		// turns this off without a deploy (default on).
 		...(!['0', 'false'].includes((process.env.SKIP_RED_AGENT_SERVERS ?? '').toLowerCase()) && {
 			checkServerHealth: (server) => fetchServerHealth(server),
+			// A skipped red server is otherwise silent: raise one Sentry error when a start
+			// has waited over 10 minutes with every server red.
+			onNoEligibleServer: new NoAgentServerAlarm({ getWaitMs: queueWaitReader(db) }).check,
 		}),
 		// Interactive sessions get no ACTION_PROMPT env var — agent-run.sh's
 		// interactive branch reads its first turn from stdin, fed by whatever
