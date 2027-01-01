@@ -117,6 +117,7 @@ export const WORKSPACE_PURGE_EXPLICIT = [
 export const WORKSPACE_PURGE_CASCADE = [
 	'access_protections',
 	'access_stops',
+	'agent_caps',
 	'agent_skills',
 	'api_keys',
 	'blocked_tool_calls',
