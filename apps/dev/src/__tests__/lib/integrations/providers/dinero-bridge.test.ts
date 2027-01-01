@@ -39,6 +39,7 @@ describe('Dinero bridge tools', () => {
 		expect(DINERO_BRIDGE_DRAFT_TOOL_NAMES).toEqual([
 			'list_posted_entries',
 			'update_purchase_voucher_draft',
+			'attach_file_to_purchase_draft',
 			'delete_purchase_draft',
 			'delete_finance_voucher_draft',
 		])
@@ -46,7 +47,7 @@ describe('Dinero bridge tools', () => {
 			...DINERO_BRIDGE_BOOKING_TOOL_NAMES,
 			...DINERO_BRIDGE_DRAFT_TOOL_NAMES,
 		])
-		expect(DINERO_BRIDGE_TOOLS).toHaveLength(8)
+		expect(DINERO_BRIDGE_TOOLS).toHaveLength(9)
 		expect(isDineroBridgeTool('delete_finance_voucher_draft')).toBe(true)
 		expect(isDineroBridgeTool('send_invoice_email')).toBe(true)
 		expect(isDineroBridgeTool('list_vouchers')).toBe(false)
@@ -377,6 +378,136 @@ describe('Dinero bridge tools', () => {
 				expect(calls(f)).toHaveLength(1)
 				expect(calls(f)[0][1].method).toBe('GET')
 			}
+		})
+
+		describe('attach_file_to_purchase_draft', () => {
+			const FILE = 'web0crmck5v0ndcx3313g6zn61tc7wgc'
+			const args = { organizationId: ORG, voucherGuid: VOUCHER, fileGuid: FILE }
+			const draft = {
+				Guid: VOUCHER,
+				Status: 'Draft',
+				Timestamp: 'ts-7',
+				FileGuid: null,
+				VoucherNumber: null,
+				VoucherDate: '2026-12-01',
+				PaymentDate: '2026-12-15',
+				PurchaseType: 'credit',
+				ContactGuid: 'aaaaaaaa-1111-2222-3333-444444444444',
+				CurrencyKey: 'DKK',
+				ExternalReference: null,
+				DepositAccountNumber: null,
+				RegionKey: null,
+				VoucherTotals: [{ Description: 'Total' }],
+				Lines: [
+					{
+						Description: 'Hosting',
+						VatCode: 'I25',
+						AccountNumber: 2000,
+						AmountExclVatValue: 80,
+						AmountInclVatValue: 100,
+						VatAmountValue: 20,
+						AccountTagName: null,
+					},
+				],
+			}
+
+			it('reads the voucher, then writes it back whole with only the file added', async () => {
+				const f = vi
+					.fn()
+					.mockResolvedValueOnce(new Response(JSON.stringify(draft), { status: 200 }))
+					.mockResolvedValueOnce(
+						new Response('{"Guid":"x"}', { status: 200 }),
+					) as unknown as typeof fetch
+				const res = await callDineroBridge('attach_file_to_purchase_draft', args, 'Bearer t0', f)
+				expect(res.isError).toBe(false)
+				const [read, write] = calls(f)
+				expect(read[0]).toBe(`https://api.dinero.dk/v1/${ORG}/vouchers/purchase/${VOUCHER}`)
+				expect(read[1].method).toBe('GET')
+				expect(write[0]).toBe(`https://api.dinero.dk/v1.1/${ORG}/vouchers/purchase/${VOUCHER}`)
+				expect(write[1].method).toBe('PUT')
+				expect(JSON.parse(write[1].body as string)).toEqual({
+					Timestamp: 'ts-7',
+					VoucherDate: '2026-12-01',
+					PurchaseType: 'credit',
+					ContactGuid: 'aaaaaaaa-1111-2222-3333-444444444444',
+					PaymentDate: '2026-12-15',
+					CurrencyKey: 'DKK',
+					FileGuid: FILE,
+					Lines: [{ Amount: 100, AccountNumber: 2000, Description: 'Hosting', VatCode: 'I25' }],
+				})
+				expect(res.voucherBefore).toEqual(draft)
+			})
+
+			it('refuses a booked, edited or unreadable voucher and sends no write', async () => {
+				for (const answer of [
+					{ ...draft, Status: 'Booked' },
+					{ ...draft, Status: 'Paid' },
+					{ ...draft, Status: 'Editing' },
+					{ ...draft, Status: 'draft' },
+					{ ...draft, Status: undefined },
+					{ ...draft, Timestamp: undefined },
+					{ ...draft, Lines: [] },
+				]) {
+					const f = answering(200, JSON.stringify(answer))
+					const res = await callDineroBridge('attach_file_to_purchase_draft', args, 'Bearer t0', f)
+					expect(res.isError, JSON.stringify(answer.Status)).toBe(true)
+					expect(res.text).toContain('nothing was changed')
+					expect(calls(f)).toHaveLength(1)
+				}
+				const notJson = answering(200, 'not json')
+				const res = await callDineroBridge(
+					'attach_file_to_purchase_draft',
+					args,
+					'Bearer t0',
+					notJson,
+				)
+				expect(res.isError).toBe(true)
+				expect(calls(notJson)).toHaveLength(1)
+			})
+
+			it('keeps the booked voucher it read, and does not write when the read fails or Dinero is down', async () => {
+				const booked = await callDineroBridge(
+					'attach_file_to_purchase_draft',
+					args,
+					'Bearer t0',
+					answering(200, '{"Status":"Booked","Timestamp":"ts-1"}'),
+				)
+				expect(booked.voucherBefore).toEqual({ Status: 'Booked', Timestamp: 'ts-1' })
+				const notFound = answering(404, 'no such voucher')
+				const missing = await callDineroBridge(
+					'attach_file_to_purchase_draft',
+					args,
+					'Bearer t0',
+					notFound,
+				)
+				expect(missing.isError).toBe(true)
+				expect(calls(notFound)).toHaveLength(1)
+				const down = await callDineroBridge(
+					'attach_file_to_purchase_draft',
+					args,
+					'Bearer t0',
+					(async () => {
+						throw new Error('down')
+					}) as unknown as typeof fetch,
+				)
+				expect(down.isError).toBe(true)
+				expect(down.text).toContain('Nothing was changed')
+			})
+
+			it('refuses a bad voucher guid or file guid before calling Dinero', async () => {
+				for (const bad of [
+					{ ...args, voucherGuid: 'not-a-guid' },
+					{ ...args, fileGuid: '' },
+					{ ...args, fileGuid: 'has spaces' },
+					{ organizationId: 'abc', voucherGuid: VOUCHER, fileGuid: FILE },
+				]) {
+					const f = answering(200, '{}')
+					const res = await callDineroBridge('attach_file_to_purchase_draft', bad, 'Bearer t0', f)
+					expect(res.isError).toBe(true)
+					expect(res.text).toContain('Nothing was sent to Dinero')
+					expect(calls(f)).toHaveLength(0)
+				}
+			})
 		})
 
 		it('does not delete when the read fails or Dinero cannot be reached', async () => {

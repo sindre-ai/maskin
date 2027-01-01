@@ -58,15 +58,21 @@ describe('Dinero tool levels', () => {
 		}
 	})
 
-	it('puts the draft tools at Draft: a voucher, a receipt, a group voucher, two draft deletes', () => {
+	it('puts the draft tools at Draft: a voucher, a receipt, a group voucher, two draft deletes, a receipt on a purchase draft', () => {
 		expect([...DINERO_DRAFT_TOOLS]).toEqual([
 			'CreatePurchaseVoucher',
 			'upload_file',
 			'CreateFinanceVoucher',
 			'delete_finance_voucher_draft',
 			'delete_purchase_draft',
+			'attach_file_to_purchase_draft',
 		])
 		for (const tool of DINERO_DRAFT_TOOLS) expect(DINERO_READ_TOOLS).not.toContain(tool)
+	})
+
+	it("puts our draft-only attach at Draft and Dinero's own attach at Full", () => {
+		expect(classifyLevel('dinero', 'attach_file_to_purchase_draft')).toBe('draft')
+		expect(classifyLevel('dinero', 'attach_file_to_voucher_card')).toBe('full')
 	})
 
 	it('leaves everything that books, pays, sends, deletes or writes to Full', () => {
