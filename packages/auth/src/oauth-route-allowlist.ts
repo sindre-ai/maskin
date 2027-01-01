@@ -104,6 +104,11 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/dinero-review/vat-report',
 	'GET /api/dinero-review/vat-report/csv',
 	'GET /api/dinero-review/vat-check-note',
+	// Trusting a tool server, flagging a tool and lifting a flag are a person's own act. A delegated model
+	// credential must not take a server up to Trusted or lift a block, so a mat_ token does not get them.
+	'POST /api/mandates/tools/:id/trust',
+	'POST /api/mandates/tools/:id/flag',
+	'POST /api/mandates/tools/:id/lift-flag',
 	'POST /api/installed-loops/:id/update',
 	'POST /api/events/:id/answer-reason',
 	'GET /api/actors/:actorId/skills',

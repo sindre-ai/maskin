@@ -387,6 +387,165 @@ describe('MandatPage', () => {
 		})
 	})
 
+	describe('Trust of a tool server', () => {
+		const server = (
+			trust: NonNullable<MandatSnapshot['things'][number]['trust']>,
+		): MandatSnapshot => ({
+			...data,
+			things: [
+				{
+					id: 't-s',
+					name: 'Books server',
+					only: ['off', 'read', 'ask', 'do'],
+					hasGroupLevels: false,
+					tools: [],
+					trust,
+				},
+				{
+					id: 't-slack',
+					name: 'Slack',
+					only: ['off', 'read', 'ask', 'do'],
+					hasGroupLevels: false,
+					tools: [],
+				},
+			],
+			grants: [{ agent: 'a1', thing: 't-s', rung: 'ask', narrowedBy: 0 }],
+		})
+		const base = {
+			trustedBy: null,
+			trustedAt: null,
+			newTools: [],
+			flaggedTools: [],
+			declared: false,
+			unpinned: false,
+		}
+
+		it('shows the state as a badge on a tool server and on nothing else', () => {
+			render(
+				<MandatPage
+					data={server({ ...base, state: 'unknown', label: 'Not trusted yet' })}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+				/>,
+			)
+			fireEvent.click(screen.getByRole('tab', { name: 'Tools' }))
+			const items = screen.getAllByRole('listitem')
+			expect(items[0]?.textContent).toContain('Books server')
+			expect(items[0]?.textContent).toContain('Not trusted yet')
+			expect(items[1]?.textContent).not.toMatch(/trusted|changed|flagged/i)
+		})
+
+		it('never says Verified or Safe, and says who trusted it and when', () => {
+			render(
+				<MandatPage
+					data={server({
+						...base,
+						state: 'trusted',
+						label: 'Trusted',
+						trustedBy: 'Sam',
+						trustedAt: '2027-01-01T08:00:00.000Z',
+					})}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					initialTab="tools"
+					initialTool="t-s"
+				/>,
+			)
+			expect(screen.getByText(/Trusted by Sam on/)).toBeTruthy()
+			expect(document.body.textContent).not.toMatch(/verified|\bsafe\b/i)
+		})
+
+		it('offers Trust on a server nobody trusted, and asks the host once', async () => {
+			const onTrust = vi.fn().mockResolvedValue({ ok: true })
+			render(
+				<MandatPage
+					data={server({ ...base, state: 'unknown', label: 'Not trusted yet' })}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					onTrustToolServer={onTrust}
+					initialTab="tools"
+					initialTool="t-s"
+				/>,
+			)
+			fireEvent.click(screen.getByRole('button', { name: 'Trust this tool server' }))
+			await waitFor(() => expect(onTrust).toHaveBeenCalledWith('t-s'))
+		})
+
+		it('offers no Trust on a command with no exact version, and says why', () => {
+			render(
+				<MandatPage
+					data={server({
+						...base,
+						state: 'unknown',
+						label: 'Not trusted yet',
+						declared: true,
+						unpinned: true,
+					})}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					onTrustToolServer={vi.fn()}
+					initialTab="tools"
+					initialTool="t-s"
+				/>,
+			)
+			expect(screen.queryByRole('button', { name: 'Trust this tool server' })).toBeNull()
+			expect(screen.getByText(/no exact version/)).toBeTruthy()
+			expect(screen.getByText(/Maskin declares that/)).toBeTruthy()
+		})
+
+		it('lifts a flag only after a confirm that names the risk', async () => {
+			const onLift = vi.fn().mockResolvedValue({ ok: true })
+			const confirm = vi.spyOn(window, 'confirm')
+			render(
+				<MandatPage
+					data={server({
+						...base,
+						state: 'flagged',
+						label: 'Flagged',
+						flaggedTools: ['delete_report'],
+					})}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					onLiftToolFlag={onLift}
+					initialTab="tools"
+					initialTool="t-s"
+				/>,
+			)
+			expect(screen.getByText(/Flagged: Delete report/)).toBeTruthy()
+			confirm.mockReturnValueOnce(false)
+			fireEvent.click(screen.getByRole('button', { name: 'Lift the flag' }))
+			expect(onLift).not.toHaveBeenCalled()
+			confirm.mockReturnValueOnce(true)
+			fireEvent.click(screen.getByRole('button', { name: 'Lift the flag' }))
+			await waitFor(() => expect(onLift).toHaveBeenCalledWith('t-s'))
+			expect(confirm.mock.calls[0]?.[0]).toContain('Lift it only if you checked')
+			confirm.mockRestore()
+		})
+
+		it('lists a new tool on a trusted server with the changed ones, paused', () => {
+			render(
+				<MandatPage
+					data={server({
+						...base,
+						state: 'changed',
+						label: 'Changed',
+						trustedBy: 'Sam',
+						newTools: ['create_doc'],
+					})}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					onApproveToolChange={vi.fn()}
+					onFlagToolServer={vi.fn()}
+					initialTab="tools"
+					initialTool="t-s"
+				/>,
+			)
+			expect(screen.getByText(/Create doc/)).toBeTruthy()
+			expect(screen.getByText(/paused for every agent/)).toBeTruthy()
+			expect(screen.getByRole('button', { name: 'Flag it' })).toBeTruthy()
+		})
+	})
+
 	describe('protection switches', () => {
 		const protections: MandatProtection[] = [
 			{

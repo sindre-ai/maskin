@@ -852,6 +852,33 @@ export const accessStops = pgTable(
 export type AccessStop = typeof accessStops.$inferSelect
 
 /**
+ * The daily caps a person set for one agent. One row per agent. A column left null means the
+ * default applies for sends (send_cap) and no cap for spend when spend_cap_none is set. Only a
+ * person writes it: an agent's own key cannot. No row means the defaults.
+ */
+export const agentCaps = pgTable(
+	'agent_caps',
+	{
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		agentId: uuid('agent_id')
+			.references(() => actors.id, { onDelete: 'cascade' })
+			.notNull(),
+		// Sends per day: 10, 20 or 50. Null: the default.
+		sendCap: integer('send_cap'),
+		// kr per day: 500 or 2000. Null with spend_cap_none false: the default.
+		spendCap: integer('spend_cap'),
+		// A person picked "no spend cap".
+		spendCapNone: boolean('spend_cap_none').notNull().default(false),
+		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
+		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [primaryKey({ columns: [t.workspaceId, t.agentId] })],
+)
+export type AgentCapsRow = typeof agentCaps.$inferSelect
+
+/**
  * Whether one of the new protections of the one resolver enforces or only counts. A protection
  * with no row counts only (shadow). A person turns it on with one tap; the row says who and when.
  * decide_by is 30 days after it started in shadow, so none stays in shadow for good.

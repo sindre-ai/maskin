@@ -114,3 +114,43 @@ describe('changed_tools', () => {
 		).toBe(false)
 	})
 })
+
+describe('what a person decided about a server', () => {
+	const pin = {
+		hash: 'a'.repeat(64),
+		description: 'Returns a report.',
+		input: '{}',
+		output: '',
+		annotations: '',
+		title: '',
+		truncated: false,
+	}
+	const trust = {
+		tool_pins: { get_a: pin },
+		new_tools: ['get_b'],
+		flagged_tools: ['get_c'],
+		trusted: { by: '00000000-0000-4000-8000-000000000001', at: '2027-01-01T08:00:00.000Z' },
+		flagged: true,
+	}
+
+	it('is accepted in a stored server', () => {
+		const parsed = customMcpServerSchema.parse({ ...HTTP, ...trust })
+		expect(parsed.tool_pins?.get_a).toEqual(pin)
+		expect(parsed.trusted?.by).toBe(trust.trusted.by)
+	})
+
+	it('is refused in a write, field by field, so no caller can trust, pin, flag or unflag', () => {
+		for (const [key, value] of Object.entries(trust)) {
+			expect(customMcpServerWriteSchema.safeParse({ ...HTTP, [key]: value }).success, key).toBe(
+				false,
+			)
+		}
+	})
+
+	it('refuses a pin that is not a hash', () => {
+		expect(
+			customMcpServerSchema.safeParse({ ...HTTP, tool_pins: { get_a: { ...pin, hash: 'nope' } } })
+				.success,
+		).toBe(false)
+	})
+})

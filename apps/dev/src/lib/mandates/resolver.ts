@@ -1,4 +1,5 @@
 import {
+	type AgentCaps,
 	type CapabilityTag,
 	PROTECTION_IDS,
 	type ProtectionId,
@@ -21,6 +22,7 @@ import {
 	accessProtections,
 	accessStops,
 	actors,
+	agentCaps,
 	capabilityGrants,
 	sessions,
 } from '@maskin/db/schema'
@@ -457,6 +459,71 @@ async function sumCounter(
 	return Number(row?.total ?? 0)
 }
 
+/**
+ * The caps a person set for one agent. No row: the defaults apply, so the result leaves each field
+ * out. A person's "no spend cap" is a null spend. Read on every call, with no cache, so a change
+ * applies on the next try.
+ */
+export async function loadAgentCaps(
+	db: Database,
+	p: { workspaceId: string; agentId: string },
+): Promise<AgentCaps> {
+	const [row] = await db
+		.select({
+			sendCap: agentCaps.sendCap,
+			spendCap: agentCaps.spendCap,
+			spendCapNone: agentCaps.spendCapNone,
+		})
+		.from(agentCaps)
+		.where(and(eq(agentCaps.workspaceId, p.workspaceId), eq(agentCaps.agentId, p.agentId)))
+		.limit(1)
+	if (!row) return {}
+	const caps: AgentCaps = {}
+	if (row.sendCap != null) caps.send = row.sendCap
+	if (row.spendCapNone) caps.spend = null
+	else if (row.spendCap != null) caps.spend = row.spendCap
+	return caps
+}
+
+const spendDayKey = (agentId: string): string => `${agentId}:spend_kr:${dayKey()}`
+
+/** kr this agent spent today, counted from the amounts of the calls it made, in whole kr rounded up. */
+export async function countSpendToday(
+	db: Database,
+	p: { workspaceId: string; agentId: string },
+): Promise<number> {
+	return sumCounter(db, {
+		workspaceId: p.workspaceId,
+		action: ACCESS_DAILY_COUNT_ACTION,
+		key: spendDayKey(p.agentId),
+	})
+}
+
+/** A spend went out: its amount counts against the daily spend cap. Never throws. */
+export async function countSpendAction(
+	db: Database,
+	p: { workspaceId: string; agentId: string; tag?: CapabilityTag; amount?: number | null },
+): Promise<void> {
+	if (p.tag !== 'spend' || p.amount == null || !(p.amount > 0)) return
+	try {
+		await bumpCounter(db, {
+			workspaceId: p.workspaceId,
+			actorId: p.agentId,
+			action: ACCESS_DAILY_COUNT_ACTION,
+			entityType: 'actor',
+			entityId: p.agentId,
+			key: spendDayKey(p.agentId),
+			by: Math.ceil(p.amount),
+			data: { kind: 'spend_kr', day: dayKey() },
+		})
+	} catch (err) {
+		logger.warn('Could not count an amount spent', {
+			workspaceId: p.workspaceId,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+	}
+}
+
 const dayKey = (): string => new Date().toISOString().slice(0, 10)
 
 /** How many items this agent did today under this capability and tag. */
@@ -684,6 +751,8 @@ export async function protectionsFor(
 		items?: number
 		/** The call only saves a draft. An agent's own Pause lets it through, the workspace Stop does not. */
 		draft?: boolean
+		/** kr the call moves, read from its own arguments (call-amount.ts). */
+		amount?: number | null
 		door: AccessDoor
 	},
 ): Promise<CallProtections> {
@@ -718,6 +787,11 @@ export async function protectionsFor(
 					capability: p.capability,
 					tag: p.tag,
 				})
+	const caps = p.tag === 'read' ? {} : await loadAgentCaps(db, p)
+	const spendToday =
+		p.tag === 'spend'
+			? await countSpendToday(db, { workspaceId: p.workspaceId, agentId: p.agentId })
+			: 0
 	const result = applyProtections(
 		{
 			tag: p.tag,
@@ -729,6 +803,9 @@ export async function protectionsFor(
 			starterRung,
 			countToday: today,
 			items,
+			caps,
+			spendToday,
+			amount: p.amount ?? null,
 		},
 		modes,
 	)

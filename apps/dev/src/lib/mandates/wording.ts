@@ -90,13 +90,16 @@ function wordCause(cause: DecisionCause, kindLabel: string): { cause: string; ch
 				cause: `The rule for ${kindLabel} is ${MANDATE_TIER_LABELS[cause.tier]}, which only works on a saved draft, and this call carried the text directly.`,
 				changedBy: `Save the text as a draft object and call again with only its id. ${OWNER} can change the rule.`,
 			}
-		case 'row':
+		case 'row': {
+			// A rule for every agent keeps the words it always had; a setting for one agent says so.
+			const whose = cause.scope === 'agent' ? "This agent's own setting" : 'The rule'
 			return {
 				cause: cause.limit
-					? `The rule for ${kindLabel} is ${MANDATE_TIER_LABELS[cause.tier]}, but ${LIMIT_REASONS[cause.limit]}, so a person decides.`
-					: `The rule for ${kindLabel} is ${MANDATE_TIER_LABELS[cause.tier]}.`,
+					? `${whose} for ${kindLabel} is ${MANDATE_TIER_LABELS[cause.tier]}, but ${LIMIT_REASONS[cause.limit]}, so a person decides.`
+					: `${whose} for ${kindLabel} is ${MANDATE_TIER_LABELS[cause.tier]}.`,
 				changedBy: `${OWNER} can change the rule in the mandate rules.`,
 			}
+		}
 		case 'level':
 			return {
 				cause: `The access level for this tool group is ${cause.level === 'draft' ? 'Draft' : 'Full'}.`,

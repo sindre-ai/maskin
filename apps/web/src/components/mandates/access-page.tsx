@@ -56,10 +56,29 @@ export const ACCESS_STRINGS: MandatStrings = {
 	'limit.actionTypes': 'Only {types}',
 	'changed.line': 'Changed since you approved it',
 	'changed.names': 'What changed: {names}',
-	'changed.keep': 'Until you approve it, it stays at Ask. Leaving it keeps it there.',
+	'changed.keep':
+		'These tools are paused for every agent, whatever their access, until you approve them. The other tools of this server keep running.',
 	'changed.approve': 'Approve the change',
 	'changed.approved': 'The change to {thing} is approved.',
 	'changed.error': 'Could not approve that. Nothing changed.',
+	'trust.title': 'Trust',
+	'trust.by': 'Trusted by {name} on {date}.',
+	'trust.aPerson': 'a person',
+	'trust.nobody': 'Nobody has trusted this tool server yet.',
+	'trust.declared':
+		'This server runs inside the agent, so it is trusted by its exact command. Maskin declares that and cannot pause a single tool.',
+	'trust.unpinned':
+		'Its command has no exact version, so it would be a different program each time. Pin a version in its command to trust it.',
+	'trust.flagged': 'Flagged: {names}',
+	'trust.action': 'Trust this tool server',
+	'trust.flag': 'Flag it',
+	'trust.lift': 'Lift the flag',
+	'trust.liftConfirm':
+		'Lifting the flag lets agents use this tool server again. A flag is raised when something looked wrong. Lift it only if you checked.',
+	'trust.done': '{thing} is trusted as it is now.',
+	'trust.flagDone': '{thing} is flagged and blocked.',
+	'trust.liftDone': 'The flag on {thing} is lifted.',
+	'trust.error': 'Could not do that. Nothing changed.',
 	'action.open': 'Open',
 	'a11y.openTool': 'Open {thing}',
 	'page.summary': '{alone} on their own, {ask} ask first, {none} off or read only',
@@ -316,6 +335,18 @@ export function AccessPage({
 		return { ok: true as const }
 	}
 
+	// A person's own call on a tool server's trust. Each answers the page and reloads what it shows.
+	const trustCall =
+		(call: (workspaceId: string, thing: string) => Promise<unknown>) => async (thing: string) => {
+			try {
+				await call(workspaceId, thing)
+			} catch (err) {
+				return { ok: false as const, reason: err instanceof Error ? err.message : 'error' }
+			}
+			await queryClient.invalidateQueries({ queryKey: queryKeys.mandates.grantsPage(workspaceId) })
+			return { ok: true as const }
+		}
+
 	const refreshProtections = () =>
 		queryClient.invalidateQueries({ queryKey: queryKeys.mandates.protections(workspaceId) })
 
@@ -367,6 +398,9 @@ export function AccessPage({
 				onStop={press('stop')}
 				onResume={press('resume')}
 				onApproveToolChange={approve}
+				onTrustToolServer={trustCall(api.mandates.trustToolServer)}
+				onFlagToolServer={trustCall(api.mandates.flagToolServer)}
+				onLiftToolFlag={trustCall(api.mandates.liftToolFlag)}
 				initialTab={initialTab}
 				initialTool={initialTool}
 				protections={protections}

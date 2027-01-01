@@ -436,7 +436,16 @@ const probeMcpRoute = createRoute({
 app.openapi(probeMcpRoute, async (c) => {
 	if (!isOwnerOrAdmin(c.get('workspaceRole'))) return c.json(forbidden(), 403)
 	const { server_url, api_key } = c.req.valid('json')
-	return c.json(await probeMcpTools(server_url, api_key), 200)
+	const probe = await probeMcpTools(server_url, api_key)
+	// The pin and the full definition are for the server's own checks, not for the browser.
+	if (!probe.ok) return c.json(probe, 200)
+	return c.json(
+		{
+			ok: true as const,
+			tools: probe.tools.map(({ pin: _pin, definition: _def, ...tool }) => tool),
+		},
+		200,
+	)
 })
 
 // ── POST /api/extensions ────────────────────────────────────────────────────

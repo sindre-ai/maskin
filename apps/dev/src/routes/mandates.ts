@@ -9,7 +9,12 @@ import {
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { createApiError, validationFailureHook } from '../lib/errors'
-import { approveToolChanges } from '../lib/integrations/tool-changes'
+import {
+	approveToolChanges,
+	flagTools,
+	liftFlags,
+	trustToolServer,
+} from '../lib/integrations/tool-changes'
 import { answerHeldCall, listOpenHolds } from '../lib/mandates/answer-hold'
 import { buildGrantsPage } from '../lib/mandates/grants-page'
 import { OldTablesReadOnly } from '../lib/mandates/moved-marker'
@@ -294,6 +299,159 @@ app.openapi(approveToolChangesRoute, async (c) => {
 			: c.json(createApiError('BAD_REQUEST', result.reason), 400)
 	}
 	return c.json({ cleared: result.cleared }, 200)
+})
+
+const trustToolServerRoute = createRoute({
+	method: 'post',
+	path: '/tools/{id}/trust',
+	'x-viewer-policy': 'writer',
+	tags: ['Mandates'],
+	summary: 'Trust a tool server as it is now',
+	description:
+		'Stores the pin of every tool the server lists now (a hash and the text it came from) and who trusted it and when. A server that runs in the agent container is trusted by its exact command, and only when that command names one version. Only a human admin or owner. Nothing becomes trusted from what an agent read.',
+	request: { params: z.object({ id: z.string().uuid() }) },
+	responses: {
+		200: {
+			description: 'Trusted',
+			content: { 'application/json': { schema: z.object({ ok: z.literal(true) }) } },
+		},
+		400: {
+			description: 'Could not do it',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		403: {
+			description: 'A person only',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		404: {
+			description: 'No such tool server',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(trustToolServerRoute, async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const { id } = c.req.valid('param')
+	const actorId = c.get('actorId')
+	if (!(await isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId))) {
+		return c.json(createApiError('FORBIDDEN', 'Only a person who is an admin or owner'), 403)
+	}
+	const result = await trustToolServer(db, { workspaceId, integrationId: id, callerId: actorId })
+	if (!result.ok) {
+		return result.reason === 'Tool server not found'
+			? c.json(createApiError('NOT_FOUND', result.reason), 404)
+			: c.json(createApiError('BAD_REQUEST', result.reason), 400)
+	}
+	return c.json({ ok: true as const }, 200)
+})
+
+const toolNamesBody = z.object({ tools: z.array(z.string().min(1).max(200)).max(500).optional() })
+
+const flagToolsRoute = createRoute({
+	method: 'post',
+	path: '/tools/{id}/flag',
+	'x-viewer-policy': 'writer',
+	tags: ['Mandates'],
+	summary: 'Flag tools of a tool server',
+	description:
+		'A flagged tool is blocked at every access level and stays blocked until a person lifts the flag. A server that runs in the agent container is flagged whole. Only a human admin or owner.',
+	request: {
+		params: z.object({ id: z.string().uuid() }),
+		body: { content: { 'application/json': { schema: toolNamesBody } }, required: true },
+	},
+	responses: {
+		200: {
+			description: 'Flagged',
+			content: { 'application/json': { schema: z.object({ flagged: z.array(z.string()) }) } },
+		},
+		400: {
+			description: 'Could not do it',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		403: {
+			description: 'A person only',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		404: {
+			description: 'No such tool server',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(flagToolsRoute, async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const { id } = c.req.valid('param')
+	const { tools } = c.req.valid('json')
+	const actorId = c.get('actorId')
+	if (!(await isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId))) {
+		return c.json(createApiError('FORBIDDEN', 'Only a person who is an admin or owner'), 403)
+	}
+	const result = await flagTools(db, { workspaceId, integrationId: id, actorId, names: tools })
+	if (!result.ok) {
+		return result.reason === 'Tool server not found'
+			? c.json(createApiError('NOT_FOUND', result.reason), 404)
+			: c.json(createApiError('BAD_REQUEST', result.reason), 400)
+	}
+	return c.json({ flagged: result.flagged }, 200)
+})
+
+const liftFlagsRoute = createRoute({
+	method: 'post',
+	path: '/tools/{id}/lift-flag',
+	'x-viewer-policy': 'writer',
+	tags: ['Mandates'],
+	summary: 'Lift the flag on tools of a tool server',
+	description:
+		'Only a human admin or owner. It does not approve: a tool that had changed stays paused until its change is approved.',
+	request: {
+		params: z.object({ id: z.string().uuid() }),
+		body: { content: { 'application/json': { schema: toolNamesBody } }, required: true },
+	},
+	responses: {
+		200: {
+			description: 'Lifted',
+			content: { 'application/json': { schema: z.object({ lifted: z.array(z.string()) }) } },
+		},
+		400: {
+			description: 'Could not do it',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		403: {
+			description: 'A person only',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+		404: {
+			description: 'No such tool server',
+			content: { 'application/json': { schema: errorSchema } },
+		},
+	},
+})
+
+app.openapi(liftFlagsRoute, async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	const { id } = c.req.valid('param')
+	const { tools } = c.req.valid('json')
+	const actorId = c.get('actorId')
+	if (!(await isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId))) {
+		return c.json(createApiError('FORBIDDEN', 'Only a person who is an admin or owner'), 403)
+	}
+	const result = await liftFlags(db, { workspaceId, integrationId: id, actorId, names: tools })
+	if (!result.ok) return c.json(createApiError('BAD_REQUEST', result.reason), 400)
+	return c.json({ lifted: result.lifted }, 200)
 })
 
 const setRowRoute = createRoute({

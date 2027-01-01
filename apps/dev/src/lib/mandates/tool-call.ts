@@ -3,7 +3,7 @@ import type { AgentAccess } from '../integrations/agent-access'
 import { type ToolLevel, classifyLevel, classifyTool } from '../integrations/tool-kinds'
 import { amountOfArgs } from './call-amount'
 import { decideAction } from './decide'
-import { detectFloor } from './floors'
+import { detectFloor, isPermanentDelete } from './floors'
 import { classifyUnplacedTool, firstWordOf } from './tool-verb'
 import type { ActionDescription, GateDecision, GroupLevel, MandateRowInput } from './types'
 
@@ -82,6 +82,10 @@ export interface ToolCallFacts {
 /** The row kind a rule on a provider's tools is keyed on. */
 export const toolRowKind = (provider: string): string => `tool:${provider}`
 
+/** What the grants say for this agent and this provider's tools. The one lookup the gate and its description share. */
+const grantViewOf = (f: ToolCallFacts) =>
+	viewGrants(f.agentId, toolRowKind(f.provider), f.grants ?? [], f.rows, f.grantContext)
+
 /**
  * One decision for a tool call. Nothing here is read from the agent beyond the tool name and its
  * arguments, which are the call itself. The audience is internal and the call is not a send:
@@ -89,13 +93,7 @@ export const toolRowKind = (provider: string): string => `tool:${provider}`
  * the tool's own name through detectFloor.
  */
 export function decideToolCallByRules(f: ToolCallFacts): GateDecision {
-	const view = viewGrants(
-		f.agentId,
-		toolRowKind(f.provider),
-		f.grants ?? [],
-		f.rows,
-		f.grantContext,
-	)
+	const view = grantViewOf(f)
 	// A workspace that has moved passes the context, and the access it passes in already is the
 	// agent's rung for this very tool (its group's capability), read from the grants. The own grant
 	// of tool:<provider> must not replace it: a group a person set lower stays lower.
@@ -129,6 +127,11 @@ export function describeToolCall(f: ToolCallFacts): {
 		placed === 'unplaced'
 			? placedWrite || classifyUnplacedTool(f.toolName, f.annotations).write
 			: placedWrite
+	// A delete or remove tool is a permanent delete, and a floor, when this agent's own setting
+	// passed over the rule that asks for every agent: a person made the agent Do for the tool
+	// server's writes, and that never reaches a delete. Every other call keeps the answer it had.
+	const passedOverAsk = grantViewOf(f).passedOverAsk === true
+	const unplaced = classifyUnplacedTool(f.toolName, f.annotations)
 	const floor = detectFloor({
 		provider: f.provider,
 		tool: f.toolName,
@@ -136,6 +139,13 @@ export function describeToolCall(f: ToolCallFacts): {
 		write,
 		audience: 'internal',
 		isSend: false,
+		permanentDelete:
+			passedOverAsk &&
+			isPermanentDelete({
+				firstWord: unplaced.firstWord,
+				reversible: unplaced.reversible,
+				ownWork: false,
+			}),
 	})
 	return {
 		level,

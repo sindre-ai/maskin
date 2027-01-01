@@ -154,13 +154,33 @@ describe('composeGrantsPage', () => {
 			]),
 			grants: [],
 			rows: [],
-			changedByThing: new Map([['c-1', ['delete_report', 'get_report']]]),
+			trustByThing: new Map([
+				[
+					'c-1',
+					{
+						state: 'changed' as const,
+						trustedBy: 'Sam',
+						trustedAt: '2027-01-01T08:00:00.000Z',
+						changedTools: ['delete_report', 'get_report'],
+						newTools: [],
+						flaggedTools: [],
+						declared: false,
+						unpinned: false,
+					},
+				],
+			]),
 		})
 		expect(p.things.find((t) => t.id === 'c-1')?.changedTools).toEqual([
 			'delete_report',
 			'get_report',
 		])
+		expect(p.things.find((t) => t.id === 'c-1')?.trust).toMatchObject({
+			state: 'changed',
+			label: 'Changed',
+			trustedBy: 'Sam',
+		})
 		expect(p.things.find((t) => t.id === SLACK)?.changedTools).toEqual([])
+		expect(p.things.find((t) => t.id === SLACK)?.trust).toBeUndefined()
 		expect(page().things.every((t) => t.changedTools.length === 0)).toBe(true)
 	})
 

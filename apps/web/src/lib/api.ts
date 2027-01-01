@@ -1703,6 +1703,26 @@ export const api = {
 				method: 'POST',
 				workspaceId,
 			}),
+		/** A person trusts a tool server as it is now. Stores each tool's pin. */
+		trustToolServer: (workspaceId: string, integrationId: string) =>
+			request<{ ok: true }>(`/mandates/tools/${integrationId}/trust`, {
+				method: 'POST',
+				workspaceId,
+			}),
+		/** Flags the changed or new tools of a tool server (the whole server when it runs in the container). */
+		flagToolServer: (workspaceId: string, integrationId: string) =>
+			request<{ flagged: string[] }>(`/mandates/tools/${integrationId}/flag`, {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
+		/** Lifts every flag on a tool server. A person only. */
+		liftToolFlag: (workspaceId: string, integrationId: string) =>
+			request<{ lifted: string[] }>(`/mandates/tools/${integrationId}/lift-flag`, {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
 		overview: (workspaceId: string) =>
 			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
 		saveRow: (workspaceId: string, body: MandateRowBody) =>
@@ -4932,6 +4952,17 @@ export interface GrantsPageResponse {
 		}>
 		groups: Array<{ key: string; label: string }>
 		changedTools: string[]
+		/** Only a tool server has one. */
+		trust?: {
+			state: 'trusted' | 'unknown' | 'changed' | 'flagged'
+			label: string
+			trustedBy: string | null
+			trustedAt: string | null
+			newTools: string[]
+			flaggedTools: string[]
+			declared: boolean
+			unpinned: boolean
+		}
 	}>
 	grants: Array<{
 		agent: string
