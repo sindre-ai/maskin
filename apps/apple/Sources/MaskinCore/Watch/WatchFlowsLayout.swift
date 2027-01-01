@@ -21,16 +21,24 @@ public enum WatchFlowsLayout {
 
 	/// The daily briefing, then the flows that need the wearer, then the rest; each group A to Z.
 	public static func tiles(flows: [WatchSnapshot.Flow], needsCount: Int) -> [Tile] {
-		let daily = Tile(
+		[dailyTile(needsCount: needsCount)] + flowTiles(flows)
+	}
+
+	/// The daily briefing's card: how many decisions wait on the wearer.
+	public static func dailyTile(needsCount: Int) -> Tile {
+		Tile(
 			id: dailyID, tag: "DAILY", big: String(needsCount),
 			caption: needsCount == 1 ? "decision needs you" : "decisions need you", flowID: nil)
-		let tiles = (needsYou(flows) + onTrack(flows)).map { flow in
+	}
+
+	/// The flows' cards alone, without the daily one: the Flows area once Briefing has its own.
+	public static func flowTiles(_ flows: [WatchSnapshot.Flow]) -> [Tile] {
+		(needsYou(flows) + onTrack(flows)).map { flow in
 			Tile(
 				id: flow.id, tag: "FLOW \u{00B7} \(flow.name.uppercased())",
 				big: flow.figure ?? percent(flow.progress),
 				caption: flow.caption ?? "of the cycle done", flowID: flow.id)
 		}
-		return [daily] + tiles
 	}
 
 	public static func needsYou(_ flows: [WatchSnapshot.Flow]) -> [WatchSnapshot.Flow] {

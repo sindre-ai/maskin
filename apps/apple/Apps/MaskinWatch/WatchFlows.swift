@@ -23,6 +23,8 @@ struct WatchFlows: View {
 	let watch: MaskinWatchStore
 	/// What a complication or the wearer asked to open, cleared once it is showing.
 	@Binding var route: WatchFlowsRoute?
+	/// The daily card leads the pager, as before. False in the four areas, where Briefing holds it.
+	var showsDaily = true
 
 	@State private var index = WatchFlows.startingIndex
 
@@ -37,16 +39,25 @@ struct WatchFlows: View {
 	}
 
 	private var tiles: [WatchFlowsLayout.Tile] {
-		WatchFlowsLayout.tiles(flows: flows, needsCount: needsCount)
+		showsDaily
+			? WatchFlowsLayout.tiles(flows: flows, needsCount: needsCount) : WatchFlowsLayout.flowTiles(flows)
 	}
 
 	var body: some View {
 		let tiles = tiles
-		let current = min(index, tiles.count - 1)
+		let current = max(0, min(index, tiles.count - 1))
 		NavigationStack {
-			VStack(spacing: MaskinSpace.s3) {
-				header(count: tiles.count, current: current)
-				card(tiles[current])
+			Group {
+				if tiles.isEmpty {
+					empty
+				} else {
+					VStack(spacing: MaskinSpace.s3) {
+						header(count: tiles.count, current: current)
+						WatchFlowCard(tile: tiles[current]) {
+							route = tiles[current].flowID.map(WatchFlowsRoute.flow) ?? .daily
+						}
+					}
+				}
 			}
 			.padding(.horizontal, MaskinSpace.s1)
 			// A swipe pages; a tap on the card or the dots is not a swipe, so it opens or advances.
@@ -95,10 +106,30 @@ struct WatchFlows: View {
 		.padding(.trailing, MaskinSpace.s5)
 	}
 
-	private func card(_ tile: WatchFlowsLayout.Tile) -> some View {
-		Button {
-			route = tile.flowID.map(WatchFlowsRoute.flow) ?? .daily
-		} label: {
+	/// No flows to show: still loading, or the workspace has none.
+	private var empty: some View {
+		VStack(spacing: MaskinSpace.s3) {
+			Text("Flows").font(WatchType.title()).foregroundStyle(MaskinColor.ink)
+				.frame(maxWidth: .infinity, alignment: .leading)
+			Spacer(minLength: 0)
+			if loaded {
+				Text("No flows yet").font(WatchType.caption()).foregroundStyle(MaskinColor.ink3)
+			} else {
+				WatchSpinner()
+			}
+			Spacer(minLength: 0)
+		}
+	}
+}
+
+/// One card of the Flows pager, and the daily briefing's card in Briefing: a big figure over what it
+/// counts, with its mono tag at the bottom. A tap calls `open`.
+struct WatchFlowCard: View {
+	let tile: WatchFlowsLayout.Tile
+	let open: () -> Void
+
+	var body: some View {
+		Button(action: open) {
 			VStack(alignment: .leading, spacing: 0) {
 				Text(tile.big)
 					.font(MaskinTypeface.sans(MaskinFontSize.t34, weight: .bold, relativeTo: .largeTitle))

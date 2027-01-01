@@ -6,6 +6,10 @@ import SwiftUI
 /// The watch: two vertical pages on the Digital Crown. Home (ask the Chief of Staff, and what
 /// waits on you) and Flows (the daily briefing and the flows, one card each). Decisions and the
 /// conversation are pushed from Home.
+///
+/// With the `watch-four-areas` flag on it is four areas instead, on one flat level: For You,
+/// Chats (where it opens), Flows and Briefing. Home and its pill are gone; the mic is Chats' first
+/// row. Flag off (or not yet loaded and never seen on) is the two pages above, unchanged.
 struct WatchHome: View {
 	let environment: AppEnvironment
 	let store: ForYouStore?
@@ -16,7 +20,13 @@ struct WatchHome: View {
 	@State private var page: Page = WatchHome.startingPage
 	@State private var path: [WatchRoute] = []
 	@State private var flowsRoute: WatchFlowsRoute?
+	@State private var flags: FeatureFlagStore
+	@State private var area: WatchArea = WatchHome.startingArea
+	@State private var playingBriefing = false
 	@AppStorage(WatchFirstRun.doneKey) private var firstRunDone = false
+	/// The last flag answer, so the layout does not flip on launch while the flags load, or stay
+	/// off when the watch is offline.
+	@AppStorage("maskin.watch.fourAreas") private var fourAreasKnown = false
 
 	enum Page: Int { case home, flows }
 
@@ -26,6 +36,7 @@ struct WatchHome: View {
 		self.watch = watch
 		_conversation = State(initialValue: .live(environment: environment))
 		let client = environment.client
+		_flags = State(initialValue: FeatureFlagStore(api: APIFeatureFlagsSource(client: client)))
 		_listening = State(
 			initialValue: WatchListeningStore(
 				transcriber: environment.auth.session == nil ? nil : APIBackendDictation(client: client),
@@ -49,6 +60,25 @@ struct WatchHome: View {
 		return .home
 	}
 
+	/// Design review only: `MASKIN_DEMO_AREA=flows` (or `for-you`, `briefing`) opens that area.
+	/// Always Chats in Release.
+	private static var startingArea: WatchArea {
+		#if DEBUG
+			switch ProcessInfo.processInfo.environment["MASKIN_DEMO_AREA"] {
+			case "for-you": return .forYou
+			case "flows": return .flows
+			case "briefing": return .briefing
+			default: break
+			}
+		#endif
+		return WatchArea.opening
+	}
+
+	/// The four areas are on: the flag, else what it last was.
+	private var fourAreas: Bool {
+		flags.flags.isEmpty ? fourAreasKnown : flags.isEnabled(WatchArea.flagID)
+	}
+
 	var body: some View {
 		Group {
 			if firstRunDone { pages } else { WatchFirstRun(done: $firstRunDone, ask: ask) }
@@ -61,6 +91,8 @@ struct WatchHome: View {
 		}
 		.onChange(of: environment.auth.session == nil) { _, signedOut in
 			if signedOut {
+				flags.reset()
+				fourAreasKnown = false
 				watch.clear()
 				conversation.stop()
 				listening.cancel()
@@ -68,6 +100,13 @@ struct WatchHome: View {
 			}
 		}
 		.onAppear { listening.deliver = ask }
+		.task(id: environment.auth.credentials) {
+			guard environment.auth.session != nil else { return }
+			await flags.load()
+		}
+		.onChange(of: flags.flags) { _, next in
+			if !next.isEmpty { fourAreasKnown = next[WatchArea.flagID] ?? false }
+		}
 		// Actions are ink; the system accent would otherwise paint titles and links indigo.
 		.tint(MaskinColor.ink)
 		.task(id: environment.auth.credentials) {
@@ -81,7 +120,48 @@ struct WatchHome: View {
 		}
 	}
 
+	@ViewBuilder
 	private var pages: some View {
+		if fourAreas { areas } else { twoPages }
+	}
+
+	/// Four areas on the Crown: For You, Chats, Flows, Briefing. The decisions, the listening screen
+	/// and the conversation are the same screens as before; Chats pushes the last two.
+	private var areas: some View {
+		TabView(selection: $area) {
+			NavigationStack {
+				WatchNeedsYou(store: store, watch: watch, workspaceId: environment.workspaceId)
+			}
+			.tag(WatchArea.forYou)
+			NavigationStack(path: $path) {
+				WatchChatsArea(count: needsCount, listen: listen, showForYou: { area = .forYou })
+					.containerBackground(for: .navigation) { WatchBackdrop() }
+					.toolbar(.hidden, for: .navigationBar)
+					.navigationDestination(for: WatchRoute.self) { route in
+						switch route {
+						case .decisions:
+							WatchNeedsYou(store: store, watch: watch, workspaceId: environment.workspaceId)
+						case .conversation:
+							WatchConversationScreen(conversation: conversation)
+						case .listening:
+							WatchListeningScreen(listening: listening, ask: ask)
+						}
+					}
+			}
+			.tag(WatchArea.chats)
+			WatchFlows(
+				flows: flows, needsCount: needsCount, loaded: loops?.phase == .loaded || !watch.flows.isEmpty,
+				store: store, watch: watch, route: $flowsRoute, showsDaily: false
+			).tag(WatchArea.flows)
+			WatchBriefingArea(needsCount: needsCount, store: store, watch: watch, playing: $playingBriefing)
+				.tag(WatchArea.briefing)
+		}
+		.tabViewStyle(.verticalPage)
+		// A complication, Smart Stack card or decision alert lands where it points.
+		.onOpenURL(perform: openArea)
+	}
+
+	private var twoPages: some View {
 		TabView(selection: $page) {
 			NavigationStack(path: $path) {
 				WatchAskHome(store: store, watch: watch, listen: listen)
@@ -120,9 +200,26 @@ struct WatchHome: View {
 		conversation.ask(text)
 		firstRunDone = true
 		page = .home
+		area = .chats
 		path.removeAll { $0 == .listening }
 		listening.reset()
 		if path.last != .conversation { path.append(.conversation) }
+	}
+
+	/// The same links in the four areas: For You is an area of its own, and the player is in Briefing.
+	private func openArea(_ url: URL) {
+		guard let link = WatchArea.link(for: url) else { return }
+		area = link.area
+		switch link.area {
+		case .chats:
+			path = []
+		case .briefing:
+			playingBriefing = link.playsBriefing
+		case .flows:
+			flowsRoute = link.flowID.map(WatchFlowsRoute.flow)
+		case .forYou:
+			break
+		}
 	}
 
 	/// `maskin-watch://ask`, `needs-you`, `brief` and `flow/<id>`.
