@@ -26,6 +26,7 @@ import {
 	denialResult,
 	parseJsonRpc,
 	parseSseData,
+	pausedToolRefusal,
 	recordedResult,
 	resendSendRefusal,
 	toSse,
@@ -34,6 +35,13 @@ import {
 } from '../lib/integrations/mcp-gateway'
 import { loadOAuthApp } from '../lib/integrations/oauth-app'
 import { TokenManager } from '../lib/integrations/oauth/token-manager'
+import {
+	PROVIDER_PAUSED_DENIED,
+	judgeAgainstBaseline,
+	providerBaselineOf,
+	providerPausedMessage,
+	reportProviderToolChange,
+} from '../lib/integrations/provider-tool-baselines'
 import {
 	dineroCallRefusal,
 	isDineroLoggedTool,
@@ -56,8 +64,10 @@ import {
 } from '../lib/integrations/providers/dinero/vat-check-tool'
 import { assertPublicHost } from '../lib/integrations/public-host'
 import { getProvider } from '../lib/integrations/registry'
+import type { ToolPin } from '../lib/integrations/tool-fingerprint'
 import { ACCESS_LEVEL_DENIED, accessLevelForEvent } from '../lib/integrations/tool-gate'
 import type { ToolAnnotationsLike, ToolLevel } from '../lib/integrations/tool-kinds'
+import { liveToolDefinitions } from '../lib/integrations/tool-live'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
 import { recordLevelRefusal, resolveToolAccess } from '../lib/mandates/resolve-tool'
@@ -303,10 +313,24 @@ export interface ProxyContext {
 	allowedTools?: readonly string[]
 	/** A custom server's tool levels: only the named tools are placed, any other tool is Full. */
 	toolLevels?: Readonly<Record<string, ToolLevel>>
-	/** A custom server's approved tool fingerprints: a listed tool that differs is marked changed. */
-	toolFingerprints?: Readonly<Record<string, string>>
-	/** Told which listed tools changed since approval, so the mark can be kept. A failure here never breaks the list. */
-	onChangedTools?: (names: string[]) => Promise<unknown>
+	/**
+	 * A custom server's stored trust (pins and marks). A tool whose text no longer matches its pin,
+	 * a new tool on a trusted server and a flagged tool are marked unavailable in the list and
+	 * refused on a call, at every access level.
+	 */
+	toolTrust?: NonNullable<Parameters<typeof annotateToolsList>[1]['toolTrust']>
+	/**
+	 * A fresh look at what the server lists now, so a call is judged on its current text even when
+	 * the agent never listed tools first. Null when it could not be read.
+	 */
+	liveTools?: () => Promise<{ changed: string[]; added: string[] } | null>
+	/** Told what a listing or a call found, so the marks and the card can be kept. A failure here never breaks the call. */
+	onJudged?: (found: {
+		changed: string[]
+		added: string[]
+		upgrades: Record<string, ToolPin>
+		seen: Record<string, ToolPin>
+	}) => Promise<unknown>
 	/** The headers that sign in upstream. Throws GatewayUpstreamError when it cannot. */
 	upstreamHeaders: () => Promise<Record<string, string>>
 }
@@ -371,6 +395,38 @@ export async function proxyMcp(
 			allowedTools: ctx.allowedTools,
 			toolLevels: ctx.toolLevels,
 		})
+		// A tool whose text a person has not approved as it stands is paused whatever the access
+		// level, Full autonomy included: checked before the level is read.
+		if (ctx.toolTrust) {
+			const paused = await pausedToolRefusal(
+				{ stored: ctx.toolTrust, live: ctx.liveTools },
+				toolName,
+			)
+			if (paused)
+				decision = { ...decision, allowed: false, code: paused.code, message: paused.message }
+		}
+		// A provider whose tool server is Google's has one baseline of our own. A tool whose text
+		// differs from it is paused for everyone, at every access level, until we have read the change.
+		// A listing that cannot be read lets the call through (it would fail upstream anyway).
+		const baseline = ctx.toolTrust ? undefined : providerBaselineOf(provider)
+		if (baseline && decision.allowed) {
+			const listed = await liveToolDefinitions(`provider:${cacheKey}`, async () => ({
+				url: ctx.upstreamUrl,
+				headers: await ctx.upstreamHeaders(),
+			}))
+			if (listed) {
+				const found = judgeAgainstBaseline(baseline, listed)
+				reportProviderToolChange(provider, found)
+				if (found.changed.includes(toolName) || found.added.includes(toolName)) {
+					decision = {
+						...decision,
+						allowed: false,
+						code: PROVIDER_PAUSED_DENIED,
+						message: providerPausedMessage(label, toolName),
+					}
+				}
+			}
+		}
 		// Full lets an agent use Resend's send tools, unless the flow it runs under is in pilot: then
 		// they are refused and it is pointed at resend_send_email. A Draft agent never reaches them
 		// (they need Full): it gets the same pointer instead of a bare level refusal.
@@ -799,12 +855,26 @@ export async function proxyMcp(
 			levels,
 			allowedTools: ctx.allowedTools,
 			toolLevels: ctx.toolLevels,
-			toolFingerprints: ctx.toolFingerprints,
+			toolTrust: ctx.toolTrust,
+			providerBaseline: ctx.toolTrust ? undefined : providerBaselineOf(provider),
 			account: ctx.account,
 		})
+		if (out.providerChanges) reportProviderToolChange(provider, out.providerChanges)
 		rememberAnnotations(cacheKey, out.upstreamAnnotations)
-		if (out.changedTools.length > 0 && ctx.onChangedTools) {
-			void ctx.onChangedTools(out.changedTools).catch(() => undefined)
+		if (
+			ctx.onJudged &&
+			(out.changedTools.length > 0 ||
+				out.addedTools.length > 0 ||
+				Object.keys(out.upgrades).length > 0)
+		) {
+			void ctx
+				.onJudged({
+					changed: out.changedTools,
+					added: out.addedTools,
+					upgrades: out.upgrades,
+					seen: out.seen,
+				})
+				.catch(() => undefined)
 		}
 		rememberToolNames(
 			cacheKey,

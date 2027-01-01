@@ -2,6 +2,7 @@ import type { Database } from '@maskin/db'
 import { type CustomMcpServer, isGatewayable } from './custom-mcp'
 import { fillKeychainReferences } from './custom-mcp-keychain'
 import { probeMcpToolsWithHeaders } from './mcp-probe'
+import type { ToolPin } from './tool-fingerprint'
 
 /**
  * The approved baseline for a custom server: a hash of each tool's definition as the server lists
@@ -14,6 +15,20 @@ import { probeMcpToolsWithHeaders } from './mcp-probe'
  */
 export async function captureToolBaseline(
 	db: Database,
+	input: Parameters<typeof captureToolListing>[1],
+): Promise<Record<string, string> | undefined> {
+	return (await captureToolListing(db, input))?.fingerprints
+}
+
+/** What a person is shown and trusts: the baseline hashes and the full pin of each tool. */
+export interface ToolListing {
+	fingerprints: Record<string, string>
+	pins: Record<string, ToolPin>
+}
+
+/** The same probe as captureToolBaseline, keeping the full pin of each tool as well. */
+export async function captureToolListing(
+	db: Database,
 	input: {
 		workspaceId: string
 		callerId: string
@@ -22,7 +37,7 @@ export async function captureToolBaseline(
 		/** Cap on the whole probe. A save passes 5000 so a slow server never holds it up. */
 		timeoutMs?: number
 	},
-): Promise<Record<string, string> | undefined> {
+): Promise<ToolListing | undefined> {
 	const { server } = input
 	if (!isGatewayable(server) || !server.url) return undefined
 	try {
@@ -43,8 +58,12 @@ export async function captureToolBaseline(
 		)
 		const probe = await probeMcpToolsWithHeaders(server.url, headers, input.timeoutMs)
 		if (!probe.ok) return undefined
-		const baseline = Object.fromEntries(probe.tools.map((t) => [t.name, t.fingerprint]))
-		return Object.keys(baseline).length > 0 ? baseline : undefined
+		const fingerprints = Object.fromEntries(probe.tools.map((t) => [t.name, t.fingerprint]))
+		// A test double that lists no pin leaves the listing with hashes only.
+		const pins = Object.fromEntries(
+			probe.tools.flatMap((t) => (t.pin ? [[t.name, t.pin] as const] : [])),
+		)
+		return Object.keys(fingerprints).length > 0 ? { fingerprints, pins } : undefined
 	} catch {
 		return undefined
 	}

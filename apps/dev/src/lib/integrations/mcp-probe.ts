@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { CUSTOM_MCP_PROVIDER } from './custom-mcp'
 import { isPrivateAddress } from './public-host'
-import { fingerprintTool } from './tool-fingerprint'
+import { type ToolDefinition, type ToolPin, fingerprintTool, pinTool } from './tool-fingerprint'
 import { classifyToolKind } from './tool-kind'
 import { type StartRung, type ToolTag, tagTool } from './tool-tags'
 
@@ -27,6 +27,10 @@ export type McpProbeTool = {
 	rung: StartRung
 	/** Hash of the tool's name, full description and input shape, to spot a later change. */
 	fingerprint: string
+	/** The pin of the full definition: its hash and the text it was taken from. */
+	pin: ToolPin
+	/** The definition as the server sent it, for a comparison against stored pins. */
+	definition: ToolDefinition
 	description?: string
 }
 
@@ -197,6 +201,15 @@ export async function probeMcpToolsWithHeaders(
 				tag,
 				rung,
 				fingerprint: fingerprintTool(t),
+				pin: pinTool(t),
+				definition: {
+					name: t.name,
+					title: t.title,
+					description: t.description,
+					inputSchema: t.inputSchema,
+					outputSchema: t.outputSchema,
+					annotations: t.annotations,
+				},
 				...(t.description ? { description: t.description.slice(0, 300) } : {}),
 			}
 		})

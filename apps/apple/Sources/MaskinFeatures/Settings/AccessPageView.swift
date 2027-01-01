@@ -184,6 +184,10 @@ struct AccessPageView: View {
 							Text(thing.name)
 							Text(Self.toolCountLine(thing.tools.count))
 								.font(.footnote).foregroundStyle(.secondary)
+							if let trust = thing.trust {
+								Text(trust.label)
+									.font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+							}
 							if !thing.changedTools.isEmpty {
 								Text("Changed since you approved it")
 									.font(.footnote).foregroundStyle(.secondary)
@@ -372,6 +376,7 @@ struct AccessToolView: View {
 	let store: AccessPageStore
 	let thingId: String
 	@State private var target: AccessThing?
+	@State private var liftTarget: AccessThing?
 
 	var body: some View {
 		Group {
@@ -385,6 +390,20 @@ struct AccessToolView: View {
 		#if os(iOS)
 			.navigationBarTitleDisplayMode(.inline)
 		#endif
+		.confirmationDialog(
+			"Lift the flag?",
+			isPresented: Binding(
+				get: { liftTarget != nil }, set: { if !$0 { liftTarget = nil } }),
+			titleVisibility: .visible, presenting: liftTarget
+		) { thing in
+			Button("Lift the flag", role: .destructive) {
+				Task { await store.liftToolFlag(of: thing) }
+			}
+		} message: { _ in
+			Text(
+				"Lifting the flag lets agents use this tool server again. A flag is raised when something looked wrong. Lift it only if you checked."
+			)
+		}
 	}
 
 	private func page(_ thing: AccessThing) -> some View {
@@ -401,13 +420,56 @@ struct AccessToolView: View {
 					Text("\(agent) has no access to it yet.").foregroundStyle(.secondary)
 				}
 			}
-			if !thing.changedTools.isEmpty {
+			if let trust = thing.trust {
+				Section("Trust") {
+					Text(trust.label).font(.body.weight(.semibold))
+					if trust.trustedBy != nil || trust.trustedAt != nil {
+						Text("Trusted by \(trust.trustedBy ?? "a person") on \(Self.shortDate(trust.trustedAt) ?? "an earlier date").")
+							.font(.footnote).foregroundStyle(.secondary)
+					} else {
+						Text("Nobody has trusted this tool server yet.")
+							.font(.footnote).foregroundStyle(.secondary)
+					}
+					if trust.declared {
+						Text(
+							"This server runs inside the agent, so it is trusted by its exact command. Maskin declares that and cannot pause a single tool."
+						).font(.footnote).foregroundStyle(.secondary)
+					}
+					if trust.unpinned {
+						Text(
+							"Its command has no exact version, so it would be a different program each time. Pin a version in its command to trust it."
+						).font(.footnote).foregroundStyle(.secondary)
+					}
+					if !trust.flaggedTools.isEmpty {
+						Text("Flagged: \(Self.changedNames(trust.flaggedTools))")
+							.font(.footnote).foregroundStyle(.secondary)
+					}
+					if trust.state == "unknown" && !trust.unpinned {
+						Button("Trust this tool server") {
+							Task { await store.trustToolServer(of: thing) }
+						}
+						.disabled(!store.canEdit)
+					}
+					if trust.state == "trusted" || trust.state == "changed" {
+						Button("Flag it") {
+							Task { await store.flagToolServer(of: thing) }
+						}
+						.disabled(!store.canEdit)
+					}
+					if trust.state == "flagged" {
+						Button("Lift the flag") { liftTarget = thing }
+							.disabled(!store.canEdit)
+					}
+				}
+			}
+			if !thing.changedTools.isEmpty || !(thing.trust?.newTools.isEmpty ?? true) {
 				Section {
 					Text("Changed since you approved it")
-					Text("What changed: \(Self.changedNames(store.changedTools(of: thing)))")
+					Text("What changed: \(Self.changedNames(store.changedTools(of: thing) + (thing.trust?.newTools ?? [])))")
 						.font(.footnote).foregroundStyle(.secondary)
-					Text("Until you approve it, it stays at Ask. Leaving it keeps it there.")
-						.font(.footnote).foregroundStyle(.secondary)
+					Text(
+						"These tools are paused for every agent, whatever their access, until you approve them. The other tools of this server keep running."
+					).font(.footnote).foregroundStyle(.secondary)
 					Button("Approve the change") {
 						Task { await store.approveToolChanges(of: thing) }
 					}
@@ -444,6 +506,17 @@ struct AccessToolView: View {
 		}
 		.settingsListStyle()
 		.rungDialog(store: store, target: $target)
+	}
+
+	/// The date a server was trusted, as "1 Jan 2027". Nil when the text is not a date.
+	static func shortDate(_ iso: String?) -> String? {
+		guard let iso else { return nil }
+		let withFraction = ISO8601DateFormatter()
+		withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+		guard let date = withFraction.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) else {
+			return nil
+		}
+		return date.formatted(date: .abbreviated, time: .omitted)
 	}
 
 	/// "Delete report, Get report": the changed tools' names read aloud, as on the web page.

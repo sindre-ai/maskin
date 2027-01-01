@@ -14,8 +14,9 @@ import { levelNotAllowed } from '../integrations/access-level'
 import { providerLabel } from '../integrations/access-preamble'
 import type { ActorIntegrationAccess } from '../integrations/agent-access'
 import { listAgentAccess } from '../integrations/agent-access'
-import { loadChangedToolsByIntegration } from '../integrations/tool-changes'
+import { type ServerTrust, loadTrustByIntegration } from '../integrations/tool-changes'
 import { groupsOf } from '../integrations/tool-groups'
+import { TRUST_LABEL } from '../integrations/tool-trust'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
 import { loadAgentsOfWorkspace } from './agents-of-workspace'
 import { loadMandateRows } from './rows'
@@ -75,6 +76,39 @@ export interface PageThing {
 	 * did, or when no baseline was taken (nothing is flagged without one).
 	 */
 	changedTools: string[]
+	/**
+	 * The trust of a custom tool server, for the badge on its place. Absent for anything else: only
+	 * a tool server has one. The label is the word a person reads (Not trusted yet for an unknown one).
+	 */
+	trust?: PageTrust
+}
+
+export interface PageTrust {
+	state: 'trusted' | 'unknown' | 'changed' | 'flagged'
+	label: string
+	/** Who trusted it and when. Null until somebody did. */
+	trustedBy: string | null
+	trustedAt: string | null
+	newTools: string[]
+	flaggedTools: string[]
+	/** Runs in the agent container: the trust names the exact command and is declared, not enforced per tool. */
+	declared: boolean
+	/** The launch command has no exact version, so it cannot be trusted as it is. */
+	unpinned: boolean
+}
+
+function pageTrust(trust: ServerTrust | undefined): PageTrust | undefined {
+	if (!trust) return undefined
+	return {
+		state: trust.state,
+		label: TRUST_LABEL[trust.state],
+		trustedBy: trust.trustedBy,
+		trustedAt: trust.trustedAt,
+		newTools: trust.newTools,
+		flaggedTools: trust.flaggedTools,
+		declared: trust.declared,
+		unpinned: trust.unpinned,
+	}
 }
 
 /** One rule that narrows a grant, as the gate reads it. A scope is a word, a cap is a number. */
@@ -167,7 +201,7 @@ export function composeGrantsPage(input: {
 	/** Where the answers a person saw come from. Defaults to none, so no step-up is offered. */
 	stepUpEvidence?: LoadStepUpEvidence
 	/** Marked tool names by integration id. A thing not in it has none. */
-	changedByThing?: ReadonlyMap<string, readonly string[]>
+	trustByThing?: ReadonlyMap<string, ServerTrust>
 }): GrantsPage {
 	const things = new Map<string, PageThing>()
 	for (const agent of input.agents) {
@@ -182,7 +216,8 @@ export function composeGrantsPage(input: {
 				hasGroupLevels: Object.keys(row.groups ?? {}).length > 0,
 				tools: toolsOfProvider(row.provider),
 				groups: groupsOf(row.provider).map((g) => ({ key: g.key, label: g.label })),
-				changedTools: [...(input.changedByThing?.get(row.integrationId) ?? [])],
+				changedTools: [...(input.trustByThing?.get(row.integrationId)?.changedTools ?? [])],
+				trust: pageTrust(input.trustByThing?.get(row.integrationId)),
 			})
 		}
 	}
@@ -244,13 +279,13 @@ export async function buildGrantsPage(
 	/** Only this agent: the snapshot an outside host shows for one agent's view. */
 	onlyAgentId?: string,
 ): Promise<GrantsPage> {
-	const [allAgents, rows, grants, canEdit, stops, changedByThing] = await Promise.all([
+	const [allAgents, rows, grants, canEdit, stops, trustByThing] = await Promise.all([
 		loadAgentsOfWorkspace(db, workspaceId),
 		loadMandateRows(db, workspaceId),
 		loadCapabilityGrants(db, workspaceId),
 		isWorkspaceHumanAdminOrOwner(db, actorId, workspaceId),
 		loadLiveStops(db, workspaceId),
-		loadChangedToolsByIntegration(db, workspaceId),
+		loadTrustByIntegration(db, workspaceId),
 	])
 	const agents = onlyAgentId ? allAgents.filter((a) => a.id === onlyAgentId) : allAgents
 	const accessByAgent = await loadAccessByAgent(db, workspaceId, agents)
@@ -261,7 +296,7 @@ export async function buildGrantsPage(
 		grants,
 		rows,
 		stops,
-		changedByThing,
+		trustByThing,
 	})
 	// The evidence loader is async and the card's lookup is sync, so read first and then offer.
 	// The thresholds stay in stepUpOffer: the page only decides which grants to read for.

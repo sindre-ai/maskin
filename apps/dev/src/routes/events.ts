@@ -40,6 +40,11 @@ import {
 	setGrantFromCard,
 } from '../lib/access-cards/set-grant'
 import {
+	applyToolChangeCardTap,
+	recordToolChangeCardAnswer,
+	resolveToolChangeCardTap,
+} from '../lib/access-cards/tool-change-card'
+import {
 	findAgentDeletionViolations,
 	recordAgentDeletionApproval,
 	resolveAgentDeletionTap,
@@ -686,6 +691,30 @@ app.openapi(createCommentRoute, (async (c) => {
 				content: body.content,
 			})
 		: null
+	// Approve the change, Flag the tool or Keep paused on the card a changed tool server raised. It
+	// runs before the reply is written: approving reads the server again and can fail, and then the
+	// card stays and the person is told why.
+	const toolChangeTap = mayApprove
+		? await resolveToolChangeCardTap(db, {
+				workspaceId,
+				entityId: body.entity_id,
+				parentEventId: body.parent_event_id,
+				content: body.content,
+			})
+		: null
+	if (toolChangeTap) {
+		const outcome = await applyToolChangeCardTap(db, {
+			workspaceId,
+			personId: actorId,
+			tap: toolChangeTap,
+		})
+		if (!outcome.ok) {
+			return c.json(
+				createApiError(outcome.code, outcome.message),
+				(outcome.code === 'FORBIDDEN' ? 403 : 409) as never,
+			)
+		}
+	}
 	let cardTapRefusal: { code: 'FORBIDDEN' | 'CONFLICT'; message: string } | undefined
 	let rowRungChange: RowRungChange | undefined
 
@@ -717,6 +746,7 @@ app.openapi(createCommentRoute, (async (c) => {
 			!cancelCardTap &&
 			!putBackTap &&
 			!sentReceiptTap &&
+			!toolChangeTap &&
 			!doneWhenTap &&
 			!youtubeTap &&
 			!lessonTap &&
@@ -758,6 +788,13 @@ app.openapi(createCommentRoute, (async (c) => {
 								return null
 							}
 							rowRungChange = outcome.change
+						}
+						if (toolChangeTap) {
+							await recordToolChangeCardAnswer(tx, {
+								workspaceId,
+								personId: actorId,
+								tap: toolChangeTap,
+							})
 						}
 						if (deletionTap) {
 							await recordAgentDeletionApproval(tx, {

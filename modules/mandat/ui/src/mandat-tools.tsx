@@ -71,6 +71,11 @@ export function ToolsTab({ data, agentId, agentName, t, onOpen }: ToolsTabProps)
 										? t('tools.noneListed')
 										: t(count === 1 ? 'tools.line.one' : 'tools.line', { count: String(count) })}
 								</span>
+								{th.trust ? (
+									<span className="mandat-pill" data-trust={th.trust.state}>
+										{th.trust.label}
+									</span>
+								) : null}
 								{(th.changedTools?.length ?? 0) > 0 ? (
 									<span className="mandat-thing-note" data-changed="">
 										{t('changed.line')}
@@ -109,6 +114,12 @@ interface ToolPageProps {
 	onChange: () => void
 	/** Approves the changed definitions. Missing: the line shows without the action. */
 	onApprove?: () => Promise<void>
+	/** A person trusts the tool server as it is now. Missing: no Trust action. */
+	onTrust?: () => Promise<void>
+	/** Flags the changed or new tools (or the whole server). Missing: no Flag action. */
+	onFlag?: () => Promise<void>
+	/** Lifts a flag. A person only, after a confirm that names the risk. Missing: no action. */
+	onLiftFlag?: () => Promise<void>
 	canEdit: boolean
 }
 
@@ -135,10 +146,25 @@ export function ToolPage({
 	onBack,
 	onChange,
 	onApprove,
+	onTrust,
+	onFlag,
+	onLiftFlag,
 	canEdit,
 }: ToolPageProps) {
 	const [approving, setApproving] = useState(false)
-	const changed = [...(thing.changedTools ?? [])].sort((a, b) => a.localeCompare(b))
+	const [trusting, setTrusting] = useState(false)
+	const trust = thing.trust
+	const changed = [...new Set([...(thing.changedTools ?? []), ...(trust?.newTools ?? [])])].sort(
+		(a, b) => a.localeCompare(b),
+	)
+	const run = async (action: () => Promise<void>) => {
+		setTrusting(true)
+		try {
+			await action()
+		} finally {
+			setTrusting(false)
+		}
+	}
 	const tools = [...(thing.tools ?? [])].sort(byName)
 	const groupLabel = new Map((thing.groups ?? []).map((g) => [g.key, g.label]))
 	return (
@@ -167,6 +193,67 @@ export function ToolPage({
 			) : (
 				<p className="mandat-hint">{t('tools.noRow', { agent: agentName })}</p>
 			)}
+
+			{trust ? (
+				<section className="mandat-trust" aria-label={t('trust.title')}>
+					<h4 className="mandat-subtitle">{t('trust.title')}</h4>
+					<span className="mandat-pill" data-trust={trust.state}>
+						{trust.label}
+					</span>
+					<p className="mandat-thing-note">
+						{trust.trustedBy || trust.trustedAt
+							? t('trust.by', {
+									name: trust.trustedBy ?? t('trust.aPerson'),
+									date: trust.trustedAt ? new Date(trust.trustedAt).toLocaleDateString() : '',
+								})
+							: t('trust.nobody')}
+					</p>
+					{trust.declared ? <p className="mandat-thing-note">{t('trust.declared')}</p> : null}
+					{trust.unpinned ? <p className="mandat-thing-note">{t('trust.unpinned')}</p> : null}
+					{trust.flaggedTools.length > 0 ? (
+						<p className="mandat-thing-note">
+							{t('trust.flagged', { names: trust.flaggedTools.map(plainName).join(', ') })}
+						</p>
+					) : null}
+					<div className="mandat-toolpage-rung">
+						{onTrust && trust.state === 'unknown' && !trust.unpinned ? (
+							<button
+								type="button"
+								className="mandat-button"
+								disabled={!canEdit || trusting}
+								title={canEdit ? undefined : t('readonly')}
+								onClick={() => run(onTrust)}
+							>
+								{t('trust.action')}
+							</button>
+						) : null}
+						{onFlag && trust.state !== 'flagged' && trust.state !== 'unknown' ? (
+							<button
+								type="button"
+								className="mandat-button"
+								disabled={!canEdit || trusting}
+								title={canEdit ? undefined : t('readonly')}
+								onClick={() => run(onFlag)}
+							>
+								{t('trust.flag')}
+							</button>
+						) : null}
+						{onLiftFlag && trust.state === 'flagged' ? (
+							<button
+								type="button"
+								className="mandat-button"
+								disabled={!canEdit || trusting}
+								title={canEdit ? undefined : t('readonly')}
+								onClick={() => {
+									if (window.confirm(t('trust.liftConfirm'))) void run(onLiftFlag)
+								}}
+							>
+								{t('trust.lift')}
+							</button>
+						) : null}
+					</div>
+				</section>
+			) : null}
 
 			{changed.length > 0 ? (
 				<section className="mandat-changed" aria-label={t('changed.line')}>

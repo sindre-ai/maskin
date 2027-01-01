@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { type StartRung, type ToolTag, type ToolToTag, tagTool } from './tool-tags'
 
 /**
  * A fingerprint of what a tool's definition says: its name, its full description and the shape of
@@ -10,6 +9,10 @@ export interface ToolDefinition {
 	name: string
 	description?: string | null
 	inputSchema?: unknown
+	/** Only the pin reads these two. The first fingerprint (fingerprintTool) did not cover them. */
+	outputSchema?: unknown
+	annotations?: unknown
+	title?: string | null
 }
 
 /** Stable JSON: object keys sorted, so the same shape always hashes the same. */
@@ -33,46 +36,73 @@ export function fingerprintTool(tool: ToolDefinition): string {
 	return createHash('sha256').update(body).digest('hex')
 }
 
-export interface ReconciledTool {
-	name: string
-	tag: ToolTag | null
-	/** The safe starting rung. A changed tool is always sent back to it, never anywhere higher. */
-	rung: StartRung
-	/** True when a stored fingerprint exists and the definition no longer matches it. */
-	changed: boolean
-	fingerprint: string
+/**
+ * The pin of a tool: a hash of its full definition and the text the hash was taken from, kept
+ * together so a later change can be shown as old text beside new text. Unlike fingerprintTool it
+ * also covers the output schema, the annotations and the title. The hash is over the whole
+ * definition as the server sent it; the text copies are capped for storage, and a copy that was cut
+ * says so (truncated) rather than passing for the whole.
+ */
+export interface ToolPin {
+	hash: string
+	description: string
+	input: string
+	output: string
+	annotations: string
+	title: string
+	truncated: boolean
 }
 
-/**
- * Compares the tools a server lists now with the fingerprints stored when it was connected.
- * A tool whose fingerprint differs goes back to its safe starting rung with changed set; a tool
- * with no stored fingerprint is new, not changed. The rung returned is always the tagger's start
- * rung (Off, Read or Ask), so this can only tighten what a person set, never raise it.
- * Pure: it stores nothing. The caller keeps the returned fingerprints.
- */
-export function reconcileToolFingerprints(
-	provider: string,
-	stored: Readonly<Record<string, string>> | null | undefined,
-	listed: readonly (ToolDefinition & Pick<ToolToTag, 'annotations'>)[],
-): { tools: ReconciledTool[]; fingerprints: Record<string, string> } {
-	const fingerprints: Record<string, string> = {}
-	const tools = listed.map((t) => {
-		const fingerprint = fingerprintTool(t)
-		const { tag, rung } = tagTool({
-			provider,
-			name: t.name,
-			description: t.description,
-			annotations: t.annotations,
-		})
-		const before = stored?.[t.name]
-		fingerprints[t.name] = fingerprint
-		return {
-			name: t.name,
-			tag,
-			rung,
-			changed: before !== undefined && before !== fingerprint,
-			fingerprint,
+const PIN_DESCRIPTION_MAX = 20_000
+const PIN_SCHEMA_MAX = 30_000
+
+/** Readable stable JSON for a schema: sorted keys, two-space indent. */
+function readable(value: unknown): string {
+	if (value === undefined || value === null) return ''
+	const sort = (v: unknown): unknown => {
+		if (Array.isArray(v)) return v.map(sort)
+		if (v && typeof v === 'object') {
+			return Object.fromEntries(
+				Object.entries(v as Record<string, unknown>)
+					.filter(([, x]) => x !== undefined)
+					.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+					.map(([k, x]) => [k, sort(x)]),
+			)
 		}
+		return v
+	}
+	return JSON.stringify(sort(value), null, 2)
+}
+
+/** Hash of the full definition: name, title, description, input, output and annotations. */
+export function pinHash(tool: ToolDefinition): string {
+	const body = canonical({
+		name: tool.name,
+		title: tool.title ?? '',
+		description: tool.description ?? '',
+		input: tool.inputSchema ?? null,
+		output: tool.outputSchema ?? null,
+		annotations: tool.annotations ?? null,
 	})
-	return { tools, fingerprints }
+	return createHash('sha256').update(body).digest('hex')
+}
+
+export function pinTool(tool: ToolDefinition): ToolPin {
+	const description = tool.description ?? ''
+	const input = readable(tool.inputSchema)
+	const output = readable(tool.outputSchema)
+	const annotations = readable(tool.annotations)
+	const truncated =
+		description.length > PIN_DESCRIPTION_MAX ||
+		input.length > PIN_SCHEMA_MAX ||
+		output.length > PIN_SCHEMA_MAX
+	return {
+		hash: pinHash(tool),
+		description: description.slice(0, PIN_DESCRIPTION_MAX),
+		input: input.slice(0, PIN_SCHEMA_MAX),
+		output: output.slice(0, PIN_SCHEMA_MAX),
+		annotations: annotations.slice(0, 2_000),
+		title: (tool.title ?? '').slice(0, 300),
+		truncated,
+	}
 }

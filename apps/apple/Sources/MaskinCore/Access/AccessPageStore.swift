@@ -100,6 +100,40 @@ public final class AccessPageStore {
 		}
 	}
 
+	/// A person trusts a tool server as it is now, then the page reloads. If the server refuses,
+	/// nothing changes and the error shows.
+	public func trustToolServer(of thing: AccessThing) async {
+		actionError = nil
+		do {
+			try await remote.trustToolServer(thing: thing.id)
+			await load()
+		} catch {
+			actionError = Self.text(error)
+		}
+	}
+
+	/// Flags the changed or new tools of a tool server, then reloads.
+	public func flagToolServer(of thing: AccessThing) async {
+		actionError = nil
+		do {
+			try await remote.flagToolServer(thing: thing.id)
+			await load()
+		} catch {
+			actionError = Self.text(error)
+		}
+	}
+
+	/// Lifts a flag, then reloads. The view asks for a confirm first. It does not approve.
+	public func liftToolFlag(of thing: AccessThing) async {
+		actionError = nil
+		do {
+			try await remote.liftToolFlag(thing: thing.id)
+			await load()
+		} catch {
+			actionError = Self.text(error)
+		}
+	}
+
 	public func narrowedBy(_ thing: AccessThing) -> Int {
 		guard let agent = selectedAgent else { return 0 }
 		return snapshot?.grants.first(where: { $0.agent == agent.id && $0.thing == thing.id })?

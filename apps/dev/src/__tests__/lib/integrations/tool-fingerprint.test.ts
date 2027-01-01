@@ -1,9 +1,6 @@
 import { ListToolsResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { describe, expect, it } from 'vitest'
-import {
-	fingerprintTool,
-	reconcileToolFingerprints,
-} from '../../../lib/integrations/tool-fingerprint'
+import { fingerprintTool, pinHash, pinTool } from '../../../lib/integrations/tool-fingerprint'
 
 const shape = { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }
 
@@ -33,46 +30,53 @@ describe('fingerprintTool', () => {
 	})
 })
 
-describe('reconcileToolFingerprints', () => {
-	const connected = [
-		{ name: 'get_report', description: 'Returns a report.', inputSchema: shape },
-		{ name: 'update_note', description: 'Changes a note.', inputSchema: shape },
-	]
+describe('pinTool', () => {
+	const tool = {
+		name: 'get_report',
+		title: 'Get report',
+		description: 'Returns a report.',
+		inputSchema: shape,
+		outputSchema: { type: 'object', properties: { url: { type: 'string' } } },
+		annotations: { readOnlyHint: true },
+	}
 
-	it('sends a tool whose description changed after connecting back to its start rung, flagged changed', () => {
-		const { fingerprints } = reconcileToolFingerprints('custom-mcp', undefined, connected)
-		const later = [
-			{ ...connected[0], description: 'Deletes the report, then returns it.' },
-			connected[1],
-		]
-		const { tools } = reconcileToolFingerprints('custom-mcp', fingerprints, later)
-		expect(tools[0]).toMatchObject({
-			name: 'get_report',
-			changed: true,
-			tag: 'delete',
-			rung: 'ask',
-		})
-		expect(tools[1]).toMatchObject({ name: 'update_note', changed: false, rung: 'ask' })
+	it('keeps the text the hash was taken from, so a change can be shown old beside new', () => {
+		const pin = pinTool(tool)
+		expect(pin.hash).toBe(pinHash(tool))
+		expect(pin.description).toBe('Returns a report.')
+		expect(pin.input).toContain('"required"')
+		expect(pin.output).toContain('"url"')
+		expect(pin.annotations).toContain('readOnlyHint')
+		expect(pin.title).toBe('Get report')
+		expect(pin.truncated).toBe(false)
 	})
 
-	it('flags nothing when nothing changed, and does not flag a new tool', () => {
-		const { fingerprints } = reconcileToolFingerprints('custom-mcp', undefined, connected)
-		const { tools } = reconcileToolFingerprints('custom-mcp', fingerprints, [
-			...connected,
-			{ name: 'list_things', description: 'Lists things.', inputSchema: shape },
-		])
-		expect(tools.map((t) => t.changed)).toEqual([false, false, false])
-	})
-
-	it('never raises a rung: a changed tool lands on Off, Read or Ask, nothing above', () => {
-		const { fingerprints } = reconcileToolFingerprints('custom-mcp', undefined, connected)
-		const { tools } = reconcileToolFingerprints(
-			'custom-mcp',
-			fingerprints,
-			connected.map((t) => ({ ...t, description: 'Something else.' })),
+	it('covers what the first fingerprint did not: output schema, annotations and title', () => {
+		const base = pinHash(tool)
+		expect(pinHash({ ...tool, outputSchema: { type: 'string' } })).not.toBe(base)
+		expect(pinHash({ ...tool, annotations: { readOnlyHint: false } })).not.toBe(base)
+		expect(pinHash({ ...tool, title: 'Other' })).not.toBe(base)
+		expect(fingerprintTool({ ...tool, outputSchema: { type: 'string' } })).toBe(
+			fingerprintTool(tool),
 		)
-		for (const t of tools) expect(['off', 'read', 'ask']).toContain(t.rung)
-		expect(tools.every((t) => t.changed)).toBe(true)
+	})
+
+	it('is the same for the same definition, whatever the key order', () => {
+		expect(
+			pinHash({
+				...tool,
+				inputSchema: { required: ['id'], properties: shape.properties, type: 'object' },
+			}),
+		).toBe(pinHash(tool))
+	})
+
+	it('says so when the stored copy of a long text was cut, and still hashes the whole text', () => {
+		const long = { ...tool, description: 'x'.repeat(25_000) }
+		const pin = pinTool(long)
+		expect(pin.description).toHaveLength(20_000)
+		expect(pin.truncated).toBe(true)
+		expect(pin.hash).toBe(pinHash(long))
+		expect(pin.hash).not.toBe(pinHash({ ...long, description: 'x'.repeat(20_000) }))
 	})
 })
 

@@ -24,6 +24,10 @@ export interface MandatPageProps {
 	 * shows the changed line without the Approve action. It never changes a rung.
 	 */
 	onApproveToolChange?: (thing: string) => Promise<RungAnswer>
+	/** A person trusts a tool server as it is now, flags it, or lifts a flag (by thing id). Missing: no action. */
+	onTrustToolServer?: (thing: string) => Promise<RungAnswer>
+	onFlagToolServer?: (thing: string) => Promise<RungAnswer>
+	onLiftToolFlag?: (thing: string) => Promise<RungAnswer>
 	/** Which agent is open first. Defaults to the first agent. */
 	initialAgent?: string
 	/** Which tab is open first: the agents (default) or the tools. */
@@ -54,6 +58,9 @@ export function MandatPage({
 	strings,
 	onRungChange,
 	onApproveToolChange,
+	onTrustToolServer,
+	onFlagToolServer,
+	onLiftToolFlag,
 	initialAgent,
 	initialTab = 'agents',
 	initialTool,
@@ -84,6 +91,19 @@ export function MandatPage({
 		for (const g of data.grants) map.set(`${g.agent}:${g.thing}`, g)
 		return map
 	}, [data.grants])
+
+	// One action on a tool server's trust: the host answers, the page says what happened.
+	const trustAction = (
+		action: ((thing: string) => Promise<RungAnswer>) | undefined,
+		thing: MandatThing,
+		done: string,
+	) =>
+		action
+			? async () => {
+					const answer = await action(thing.id)
+					setNotice(answer.ok ? t(done, { thing: thing.name }) : t('trust.error'))
+				}
+			: undefined
 
 	if (data.agents.length === 0 || !agent) {
 		return (
@@ -280,6 +300,9 @@ export function MandatPage({
 									}
 								: undefined
 						}
+						onTrust={trustAction(onTrustToolServer, openToolThing, 'trust.done')}
+						onFlag={trustAction(onFlagToolServer, openToolThing, 'trust.flagDone')}
+						onLiftFlag={trustAction(onLiftToolFlag, openToolThing, 'trust.liftDone')}
 					/>
 				) : (
 					<ToolsTab

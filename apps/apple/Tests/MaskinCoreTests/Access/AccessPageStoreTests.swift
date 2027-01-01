@@ -15,6 +15,9 @@ private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 	private(set) var turnedAllOn = 0
 	var failApprove = false
 	private(set) var approved: [String] = []
+	private(set) var trusted: [String] = []
+	private(set) var flagged: [String] = []
+	private(set) var lifted: [String] = []
 	private(set) var saved: [(thing: String, agent: String, rung: AccessRung)] = []
 	var sheet = WhoMaySheetData(canEdit: true, agents: [], capabilities: [])
 	private(set) var savedRules: [WhoMayRuleDraft] = []
@@ -91,6 +94,37 @@ private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 			var cleared = t
 			cleared.changedTools = []
 			return cleared
+		}
+	}
+
+	func trustToolServer(thing: String) async throws {
+		if failApprove { throw AccessPageError("Couldn't save that. Nothing changed.") }
+		trusted.append(thing)
+		snapshot.things = snapshot.things.map { t in
+			guard t.id == thing else { return t }
+			var next = t
+			next.trust = AccessTrust(state: "trusted", label: "Trusted", trustedBy: "Sam")
+			return next
+		}
+	}
+
+	func flagToolServer(thing: String) async throws {
+		flagged.append(thing)
+		snapshot.things = snapshot.things.map { t in
+			guard t.id == thing else { return t }
+			var next = t
+			next.trust = AccessTrust(state: "flagged", label: "Flagged", trustedBy: "Sam")
+			return next
+		}
+	}
+
+	func liftToolFlag(thing: String) async throws {
+		lifted.append(thing)
+		snapshot.things = snapshot.things.map { t in
+			guard t.id == thing else { return t }
+			var next = t
+			next.trust = AccessTrust(state: "changed", label: "Changed", trustedBy: "Sam")
+			return next
 		}
 	}
 
@@ -551,6 +585,55 @@ struct HeldActionsTests {
 		await store.load()
 		await store.approveToolChanges(of: store.allThings.first { $0.id == "t-gmail" }!)
 		#expect(store.thing(id: "t-gmail")?.changedTools == ["delete_report"])
+		#expect(store.actionError == "Couldn't save that. Nothing changed.")
+	}
+
+	@Test("a tool server carries what a person decided about it, and anything else has none")
+	func trustDecodes() throws {
+		let json = """
+			{"canEdit":true,"agents":[{"id":"a1","name":"Alma"}],
+			 "things":[{"id":"t","name":"Books","only":["off"],"hasGroupLevels":false,
+			 "trust":{"state":"unknown","label":"Not trusted yet","trustedBy":null,"trustedAt":null,
+			 "newTools":[],"flaggedTools":[],"declared":true,"unpinned":true}},
+			 {"id":"u","name":"Calendar","only":["off"],"hasGroupLevels":false}],
+			 "grants":[],"floors":[]}
+			"""
+		let snapshot = try JSONDecoder().decode(AccessPageSnapshot.self, from: Data(json.utf8))
+		#expect(snapshot.things[0].trust?.label == "Not trusted yet")
+		#expect(snapshot.things[0].trust?.unpinned == true)
+		#expect(snapshot.things[1].trust == nil)
+	}
+
+	@Test("trusting, flagging and lifting a flag each ask the server once and reload the page")
+	func trustActions() async {
+		var snapshot = sample()
+		snapshot.things[1].trust = AccessTrust(state: "unknown", label: "Not trusted yet")
+		let remote = FakeAccessRemote(snapshot: snapshot)
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		let gmail = store.allThings.first { $0.id == "t-gmail" }!
+		await store.trustToolServer(of: gmail)
+		#expect(remote.trusted == ["t-gmail"])
+		#expect(store.thing(id: "t-gmail")?.trust?.state == "trusted")
+		await store.flagToolServer(of: gmail)
+		#expect(remote.flagged == ["t-gmail"])
+		#expect(store.thing(id: "t-gmail")?.trust?.state == "flagged")
+		await store.liftToolFlag(of: gmail)
+		#expect(remote.lifted == ["t-gmail"])
+		#expect(store.thing(id: "t-gmail")?.trust?.state == "changed")
+		#expect(store.actionError == nil)
+	}
+
+	@Test("when the server refuses to trust it, the state stays and the error shows")
+	func refusedTrust() async {
+		var snapshot = sample()
+		snapshot.things[1].trust = AccessTrust(state: "unknown", label: "Not trusted yet")
+		let remote = FakeAccessRemote(snapshot: snapshot)
+		remote.failApprove = true
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.trustToolServer(of: store.allThings.first { $0.id == "t-gmail" }!)
+		#expect(store.thing(id: "t-gmail")?.trust?.state == "unknown")
 		#expect(store.actionError == "Couldn't save that. Nothing changed.")
 	}
 
