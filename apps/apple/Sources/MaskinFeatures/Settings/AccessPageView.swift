@@ -82,18 +82,18 @@ struct AccessPageView: View {
 			}
 			if store.agentStop != nil {
 				Section {
-					Text("\(agentName) was also stopped on its own. Resume all agents first.")
+					Text("\(agentName) was also paused on its own. Resume all agents first.")
 						.font(.footnote).foregroundStyle(.secondary)
 				}
 			}
 		} else {
 			if let stop = store.agentStop {
 				Section {
-					Text("\(agentName) is stopped. \(stop.who) stopped it on \(Self.when(stop)).")
+					Text(Self.pausedLine(agentName: agentName, stop: stop))
 						.fontWeight(.semibold)
-					Text("They cannot write, send, spend or delete until someone presses Resume. Reading still works.")
+					Text(Self.pauseHolds)
 						.font(.footnote).foregroundStyle(.secondary)
-					Text("Resume puts back the rungs it had before. Nothing was changed.")
+					Text("Resume puts back every setting as it was. Nothing was changed.")
 						.font(.footnote).foregroundStyle(.secondary)
 					if store.canResumeAgent, let agent = store.selectedAgent {
 						Button("Resume \(agent.name)") { Task { await store.resume(agent: agent) } }
@@ -103,14 +103,34 @@ struct AccessPageView: View {
 			if store.canEdit {
 				Section {
 					if store.agentStop == nil, let agent = store.selectedAgent {
-						Button("Stop \(agent.name)", role: .destructive) {
+						Button("Pause \(agent.name)", role: .destructive) {
 							Task { await store.stop(agent: agent) }
 						}
 					}
 					Button("Stop all agents", role: .destructive) { Task { await store.stop(agent: nil) } }
+				} footer: {
+					if store.agentStop == nil { Text(Self.pauseHolds) }
 				}
 			}
 		}
+	}
+
+	/// The agent's name, with Stopped after a workspace Stop or Paused after its own Pause.
+	private static func pickerLabel(agent: AccessAgent, store: AccessPageStore) -> String {
+		if store.workspaceStop != nil { return "\(agent.name) (Stopped)" }
+		return store.isStopped(agent) ? "\(agent.name) (Paused)" : agent.name
+	}
+
+	/// What Pause holds, the same line as the web page.
+	static let pauseHolds =
+		"Pause holds what leaves the company or changes things: sending, posting, writing, booking, spending and deleting. The agent keeps running, can still read and can save drafts. It does not stop token use: its triggers can still wake it. To stop its runs, use Pause on the agent page."
+
+	/// Who paused the agent and when, or the reason when it paused itself. Same words as the web page.
+	static func pausedLine(agentName: String, stop: AccessStop) -> String {
+		if let reason = stop.reason, !reason.isEmpty {
+			return "\(agentName) is paused. \(reason). Since \(when(stop))."
+		}
+		return "\(agentName) is paused. \(stop.who) paused it on \(when(stop))."
 	}
 
 	private static func when(_ stop: AccessStop) -> String {
@@ -132,7 +152,7 @@ struct AccessPageView: View {
 						set: { store.selectedAgentId = $0 })
 				) {
 					ForEach(store.agents) { agent in
-						Text(store.isStopped(agent) ? "\(agent.name) (Stopped)" : agent.name).tag(agent.id)
+						Text(Self.pickerLabel(agent: agent, store: store)).tag(agent.id)
 					}
 				}
 			}
@@ -162,7 +182,7 @@ struct AccessPageView: View {
 			Button("Cancel", role: .cancel) {}
 		} message: {
 			Text(
-				"Every agent goes back to the rungs it had before the Stop. Agents stopped on their own stay stopped."
+				"Every agent goes back to the rungs it had before the Stop. Agents paused on their own stay paused."
 			)
 		}
 		.rungDialog(store: store, target: $target)

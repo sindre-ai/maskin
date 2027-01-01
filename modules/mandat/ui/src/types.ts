@@ -106,6 +106,8 @@ export interface MandatStop {
 	by: string | null
 	/** ISO time of the press. */
 	at: string
+	/** Why the agent paused itself ("Paused after 14 sends"). Null or absent: a person paused it. */
+	reason?: string | null
 }
 
 export interface MandatSnapshot {

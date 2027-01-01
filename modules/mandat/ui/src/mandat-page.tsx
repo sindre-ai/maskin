@@ -193,8 +193,10 @@ export function MandatPage({
 						onClick={() => setAgentId(a.id)}
 					>
 						{a.name}
-						{workspaceStop || stoppedIds.has(a.id) ? (
+						{workspaceStop ? (
 							<span className="mandat-stopped-tag">{t('stop.tag')}</span>
+						) : stoppedIds.has(a.id) ? (
+							<span className="mandat-stopped-tag">{t('pause.tag')}</span>
 						) : null}
 					</button>
 				))}
@@ -218,42 +220,51 @@ export function MandatPage({
 					) : null}
 				</section>
 			) : stopsOn ? (
-				<div className="mandat-stop-bar">
-					{agentStop ? null : (
+				<>
+					<div className="mandat-stop-bar">
+						{agentStop ? null : (
+							<button
+								type="button"
+								className="mandat-button mandat-danger"
+								disabled={stopPending}
+								onClick={() => press(onStop, agent.id)}
+							>
+								{t('pause.agent', { agent: agent.name })}
+							</button>
+						)}
 						<button
 							type="button"
 							className="mandat-button mandat-danger"
 							disabled={stopPending}
-							onClick={() => press(onStop, agent.id)}
+							onClick={() => press(onStop, null)}
 						>
-							{t('stop.agent', { agent: agent.name })}
+							{t('stop.all')}
 						</button>
-					)}
-					<button
-						type="button"
-						className="mandat-button mandat-danger"
-						disabled={stopPending}
-						onClick={() => press(onStop, null)}
-					>
-						{t('stop.all')}
-					</button>
-				</div>
+					</div>
+					{agentStop ? null : <p className="mandat-hint">{t('pause.holds')}</p>}
+				</>
 			) : null}
 
 			{agentStop && !workspaceStop ? (
 				<section
 					className="mandat-stop"
 					data-stop="agent"
-					aria-label={t('stop.agentTitle', { agent: agent.name })}
+					aria-label={t('pause.agentTitle', { agent: agent.name })}
 				>
 					<output className="mandat-stop-line">
-						{t('stop.agentOn', {
-							agent: agent.name,
-							by: whoOf(agentStop.by, t),
-							when: whenOf(agentStop.at),
-						})}
+						{agentStop.reason
+							? t('pause.agentReason', {
+									agent: agent.name,
+									reason: agentStop.reason,
+									when: whenOf(agentStop.at),
+								})
+							: t('pause.agentOn', {
+									agent: agent.name,
+									by: whoOf(agentStop.by, t),
+									when: whenOf(agentStop.at),
+								})}
 					</output>
-					<p className="mandat-hint">{t('stop.what')}</p>
+					<p className="mandat-hint">{t('pause.holds')}</p>
 					<p className="mandat-hint">{t('stop.resumeRungs')}</p>
 					{stopsOn ? (
 						<button
@@ -262,7 +273,7 @@ export function MandatPage({
 							disabled={stopPending}
 							onClick={() => press(onResume, agent.id)}
 						>
-							{t('stop.resume', { agent: agent.name })}
+							{t('pause.resume', { agent: agent.name })}
 						</button>
 					) : null}
 				</section>

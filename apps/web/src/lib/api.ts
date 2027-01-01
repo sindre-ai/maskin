@@ -4936,7 +4936,7 @@ export interface GrantsPageResponse {
 	v: 1
 	canEdit: boolean
 	/** Every Stop that is on now. agent null is the Stop of the whole workspace. */
-	stops: Array<{ agent: string | null; by: string | null; at: string }>
+	stops: Array<{ agent: string | null; by: string | null; at: string; reason?: string | null }>
 	agents: Array<{ id: string; name: string }>
 	things: Array<{
 		id: string

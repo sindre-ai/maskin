@@ -319,6 +319,20 @@ struct AccessPageStoreTests {
 		#expect(store.canResumeAgent)
 	}
 
+	@Test("a pause a person pressed has no reason, and one an agent made carries its reason")
+	func pauseReason() throws {
+		let person = try JSONDecoder().decode(
+			AccessStop.self, from: Data(#"{"agent":"a1","by":"Sam","at":"2026-12-24T08:00:00.000Z"}"#.utf8))
+		#expect(person.reason == nil)
+		let automatic = try JSONDecoder().decode(
+			AccessStop.self,
+			from: Data(
+				#"{"agent":"a1","by":null,"at":"2026-12-24T08:00:00.000Z","reason":"Paused after 14 sends"}"#
+					.utf8))
+		#expect(automatic.reason == "Paused after 14 sends")
+		#expect(automatic.by == nil)
+	}
+
 	@Test("a refused stop says so and changes nothing")
 	func stopRefused() async {
 		let remote = FakeAccessRemote(snapshot: sample())

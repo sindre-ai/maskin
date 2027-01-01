@@ -85,10 +85,13 @@ public struct AccessStop: Decodable, Equatable, Sendable {
 	public var by: String?
 	/// ISO time of the press.
 	public var at: String
-	public init(agent: String?, by: String?, at: String) {
+	/// Why the agent paused itself ("Paused after 14 sends"). Nil when a person paused it.
+	public var reason: String?
+	public init(agent: String?, by: String?, at: String, reason: String? = nil) {
 		self.agent = agent
 		self.by = by
 		self.at = at
+		self.reason = reason
 	}
 
 	/// Who pressed it, in words. Same word as the web page.
