@@ -1,5 +1,11 @@
 import { CHIEF_ID, OUTREACH_ID, PRIYA_ID } from './actor-ids.mjs'
-import { CONTOSO_ROOM, GESTURE_ROOMS, keyConnected, mustKeepMore } from './must-keep-fixtures.mjs'
+import {
+	CONTOSO_ROOM,
+	GESTURE_ROOMS,
+	itemPageTop,
+	keyConnected,
+	mustKeepMore,
+} from './must-keep-fixtures.mjs'
 import { addPerfRoom, perfOverrides } from './perf-fixtures.mjs'
 
 // Demo data for the design review: the Northwind workspace from the Watch, iPad and TV prototypes.
@@ -811,7 +817,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 			}
 		}
 		const d = decisions.find((x) => x.obj.id === id)
-		if (d) return { body: { ...base, object: d.obj, events } }
+		if (d) return { body: { ...base, object: { ...d.obj, ...itemPageTop(d.obj.id) }, events } }
 		const extra = extraItems.find((x) => x.id === id)
 		if (extra) return { body: { ...base, object: extra, events } }
 		return events.length ? { body: { ...base, events } } : null

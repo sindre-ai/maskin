@@ -7,7 +7,6 @@ import SwiftUI
 /// (missing data hides its row).
 struct ObjectSessionActions {
 	var onWatch: ((ObjectSession) -> Void)?
-	var onStop: ((ObjectSession) -> Void)?
 	/// Nil until a prompt to run again is known; Retry stays hidden meanwhile.
 	var onRetry: ((ObjectSession) -> Void)?
 	var onSeeLog: ((ObjectSession) -> Void)?
@@ -21,18 +20,6 @@ struct ObjectSessionActions {
 
 /// Wording and visibility rules for the session cards, pure so they test without rendering.
 enum ObjectSessionCopy {
-	/// "Developer is thinking"; without a resolvable agent, "An agent is thinking". Same words as web.
-	static func thinkingTitle(agentName: String?) -> String {
-		agentName.map { "\($0) is thinking" } ?? "An agent is thinking"
-	}
-
-	/// "12s" under a minute, then "1m 5s"; nil before the session has a start time.
-	static func elapsed(since start: Date?, now: Date) -> String? {
-		guard let start else { return nil }
-		let seconds = max(0, Int(now.timeIntervalSince(start)))
-		return seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m \(seconds % 60)s"
-	}
-
 	/// "Forge asks:"; without a name, "Open question:" (web's words).
 	static func askLead(askedBy: String?) -> String {
 		guard let askedBy, !askedBy.isEmpty else { return "Open question:" }
