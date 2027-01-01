@@ -40,6 +40,12 @@ public protocol AccessPageRemote: Sendable {
 	/// `POST /api/mandates/tools/:thing/approve-changes`: a person approves the changed tool
 	/// definitions of one tool server. It changes no rung.
 	func approveToolChanges(thing: String) async throws
+	/// `POST /api/mandates/tools/:thing/trust`: a person trusts a tool server as it is now.
+	func trustToolServer(thing: String) async throws
+	/// `POST /api/mandates/tools/:thing/flag`: blocks the changed or new tools (or a whole server).
+	func flagToolServer(thing: String) async throws
+	/// `POST /api/mandates/tools/:thing/lift-flag`: a person lifts a flag. It does not approve.
+	func liftToolFlag(thing: String) async throws
 }
 
 /// Production `AccessPageRemote`. Hand-rolled over `URLSession` because the generated client does
@@ -164,6 +170,20 @@ public struct URLSessionAccessPage: AccessPageRemote {
 
 	public func approveToolChanges(thing: String) async throws {
 		_ = try await send(path: "api/mandates/tools/\(thing)/approve-changes", method: "POST", body: nil)
+	}
+
+	public func trustToolServer(thing: String) async throws {
+		_ = try await send(path: "api/mandates/tools/\(thing)/trust", method: "POST", body: nil)
+	}
+
+	public func flagToolServer(thing: String) async throws {
+		let body = try JSONSerialization.data(withJSONObject: [String: String]())
+		_ = try await send(path: "api/mandates/tools/\(thing)/flag", method: "POST", body: body)
+	}
+
+	public func liftToolFlag(thing: String) async throws {
+		let body = try JSONSerialization.data(withJSONObject: [String: String]())
+		_ = try await send(path: "api/mandates/tools/\(thing)/lift-flag", method: "POST", body: body)
 	}
 
 	private func send(

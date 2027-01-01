@@ -527,7 +527,7 @@ export const OUTSIDE_ANCHOR_KEY = 'outside_calls'
  * session to link to. One per agent: the first call makes it, later calls find it, so a busy
  * harness does not pile up tasks. The agent drives it, as with a chat anchor.
  */
-async function anchorForOutsideAgent(
+export async function anchorForOutsideAgent(
 	db: Database,
 	input: { workspaceId: string; agentId: string },
 ): Promise<string> {

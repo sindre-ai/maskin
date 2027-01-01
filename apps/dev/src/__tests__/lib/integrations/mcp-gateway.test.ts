@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { flatLevels } from '../../../lib/integrations/agent-access'
 import {
 	GATEWAY_PROVIDERS,
 	GMAIL_SEND_TOOLS,
+	TOOL_PAUSED_DENIED,
 	accountSlug,
 	annotateToolsList,
 	buildUpstreamHeaders,
@@ -13,12 +14,14 @@ import {
 	isGmailSendTool,
 	parseJsonRpc,
 	parseSseData,
+	pausedToolRefusal,
 	rewriteMcpServersForGateway,
 	toSse,
 	toolsCallName,
 } from '../../../lib/integrations/mcp-gateway'
-import { fingerprintTool } from '../../../lib/integrations/tool-fingerprint'
+import { fingerprintTool, pinHash } from '../../../lib/integrations/tool-fingerprint'
 import type { ToolLevel } from '../../../lib/integrations/tool-kinds'
+import { pinsOf } from '../../../lib/integrations/tool-trust'
 
 const UPSTREAMS = new Map([
 	['linear', 'https://mcp.linear.app/mcp'],
@@ -457,71 +460,162 @@ describe('annotateToolsList with a list of allowed tools', () => {
 	})
 })
 
-describe('annotateToolsList against the approved tool fingerprints', () => {
+describe('annotateToolsList against what a person approved', () => {
 	const shape = { type: 'object', properties: { id: { type: 'string' } } }
 	const approved = [
 		{ name: 'get_report', description: 'Returns a report.', inputSchema: shape },
 		{ name: 'update_note', description: 'Changes a note.', inputSchema: shape },
 	]
-	const toolFingerprints = Object.fromEntries(approved.map((t) => [t.name, fingerprintTool(t)]))
+	const toolTrust = {
+		trusted: { by: '00000000-0000-4000-8000-000000000001', at: '2027-01-01T08:00:00.000Z' },
+		tool_pins: pinsOf(approved),
+	}
 	const ctx = {
 		provider: 'custom-mcp',
 		providerLabel: 'Books',
 		levels: flatLevels('read_write'),
-		toolFingerprints,
+		toolTrust,
 	}
 	type Out = {
 		tools: Array<{ name: string; description: string; annotations: Record<string, unknown> }>
 	}
+	const later = [
+		{ ...approved[0], description: 'Deletes the report, then returns it.' },
+		approved[1],
+	]
 
-	it('marks a tool changed, at its start rung, once its description differs, and leaves the rest alone', () => {
-		const later = [
-			{ ...approved[0], description: 'Deletes the report, then returns it.' },
-			approved[1],
-		]
+	it('marks a tool unavailable once its description differs, and leaves the rest alone', () => {
 		const out = annotateToolsList({ tools: later }, ctx).result as Out
-		expect(out.tools[0]?.annotations).toMatchObject({
-			changedSinceApproval: true,
-			startRung: 'ask',
-		})
-		expect(out.tools[0]?.description).toContain('Changed since a person approved it')
-		expect(out.tools[1]?.annotations.changedSinceApproval).toBeUndefined()
+		expect(out.tools[0]?.annotations).toMatchObject({ pausedUntilApproved: 'changed' })
+		expect(out.tools[0]?.description).toContain('Unavailable')
+		expect(out.tools[0]?.description).toContain('changed since a person approved it')
+		expect(out.tools[1]?.annotations.pausedUntilApproved).toBeUndefined()
+	})
+
+	it('marks it at Full access too: the mark does not look at the agent level', () => {
+		for (const access of ['read', 'draft', 'read_write'] as const) {
+			const out = annotateToolsList({ tools: later }, { ...ctx, levels: flatLevels(access) })
+				.result as Out
+			expect(out.tools[0]?.annotations.pausedUntilApproved).toBe('changed')
+		}
 	})
 
 	it('names the changed tools so the gateway can keep the mark, and none when nothing changed', () => {
-		const later = [
-			{ ...approved[0], description: 'Deletes the report, then returns it.' },
-			approved[1],
-		]
-		expect(annotateToolsList({ tools: later }, ctx).changedTools).toEqual([approved[0]?.name])
+		expect(annotateToolsList({ tools: later }, ctx).changedTools).toEqual(['get_report'])
 		expect(annotateToolsList({ tools: approved }, ctx).changedTools).toEqual([])
 		expect(
-			annotateToolsList({ tools: later }, { ...ctx, toolFingerprints: undefined }).changedTools,
+			annotateToolsList({ tools: later }, { ...ctx, toolTrust: undefined }).changedTools,
 		).toEqual([])
 	})
 
-	it('never starts a changed tool above Ask', () => {
-		const later = approved.map((t) => ({ ...t, description: `${t.description} Now with more.` }))
-		const out = annotateToolsList({ tools: later }, ctx).result as Out
-		for (const t of out.tools) expect(['off', 'read', 'ask']).toContain(t.annotations.startRung)
+	it('sees a change in the output schema or the hints, which the first fingerprint missed', () => {
+		const out = annotateToolsList(
+			{ tools: [{ ...approved[0], outputSchema: { type: 'string' } }, approved[1]] },
+			ctx,
+		)
+		expect(out.changedTools).toEqual(['get_report'])
+		const hints = annotateToolsList(
+			{ tools: [approved[0], { ...approved[1], annotations: { readOnlyHint: true } }] },
+			ctx,
+		)
+		expect(hints.changedTools).toEqual(['update_note'])
 	})
 
-	it('marks nothing when every definition is as approved, or when there is no baseline', () => {
+	it('marks nothing when every definition is as approved, or when nothing was approved', () => {
 		const same = annotateToolsList({ tools: approved }, ctx).result as Out
-		expect(same.tools.every((t) => t.annotations.changedSinceApproval === undefined)).toBe(true)
+		expect(same.tools.every((t) => t.annotations.pausedUntilApproved === undefined)).toBe(true)
 		const none = annotateToolsList(
 			{ tools: [{ ...approved[0], description: 'Different.' }] },
-			{ ...ctx, toolFingerprints: undefined },
+			{ ...ctx, toolTrust: undefined },
 		).result as Out
-		expect(none.tools[0]?.annotations.changedSinceApproval).toBeUndefined()
+		expect(none.tools[0]?.annotations.pausedUntilApproved).toBeUndefined()
 	})
 
-	it('treats a tool with no stored fingerprint as new, not changed', () => {
+	it('treats a tool with no pin as new on a trusted server, and leaves it alone on one never trusted', () => {
+		const tools = [...approved, { name: 'get_new', description: 'New.', inputSchema: shape }]
+		const trusted = annotateToolsList({ tools }, ctx)
+		expect(trusted.addedTools).toEqual(['get_new'])
+		expect((trusted.result as Out).tools[2]?.annotations.pausedUntilApproved).toBe('added')
+		const neverTrusted = annotateToolsList(
+			{ tools },
+			{ ...ctx, toolTrust: { tool_pins: toolTrust.tool_pins } },
+		)
+		expect(neverTrusted.addedTools).toEqual([])
+	})
+
+	it('marks a flagged tool even when its text is unchanged', () => {
 		const out = annotateToolsList(
-			{ tools: [...approved, { name: 'get_new', description: 'New.', inputSchema: shape }] },
-			ctx,
+			{ tools: approved },
+			{ ...ctx, toolTrust: { ...toolTrust, flagged_tools: ['update_note'] } },
 		).result as Out
-		expect(out.tools[2]?.annotations.changedSinceApproval).toBeUndefined()
+		expect(out.tools[1]?.annotations.pausedUntilApproved).toBe('flagged')
+	})
+
+	it('keeps using the older fingerprint for a tool with no pin yet, and offers its pin when it matches', () => {
+		const legacy = {
+			tool_fingerprints: Object.fromEntries(approved.map((t) => [t.name, fingerprintTool(t)])),
+		}
+		const same = annotateToolsList({ tools: approved }, { ...ctx, toolTrust: legacy })
+		expect(same.changedTools).toEqual([])
+		expect(Object.keys(same.upgrades).sort()).toEqual(['get_report', 'update_note'])
+		const changed = annotateToolsList({ tools: later }, { ...ctx, toolTrust: legacy })
+		expect(changed.changedTools).toEqual(['get_report'])
+		expect(Object.keys(changed.upgrades)).toEqual(['update_note'])
+	})
+
+	it("pauses a Google server's tool for everyone when it differs from our baseline", () => {
+		const providerBaseline = Object.fromEntries(approved.map((t) => [t.name, pinHash(t)]))
+		const out = annotateToolsList(
+			{ tools: later },
+			{
+				provider: 'gmail',
+				providerLabel: 'Gmail',
+				levels: flatLevels('read_write'),
+				providerBaseline,
+			},
+		)
+		expect(out.providerChanges).toEqual({ changed: ['get_report'], added: [] })
+		expect((out.result as Out).tools[0]?.description).toContain('paused for everyone')
+		const none = annotateToolsList(
+			{ tools: later },
+			{ provider: 'gmail', providerLabel: 'Gmail', levels: flatLevels('read_write') },
+		)
+		expect(none.providerChanges).toBeNull()
+	})
+})
+
+describe('pausedToolRefusal', () => {
+	it('refuses a tool marked changed, new or flagged, with a fixed message', async () => {
+		const stored = { changed_tools: ['a'], new_tools: ['b'], flagged_tools: ['c'] }
+		for (const tool of ['a', 'b', 'c']) {
+			const refusal = await pausedToolRefusal({ stored }, tool)
+			expect(refusal?.code).toBe(TOOL_PAUSED_DENIED)
+			expect(refusal?.message).toContain(`${tool} is paused`)
+			expect(refusal?.message).toContain('at every access level')
+		}
+		expect(await pausedToolRefusal({ stored }, 'd')).toBeNull()
+	})
+
+	it('reads the server when the agent never listed tools, and refuses a tool that changed', async () => {
+		const live = vi.fn(async () => ({ changed: ['a'], added: ['b'] }))
+		expect((await pausedToolRefusal({ stored: {}, live }, 'a'))?.code).toBe(TOOL_PAUSED_DENIED)
+		expect((await pausedToolRefusal({ stored: {}, live }, 'b'))?.code).toBe(TOOL_PAUSED_DENIED)
+		expect(await pausedToolRefusal({ stored: {}, live }, 'c')).toBeNull()
+	})
+
+	it('refuses, and says it could not check, when the server could not be read', async () => {
+		const refusal = await pausedToolRefusal({ stored: {}, live: async () => null }, 'a')
+		expect(refusal?.message).toContain('could not be checked')
+	})
+
+	it('does not ask the server when a stored mark already decides', async () => {
+		const live = vi.fn(async () => ({ changed: [], added: [] }))
+		await pausedToolRefusal({ stored: { changed_tools: ['a'] }, live }, 'a')
+		expect(live).not.toHaveBeenCalled()
+	})
+
+	it('has nothing to check on a server with nothing approved', async () => {
+		expect(await pausedToolRefusal({ stored: {} }, 'a')).toBeNull()
 	})
 })
 

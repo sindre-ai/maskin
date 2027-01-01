@@ -171,6 +171,28 @@
 	color: var(--mandat-ask-fg);
 }
 
+.mandat-pill[data-trust="trusted"] {
+	background: var(--mandat-alone-bg);
+	color: var(--mandat-alone-fg);
+}
+
+.mandat-pill[data-trust="changed"] {
+	background: var(--mandat-ask-bg);
+	color: var(--mandat-ask-fg);
+}
+
+.mandat-pill[data-trust="flagged"] {
+	background: var(--mandat-look-bg);
+	color: var(--mandat-danger-fg);
+}
+
+.mandat-trust {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	align-items: flex-start;
+}
+
 .mandat-button {
 	min-height: 44px;
 	padding: 0 14px;

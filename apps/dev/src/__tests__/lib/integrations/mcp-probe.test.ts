@@ -50,6 +50,8 @@ describe('probeMcpTools', () => {
 			ok: true,
 			tools: [
 				{
+					pin: expect.objectContaining({ hash: expect.stringMatching(/^[0-9a-f]{64}$/) }),
+					definition: expect.objectContaining({ name: 'get_transcript' }),
 					name: 'get_transcript',
 					kind: 'read',
 					tag: 'read',
@@ -58,6 +60,8 @@ describe('probeMcpTools', () => {
 					description: 'One transcript',
 				},
 				{
+					pin: expect.objectContaining({ hash: expect.stringMatching(/^[0-9a-f]{64}$/) }),
+					definition: expect.objectContaining({ name: 'list_meetings' }),
 					name: 'list_meetings',
 					kind: 'read',
 					tag: 'read',
@@ -65,6 +69,8 @@ describe('probeMcpTools', () => {
 					fingerprint: expect.any(String),
 				},
 				{
+					pin: expect.objectContaining({ hash: expect.stringMatching(/^[0-9a-f]{64}$/) }),
+					definition: expect.objectContaining({ name: 'bookmark_meeting' }),
 					name: 'bookmark_meeting',
 					kind: 'write',
 					tag: null,

@@ -39,6 +39,24 @@ export interface MandatThing {
 	groups?: MandatToolGroup[]
 	/** Tools whose definition changed since a person approved them. Missing or empty: none did. */
 	changedTools?: string[]
+	/** Only a tool server has one: what a person decided about it. Missing for anything else. */
+	trust?: MandatTrust
+}
+
+/** What a person decided about a tool server. The label is the word to show: never Verified or Safe. */
+export interface MandatTrust {
+	state: 'trusted' | 'unknown' | 'changed' | 'flagged'
+	label: string
+	/** Who trusted it and when. Null until somebody did. */
+	trustedBy: string | null
+	trustedAt: string | null
+	/** Tools a trusted server lists that nobody approved yet. */
+	newTools: string[]
+	flaggedTools: string[]
+	/** Runs in the agent's container: trust names the exact command and is declared, not enforced per tool. */
+	declared: boolean
+	/** Its command names no exact version, so it cannot be trusted as it is. */
+	unpinned: boolean
 }
 
 /** One rule that narrows a grant. Scope is a word the host strings can name; caps are numbers. */

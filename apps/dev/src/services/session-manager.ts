@@ -228,6 +228,7 @@ import { withPostHogProjectPin } from '../lib/integrations/providers/posthog/pro
 import { isSlackBotToken } from '../lib/integrations/providers/slack/mcp-server'
 import { sweepYoutubeSessionLogs } from '../lib/integrations/providers/youtube/purge'
 import { getProvider } from '../lib/integrations/registry'
+import { mayAttachWhole } from '../lib/integrations/tool-trust'
 import {
 	CredentialResolutionTimeoutError,
 	LLM_ROUTE_API_KEY,
@@ -4365,6 +4366,7 @@ ${cont.continues_prompt}
 		// would start with an empty key: leave it out and tell the agent why.
 		const unattached: string[] = []
 		const refusedServers: string[] = []
+		const pausedServers: string[] = []
 		if (customServers.length > 0) {
 			const index = await credentialIndex(this.db, session.workspaceId)
 			// A server Maskin cannot front can only be allowed or refused whole, here, by a mandate
@@ -4375,6 +4377,12 @@ ${cont.continues_prompt}
 			for (const { integration, server } of customServers) {
 				const key = customServerKey(integration)
 				const gated = isGatedRow(integration.config)
+				// A server that runs here cannot be paused tool by tool, so one a person trusted and that
+				// has since changed (or was flagged) is left out whole until a person approves it.
+				if (!mayAttachWhole(server)) {
+					pausedServers.push(`- ${integration.displayName ?? 'A tool server'}`)
+					continue
+				}
 				if (!gated && !decideServerAttach(mandateRows, session.actorId).attach) {
 					refusedServers.push(serverRefusedNote(integration.displayName))
 					continue
@@ -4395,6 +4403,9 @@ ${cont.continues_prompt}
 			}
 			if (refusedServers.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
 				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers were refused by a person and are not available:\n${refusedServers.join('\n')}\nDo not look for another way to reach them. If the task needs one, say so in your reply; an owner or admin can change the rule.`
+			}
+			if (pausedServers.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
+				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers paused\nThese tool servers changed after a person approved them, or were flagged, so they are paused and not available:\n${pausedServers.join('\n')}\nDo not look for another way to reach them. If the task needs one, say so in your reply; a person can review it on the access page.`
 			}
 			if (unattached.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
 				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers are not available because they use a saved credential you cannot use yet:\n${unattached.join('\n')}\nDo not bring this up unless the task needs one of them. If it does, call list_keychain_credentials and request_keychain_access so a person can allow it, then continue in a new session.`

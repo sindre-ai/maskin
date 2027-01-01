@@ -123,9 +123,12 @@ public struct AccessThing: Decodable, Equatable, Identifiable, Sendable {
 	public var groups: [AccessToolGroup]
 	/// Tools whose definition changed since a person approved them. Empty when none did.
 	public var changedTools: [String]
+	/// What a person decided about a tool server. Nil for anything that is not one.
+	public var trust: AccessTrust?
 	public init(
 		id: String, name: String, only: [String], hasGroupLevels: Bool = false,
-		tools: [AccessTool] = [], groups: [AccessToolGroup] = [], changedTools: [String] = []
+		tools: [AccessTool] = [], groups: [AccessToolGroup] = [], changedTools: [String] = [],
+		trust: AccessTrust? = nil
 	) {
 		self.id = id
 		self.name = name
@@ -134,10 +137,11 @@ public struct AccessThing: Decodable, Equatable, Identifiable, Sendable {
 		self.tools = tools
 		self.groups = groups
 		self.changedTools = changedTools
+		self.trust = trust
 	}
 
 	enum CodingKeys: String, CodingKey {
-		case id, name, only, hasGroupLevels, tools, groups, changedTools
+		case id, name, only, hasGroupLevels, tools, groups, changedTools, trust
 	}
 
 	public init(from decoder: any Decoder) throws {
@@ -149,9 +153,43 @@ public struct AccessThing: Decodable, Equatable, Identifiable, Sendable {
 		tools = try c.decodeIfPresent([AccessTool].self, forKey: .tools) ?? []
 		groups = try c.decodeIfPresent([AccessToolGroup].self, forKey: .groups) ?? []
 		changedTools = try c.decodeIfPresent([String].self, forKey: .changedTools) ?? []
+		trust = try c.decodeIfPresent(AccessTrust.self, forKey: .trust)
 	}
 
 	public var choices: [AccessRung] { only.compactMap { AccessRung(rawValue: $0) } }
+}
+
+/// What a person decided about a tool server: Trusted, Not trusted yet, Changed or Flagged. The
+/// label is the word to show, never Verified or Safe. Same words as the web page.
+public struct AccessTrust: Decodable, Equatable, Sendable {
+	/// `trusted`, `unknown`, `changed` or `flagged`.
+	public var state: String
+	public var label: String
+	/// Who trusted it and when. Nil until somebody did.
+	public var trustedBy: String?
+	public var trustedAt: String?
+	/// Tools a trusted server lists that nobody approved yet.
+	public var newTools: [String]
+	public var flaggedTools: [String]
+	/// Runs inside the agent: trust names the exact command, and Maskin cannot pause a single tool.
+	public var declared: Bool
+	/// Its command names no exact version, so it cannot be trusted as it is.
+	public var unpinned: Bool
+
+	public init(
+		state: String, label: String, trustedBy: String? = nil, trustedAt: String? = nil,
+		newTools: [String] = [], flaggedTools: [String] = [], declared: Bool = false,
+		unpinned: Bool = false
+	) {
+		self.state = state
+		self.label = label
+		self.trustedBy = trustedBy
+		self.trustedAt = trustedAt
+		self.newTools = newTools
+		self.flaggedTools = flaggedTools
+		self.declared = declared
+		self.unpinned = unpinned
+	}
 }
 
 /// What a tool does, in one word. Same words as the web page.
