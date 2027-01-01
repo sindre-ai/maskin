@@ -98,7 +98,7 @@ describe('stop and resume', () => {
 		})
 		const refused = await writeCall(s, session.id)
 		expect(refused.answer).toBe('refuse')
-		expect(refused.answer === 'refuse' && refused.text).toContain('stopped')
+		expect(refused.answer === 'refuse' && refused.text).toContain('paused')
 		// With no session (a person's own call through the agent) a stop still holds.
 		expect((await writeCall(s, null)).answer).toBe('refuse')
 
