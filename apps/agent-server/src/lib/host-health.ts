@@ -88,3 +88,25 @@ async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 		clearTimeout(timer)
 	}
 }
+
+/**
+ * Logs when /health changes colour, not on every poll: error when it turns red (which
+ * files a Sentry issue carrying the reason), info when it turns green again. A server
+ * that starts red logs at once; one that starts green stays quiet.
+ */
+export function createHealthTransitionLogger(log: {
+	error: (msg: string, ctx?: Record<string, unknown>) => void
+	info: (msg: string, ctx?: Record<string, unknown>) => void
+}): (health: HostHealth) => void {
+	let lastOk: boolean | null = null
+	return (health) => {
+		const previous = lastOk
+		lastOk = health.ok
+		if (health.ok === previous) return
+		if (!health.ok) {
+			log.error(`Agent server health is red: ${health.reason}`, { reason: health.reason })
+		} else if (previous === false) {
+			log.info('Agent server health is green again')
+		}
+	}
+}
