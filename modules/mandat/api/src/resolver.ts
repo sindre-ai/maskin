@@ -38,6 +38,22 @@ export const DAILY_COUNT_CAPS: Readonly<Partial<Record<CapabilityTag, number>>> 
 	delete: 5,
 }
 
+/**
+ * The default daily spend cap in kr (ASSUMED, no source found). A person picks none, 500 or 2000
+ * per agent. Like the count caps, it lowers a call above Ask to Ask for the rest of the day.
+ */
+export const DAILY_SPEND_CAP_KR = 500
+
+/** The per-agent daily caps a person may pick. A cap of null means no cap. */
+export const SEND_CAP_CHOICES = [10, 20, 50] as const
+export const SPEND_CAP_CHOICES_KR = [null, 500, 2000] as const
+
+/** A person's caps for one agent. A field left out uses the default, null means no cap. */
+export interface AgentCaps {
+	send?: number | null
+	spend?: number | null
+}
+
 /** A batch over this many items is held as one card (12.4). */
 export const BATCH_HELD_OVER = 10
 
@@ -47,6 +63,17 @@ export const SHADOW_DECIDE_BY_DAYS = 30
 /** The last day a protection that started in shadow on `startedAt` may stay there. */
 export function decideByDate(startedAt: Date): Date {
 	return new Date(startedAt.getTime() + SHADOW_DECIDE_BY_DAYS * 24 * 60 * 60 * 1000)
+}
+
+/** The count cap for a tag: the agent's own pick, else the default. Null means no cap. */
+export function dailyCountCap(tag: CapabilityTag, caps?: AgentCaps): number | null | undefined {
+	if (tag === 'send' && caps && caps.send !== undefined) return caps.send
+	return DAILY_COUNT_CAPS[tag]
+}
+
+/** The spend cap in kr: the agent's own pick, else the default. Null means no cap. */
+export function dailySpendCap(caps?: AgentCaps): number | null {
+	return caps && caps.spend !== undefined ? caps.spend : DAILY_SPEND_CAP_KR
 }
 
 const rank = (rung: CapabilityGrantRung): number => GRANT_RUNGS.indexOf(rung)
@@ -92,6 +119,12 @@ export interface ProtectionFacts {
 	countToday: number
 	/** How many items this call holds. 1 for a single call. */
 	items: number
+	/** The caps a person set for this agent. Left out, the defaults apply. */
+	caps?: AgentCaps
+	/** kr this agent spent today before this call, counted from the calls' own amounts. */
+	spendToday?: number
+	/** kr this call moves, read from its own arguments. Null or left out: the spend cap cannot trip on it. */
+	amount?: number | null
 }
 
 export interface ProtectionEffect {
@@ -138,11 +171,23 @@ export function applyProtections(
 		// A session started by another agent cannot go above that agent's rung.
 		if (facts.starterRung !== null) add('handoff_cap', facts.starterRung)
 		// Above Ask, a grant has a daily count cap. At the cap the rung drops to Ask for the day.
-		const cap = DAILY_COUNT_CAPS[facts.tag]
+		const cap = dailyCountCap(facts.tag, facts.caps)
 		if (
 			cap !== undefined &&
+			cap !== null &&
 			rank(facts.rung) > rank('ask') &&
 			facts.countToday + facts.items > cap
+		) {
+			add('daily_cap', 'ask')
+		}
+		// Spend: the kr moved today, against the agent's spend cap. A call with no readable amount
+		// adds nothing, as for a row's amount limit: the floors already ask for a spend.
+		const spendCap = dailySpendCap(facts.caps)
+		if (
+			facts.tag === 'spend' &&
+			spendCap !== null &&
+			rank(facts.rung) > rank('ask') &&
+			(facts.spendToday ?? 0) + (facts.amount ?? 0) > spendCap
 		) {
 			add('daily_cap', 'ask')
 		}

@@ -1,6 +1,6 @@
 import { PROTECTION_IDS } from '@mandat/api'
 import type { Database } from '@maskin/db'
-import { events, accessStops, sessions } from '@maskin/db/schema'
+import { events, accessStops, agentCaps, sessions } from '@maskin/db/schema'
 import { GATE_DECISION_ACTION, GATE_FOLLOW_UP_ACTION } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -14,7 +14,10 @@ import {
 	countAllowedCall,
 	countKindAction,
 	countKindToday,
+	countSpendAction,
+	countSpendToday,
 	isAgentStopped,
+	loadAgentCaps,
 	protectionsFor,
 	resumeAgent,
 	setProtectionMode,
@@ -315,6 +318,73 @@ describe('the new protections start in shadow', () => {
 		expect((await ask()).result.rung).toBe('do')
 		await countAllowedCall(db as Database, { ...facts, items: 20 })
 		expect((await ask()).result.rung).toBe('ask')
+	})
+
+	it('reads the caps a person set for one agent, and the defaults when there is no row', async () => {
+		const s = await setup()
+		const other = await insertActor(db, { type: 'agent' })
+		expect(
+			await loadAgentCaps(db as Database, { workspaceId: s.ws.id, agentId: s.agent.id }),
+		).toEqual({})
+		await db.insert(agentCaps).values({
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			sendCap: 10,
+			spendCapNone: true,
+			setBy: getTestActorId(),
+		})
+		expect(
+			await loadAgentCaps(db as Database, { workspaceId: s.ws.id, agentId: s.agent.id }),
+		).toEqual({ send: 10, spend: null })
+		expect(
+			await loadAgentCaps(db as Database, { workspaceId: s.ws.id, agentId: other.id }),
+		).toEqual({})
+		// One row per agent: a second insert for the same agent is refused.
+		await expect(
+			db.insert(agentCaps).values({ workspaceId: s.ws.id, agentId: s.agent.id, sendCap: 50 }),
+		).rejects.toThrow()
+	})
+
+	it('holds an agent at its own send cap, and a spend past 500 kr for the day', async () => {
+		const s = await setup()
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		await db
+			.insert(agentCaps)
+			.values({ workspaceId: s.ws.id, agentId: s.agent.id, sendCap: 10, setBy: getTestActorId() })
+		const send = {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			capability: 'send:slack_send_message',
+			tag: 'send' as const,
+		}
+		const askSend = () => protectionsFor(db as Database, { ...send, rung: 'do', door: 'send' })
+		await countAllowedCall(db as Database, { ...send, items: 9 })
+		expect((await askSend()).result.rung).toBe('do')
+		await countAllowedCall(db as Database, { ...send, items: 1 })
+		expect((await askSend()).result.rung).toBe('ask')
+
+		const spend = { workspaceId: s.ws.id, agentId: s.agent.id, tag: 'spend' as const }
+		const askSpend = (amount: number) =>
+			protectionsFor(db as Database, {
+				...spend,
+				capability: 'tool:dinero',
+				rung: 'do',
+				amount,
+				door: 'gateway',
+			})
+		await countSpendAction(db as Database, { ...spend, amount: 400.2 })
+		expect(await countSpendToday(db as Database, spend)).toBe(401)
+		expect((await askSpend(99)).result.rung).toBe('do')
+		expect((await askSpend(100)).result.rung).toBe('ask')
+		// A read or a call with no amount adds nothing.
+		await countSpendAction(db as Database, { ...spend, tag: 'read' as never, amount: 9999 })
+		await countSpendAction(db as Database, { ...spend, amount: null })
+		expect(await countSpendToday(db as Database, spend)).toBe(401)
 	})
 })
 

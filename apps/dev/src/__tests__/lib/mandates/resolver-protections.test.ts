@@ -1,6 +1,7 @@
 import {
 	BATCH_HELD_OVER,
 	DAILY_COUNT_CAPS,
+	DAILY_SPEND_CAP_KR,
 	type ProtectionFacts,
 	SHADOW_DECIDE_BY_DAYS,
 	allProtectionsOn,
@@ -161,5 +162,51 @@ describe('a grant a use case installed', () => {
 		// A use-case grant: enforced from the first call.
 		expect(applyProtections(outside, allProtectionsOn()).rung).toBe('check_then_do')
 		expect(applyProtections(capped, allProtectionsOn()).rung).toBe('ask')
+	})
+})
+
+describe('per-agent daily caps', () => {
+	it('a person-picked send cap replaces the default', () => {
+		const r = applyProtections({ ...base, caps: { send: 10 }, countToday: 10 }, ALL_ON)
+		expect(r.rung).toBe('ask')
+		expect(r.enforced).toEqual(['daily_cap'])
+		// Under the picked cap, and over the default of 20 only if the pick were higher.
+		expect(applyProtections({ ...base, caps: { send: 50 }, countToday: 30 }, ALL_ON).rung).toBe(
+			'do',
+		)
+	})
+
+	it('a send cap of null means no cap', () => {
+		expect(applyProtections({ ...base, caps: { send: null }, countToday: 500 }, ALL_ON).rung).toBe(
+			'do',
+		)
+	})
+
+	it('spend past the default cap asks, and a call under it goes on', () => {
+		const spend = { ...base, tag: 'spend' as const }
+		expect(applyProtections({ ...spend, spendToday: 400, amount: 100 }, ALL_ON).rung).toBe('do')
+		const over = applyProtections({ ...spend, spendToday: 400, amount: 101 }, ALL_ON)
+		expect(over.rung).toBe('ask')
+		expect(over.enforced).toEqual(['daily_cap'])
+		expect(DAILY_SPEND_CAP_KR).toBe(500)
+	})
+
+	it('a spend cap of null is no cap, a picked one replaces the default', () => {
+		const spend = { ...base, tag: 'spend' as const, spendToday: 10_000, amount: 50 }
+		expect(applyProtections({ ...spend, caps: { spend: null } }, ALL_ON).rung).toBe('do')
+		expect(
+			applyProtections({ ...spend, spendToday: 1900, caps: { spend: 2000 } }, ALL_ON).rung,
+		).toBe('do')
+		expect(
+			applyProtections({ ...spend, spendToday: 1990, caps: { spend: 2000 } }, ALL_ON).rung,
+		).toBe('ask')
+	})
+
+	it('a call with no readable amount never trips the spend cap, and shadow only counts', () => {
+		const spend = { ...base, tag: 'spend' as const, spendToday: 500, amount: null }
+		expect(applyProtections(spend, ALL_ON).rung).toBe('do')
+		const shadow = applyProtections({ ...spend, amount: 10 }, {})
+		expect(shadow.rung).toBe('do')
+		expect(shadow.shadowed).toEqual(['daily_cap'])
 	})
 })
