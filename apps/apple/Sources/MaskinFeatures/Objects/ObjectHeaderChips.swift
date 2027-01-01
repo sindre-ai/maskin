@@ -5,8 +5,9 @@ import SwiftUI
 
 /// The top of an object page (`specs/8-Objects.md` → Object detail → Header), laid out as the web
 /// item page is: the title first, then one meta line (star, type, status, owner, priority, due,
-/// "Spawned by …"), then at most one thin line when an agent is working or asks a question.
-/// Properties live here, next to the title, not in a card further down.
+/// "Spawned by …", and the Running chip while an agent works), then the open question, the Now
+/// card and one Done when row, each only when the item has it. Properties live here, next to the
+/// title, not in a card further down.
 struct ObjectHeaderView: View {
 	@Environment(AppRuntime.self) private var appRuntime: AppRuntime?
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,6 +45,9 @@ struct ObjectHeaderView: View {
 				starButton
 				typeLabel
 			} trailing: {
+				if object.hasActiveSession {
+					runningChip(session: object.lastSession?.isLive == true ? object.lastSession : nil)
+				}
 				if let origin = store.origin { originButton(origin) }
 			}
 			.padding(.top, MaskinSpace.s4)
@@ -53,10 +57,7 @@ struct ObjectHeaderView: View {
 					.padding(.top, MaskinSpace.s3)
 			}
 
-			if object.hasActiveSession {
-				workingLine(session: object.lastSession?.isLive == true ? object.lastSession : nil)
-					.padding(.top, MaskinSpace.s3)
-			} else if ObjectSessionCopy.showsFailed(object.lastSession, hasActiveSession: object.hasActiveSession),
+			if ObjectSessionCopy.showsFailed(object.lastSession, hasActiveSession: object.hasActiveSession),
 				let session = object.lastSession
 			{
 				FailedSessionBanner(
@@ -67,6 +68,15 @@ struct ObjectHeaderView: View {
 			if let ask {
 				askLine(ask).padding(.top, MaskinSpace.s3)
 			}
+
+			ObjectNextStepCard(
+				step: object.nextStep, continuationLine: store.continuation?.line,
+				owner: store.directory.actor(for: object.nextStep?.ownerId), waitingOn: waitingOn(object.nextStep))
+
+			ObjectDoneWhenRow(
+				doneWhen: object.doneWhen, goAhead: object.goAhead,
+				onTakeBack: { Task { await store.takeBackGoAhead() } }
+			)
 
 			if let updated = object.updatedAt {
 				HStack(spacing: MaskinSpace.s2) {
@@ -137,38 +147,31 @@ struct ObjectHeaderView: View {
 
 	// MARK: Live lines
 
-	/// One thin line: "Forge is thinking · 12s", Watch and Stop.
-	private func workingLine(session: ObjectSession?) -> some View {
-		// The session's own agent, which may differ from the item's driver; unknown stays unnamed.
-		let name = session.flatMap { store.directory.name(for: $0.agentID) }
-		let title = ObjectSessionCopy.thinkingTitle(agentName: name)
-		return HStack(spacing: MaskinSpace.s4) {
-			DetailWorkingBars()
-			Text(title).fontWeight(.semibold).foregroundStyle(MaskinColor.ink2)
-				.lineLimit(1)
-			if let start = session?.startedAt {
-				TimelineView(.periodic(from: .now, by: 1)) { context in
-					Text("· \(ObjectSessionCopy.elapsed(since: start, now: context.date) ?? "")")
-						.monospacedDigit()
-				}
+	/// "Running · 12s": opens the session's log, where Stop is. A plain chip when the session is not readable.
+	@ViewBuilder private func runningChip(session: ObjectSession?) -> some View {
+		let colors = MaskinStatus.colors(for: "in_progress")
+		let face = TimelineView(.periodic(from: .now, by: 1)) { context in
+			HeaderChip(
+				fill: colors.bg, foreground: colors.fg,
+				label: ObjectJobCopy.runningLabel(since: session?.startedAt, now: context.date)
+			) {
+				DetailWorkingBars()
 			}
-			Spacer(minLength: 0)
-			Group {
-				if let session, let onWatch = sessionActions.onWatch {
-					Button("Watch") { onWatch(session) }.foregroundStyle(MaskinColor.sigInk)
-				}
-				if let session, let onStop = sessionActions.onStop {
-					Button("Stop") { onStop(session) }.foregroundStyle(MaskinColor.ink)
-				}
-			}
-			.fontWeight(.semibold)
-			.buttonStyle(.plain)
-			.frame(minHeight: MaskinSpace.touchMin)
 		}
-		.font(MaskinTypeface.sans(MaskinFontSize.t14, relativeTo: .subheadline))
-		.foregroundStyle(MaskinColor.ink4)
-		.accessibilityElement(children: .contain)
-		.accessibilityLabel(title)
+		if let session, let onWatch = sessionActions.onWatch {
+			Button { onWatch(session) } label: { face }
+				.buttonStyle(.maskinPressed)
+				.accessibilityLabel("Running. Watch the live session")
+		} else {
+			face.accessibilityLabel("Running")
+		}
+	}
+
+	/// What a blocked step waits on, as a name: the item's title from its links, or the person.
+	private func waitingOn(_ step: ObjectNextStep?) -> String? {
+		guard let step, step.isBlocked else { return nil }
+		if let id = step.blockedOnObjectId { return store.links.first { $0.otherId == id }?.otherTitle }
+		return store.directory.name(for: step.blockedOnActorId)
 	}
 
 	/// One line: "Forge asks: <question>" and Answer; the question takes two lines at most.
