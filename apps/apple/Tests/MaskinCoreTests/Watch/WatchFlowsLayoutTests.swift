@@ -28,6 +28,15 @@ struct WatchFlowsLayoutTests {
 		#expect(tiles[1].flowID == "Delivery")
 	}
 
+	@Test("the flows' cards alone leave the daily card out, in the same order")
+	func flowTilesWithoutDaily() {
+		let flows = [flow("Sales", needsYou: false), flow("SEO", needsYou: true), flow("Admin", needsYou: false)]
+		#expect(WatchFlowsLayout.flowTiles(flows).map(\.id) == ["SEO", "Admin", "Sales"])
+		#expect(WatchFlowsLayout.flowTiles(flows).allSatisfy { !$0.isDaily })
+		#expect(WatchFlowsLayout.flowTiles([]).isEmpty)
+		#expect(WatchFlowsLayout.tiles(flows: flows, needsCount: 2) == [WatchFlowsLayout.dailyTile(needsCount: 2)] + WatchFlowsLayout.flowTiles(flows))
+	}
+
 	@Test("the daily card is singular for one decision")
 	func dailySingular() {
 		#expect(WatchFlowsLayout.tiles(flows: [], needsCount: 1)[0].caption == "decision needs you")

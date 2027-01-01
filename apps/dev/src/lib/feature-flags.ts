@@ -130,6 +130,16 @@ export const FLAGS = {
 	 * is on for everyone.
 	 */
 	DRIVER_HEARTBEAT_OPEN_WORK: 'driver-heartbeat-open-work',
+	/**
+	 * Gates the watch app's four areas (bet [Talk with any agent from the wrist](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/298c04e1-5212-4c1d-9788-a9a6630cd76c),
+	 * task [Rebuild the watch app as four areas](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/93c84c35-bbd2-4641-95d6-79d66c4db113)).
+	 * Actor-scoped, watch app only: the watch reads it once, in WatchHome, from GET /api/feature-flags
+	 * and remembers the last answer. On means For You, Chats, Flows and Briefing on one level, opening
+	 * on Chats, with no Home page. Off means the two pages the watch has today (Home and Flows). No
+	 * endpoint, data or schema change. Later tasks of the bet (chat list, agent picker, Live) reuse this
+	 * one flag. Retire once it is on for everyone.
+	 */
+	WATCH_FOUR_AREAS: 'watch-four-areas',
 } as const
 
 export type FlagId = (typeof FLAGS)[keyof typeof FLAGS]
