@@ -387,3 +387,140 @@ describe('the default row and the chat lift', () => {
 		expect(viewGrants(AGENT, KIND, grants, [], { conversationId: CHAT, now: NOW }).own).toBe('do')
 	})
 })
+
+describe("a person's setting for one agent beats Ask for every agent", () => {
+	const capability = toolRowKind('acme')
+	const everyone = grant({
+		id: 'ask-everyone',
+		agentId: null,
+		capability,
+		rung: 'ask',
+		narrows: true,
+		source: 'person',
+	})
+	const mineDo = (overrides: Partial<Grant> = {}) =>
+		grant({ id: 'mine', capability, rung: 'do', source: 'person', ...overrides })
+	const facts = {
+		provider: 'acme',
+		toolName: 'create_issue',
+		access: 'read' as AgentAccess,
+		agentId: AGENT,
+		rows: [],
+		approvalPath: true,
+	}
+
+	it('lets the agent act alone while the rule for every agent still says Ask', () => {
+		const d = decideToolCallByRules({ ...facts, grants: [everyone, mineDo()] })
+		expect(d.outcome).toBe('allow')
+	})
+
+	it('leaves every other agent on Ask', () => {
+		const grants = [everyone, mineDo()]
+		// No setting of its own: the rule for every agent reads as before.
+		const bare = decideToolCallByRules({ ...facts, agentId: 'other', access: 'read_write', grants })
+		expect(bare.outcome).toBe('ask')
+		expect(bare.cause).toMatchObject({ source: 'row', rowId: 'ask-everyone', scope: 'all_agents' })
+		// A setting of its own that a person did not make does not beat it either.
+		const ownNotFromPerson = decideToolCallByRules({
+			...facts,
+			agentId: 'other',
+			grants: [everyone, mineDo({ id: 'theirs', agentId: 'other', source: 'starting' })],
+		})
+		expect(ownNotFromPerson.outcome).toBe('ask')
+	})
+
+	it.each(['starting', 'earned', 'system'] as const)(
+		'ignores an own Do whose source is %s: only a person sets it',
+		(source) => {
+			const d = decideToolCallByRules({ ...facts, grants: [everyone, mineDo({ source })] })
+			expect(d.outcome).toBe('ask')
+			expect(d.cause).toMatchObject({ source: 'row', rowId: 'ask-everyone', scope: 'all_agents' })
+		},
+	)
+
+	it('never lifts a floor', () => {
+		const d = decideToolCallByRules({
+			...facts,
+			toolName: 'update_integration_access',
+			grants: [everyone, mineDo()],
+		})
+		expect(d.outcome).toBe('ask')
+		expect(d.cause).toEqual({ source: 'floor', floorId: 'access_change' })
+	})
+
+	it('keeps a delete on the permanent delete floor, at every rung', () => {
+		for (const toolName of ['delete_event', 'remove_member', 'google-calendar__delete_event']) {
+			const d = decideToolCallByRules({ ...facts, toolName, grants: [everyone, mineDo()] })
+			expect(d.outcome, toolName).toBe('ask')
+			expect(d.cause, toolName).toEqual({ source: 'floor', floorId: 'permanent_delete' })
+		}
+	})
+
+	it('cannot go above the access level of the setting itself', () => {
+		// Read stays Read: a write is refused, whatever the rule for every agent says.
+		const read = decideToolCallByRules({
+			...facts,
+			grants: [everyone, mineDo({ rung: 'read' })],
+		})
+		expect(read.outcome).toBe('refuse')
+		// Ask stays Ask: a person approves the exact text.
+		const ask = decideToolCallByRules({ ...facts, grants: [everyone, mineDo({ rung: 'ask' })] })
+		expect(ask.outcome).toBe('ask')
+	})
+
+	it('does not reach a scoped rule for every agent, or a rule pinned to this agent', () => {
+		const scoped = grant({
+			id: 'scoped',
+			agentId: null,
+			capability,
+			rung: 'ask',
+			narrows: true,
+			audience: 'first_contact',
+		})
+		const view = viewGrants(AGENT, capability, [scoped, mineDo()], [])
+		expect(view.rows.map((r) => r.id)).toEqual(['scoped'])
+		const pinned = grant({
+			id: 'pinned',
+			agentId: AGENT,
+			capability,
+			rung: 'ask',
+			narrows: true,
+		})
+		expect(viewGrants(AGENT, capability, [pinned, mineDo()], []).rows.map((r) => r.id)).toEqual([
+			'pinned',
+		])
+	})
+
+	it('does not drop a rule of another capability', () => {
+		const other = row({ id: 'other-kind', kind: toolRowKind('elsewhere'), tier: 'ask' })
+		const view = viewGrants(AGENT, capability, [everyone, mineDo()], [other])
+		expect(view.rows.map((r) => r.id)).toEqual(['other-kind'])
+	})
+
+	it('is not opened by a chat lift on a setting a person left at Ask', () => {
+		const lift = grant({
+			id: 'lift',
+			capability,
+			rung: 'do',
+			conversationId: 'chat-1',
+			expiresAt: new Date('2026-12-24T13:00:00Z'),
+		})
+		const view = viewGrants(AGENT, capability, [everyone, mineDo({ rung: 'ask' }), lift], [], {
+			conversationId: 'chat-1',
+			now: new Date('2026-12-24T12:00:00Z'),
+		})
+		expect(view.rows.map((r) => r.id)).toEqual(['ask-everyone'])
+	})
+
+	it('names whose rule decided: this agent or every agent', () => {
+		const pinned = grant({
+			id: 'pinned',
+			agentId: AGENT,
+			capability,
+			rung: 'ask',
+			narrows: true,
+		})
+		const byAgent = decideToolCallByRules({ ...facts, grants: [pinned, mineDo()] })
+		expect(byAgent.cause).toMatchObject({ source: 'row', rowId: 'pinned', scope: 'agent' })
+	})
+})

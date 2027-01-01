@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { decideAction } from '../../../lib/mandates/decide'
 import type { GroupLevel } from '../../../lib/mandates/types'
 import { wordDecision } from '../../../lib/mandates/wording'
-import { describeAction, row } from './helpers'
+import { AGENT, describeAction, row } from './helpers'
 
 describe('wordDecision', () => {
 	it('names the cause and who can change it for every kind of cause', () => {
@@ -35,6 +35,14 @@ describe('wordDecision', () => {
 		expect(
 			wording({ actionType: 'delete' }, { tier: 'do_and_tell', actionTypes: ['create'] }),
 		).toContain('type of action is not one the rule covers')
+	})
+
+	it("says whether the rule is for every agent or this agent's own setting", () => {
+		const text = (agentId: string | null) =>
+			wordDecision(decideAction(describeAction(), [row({ agentId, tier: 'ask' })], 'full'), 'Email')
+				.cause
+		expect(text(null)).toBe('The rule for Email is Ask.')
+		expect(text(AGENT)).toBe("This agent's own setting for Email is Ask.")
 	})
 
 	it('says a floor cannot be changed by a setting', () => {

@@ -54,6 +54,9 @@ function rowMatches(row: MandateRowInput, d: RowMatch): boolean {
 	return true
 }
 
+const scopeOf = (row: MandateRowInput): 'agent' | 'all_agents' =>
+	row.agentId !== null ? 'agent' : 'all_agents'
+
 /** How narrow a row is: each pinned field counts one. */
 const specificity = (row: MandateRowInput): number =>
 	(row.agentId !== null ? 1 : 0) +
@@ -161,7 +164,14 @@ export function decideAction(
 	if (!row) return done(levelOutcome, { source: 'level', level })
 
 	const limit = limitExceeded(row, d)
-	if (limit) return done('ask', { source: 'row', rowId: row.id, tier: row.tier, limit })
+	if (limit)
+		return done('ask', {
+			source: 'row',
+			rowId: row.id,
+			tier: row.tier,
+			limit,
+			scope: scopeOf(row),
+		})
 
 	// On a Draft group a person approves the exact text. A Check then do row is the owner's standing
 	// approval and replaces that tap with the check. A Do and tell row cannot (it would release
@@ -169,7 +179,12 @@ export function decideAction(
 	if (level === 'draft') {
 		if (row.tier !== 'check_then_do') return done('ask', { source: 'level', level })
 		if (!d.viaDraft) return done('refuse', { source: 'direct_call', tier: row.tier, rowId: row.id })
-		return done('check', { source: 'row', rowId: row.id, tier: row.tier })
+		return done('check', {
+			source: 'row',
+			rowId: row.id,
+			tier: row.tier,
+			scope: scopeOf(row),
+		})
 	}
 
 	// Full group: the row decides, and it can only tighten.
@@ -177,5 +192,10 @@ export function decideAction(
 	if (outcome !== 'ask' && !d.viaDraft) {
 		return done('refuse', { source: 'direct_call', tier: row.tier, rowId: row.id })
 	}
-	return done(outcome, { source: 'row', rowId: row.id, tier: row.tier })
+	return done(outcome, {
+		source: 'row',
+		rowId: row.id,
+		tier: row.tier,
+		scope: scopeOf(row),
+	})
 }

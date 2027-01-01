@@ -84,7 +84,14 @@ export type DecisionCause =
 	| { source: 'floor'; floorId: FloorId }
 	| { source: 'own_work' }
 	| { source: 'direct_call'; tier: MandateTier; rowId: string }
-	| { source: 'row'; rowId: string; tier: MandateTier; limit?: RowLimit }
+	| {
+			source: 'row'
+			rowId: string
+			tier: MandateTier
+			limit?: RowLimit
+			/** Whose row decided: one named agent's own setting, or a rule for every agent. */
+			scope: 'agent' | 'all_agents'
+	  }
 	| { source: 'level'; level: 'draft' | 'full' }
 	| { source: 'unplaced' }
 	| { source: 'no_rule' }

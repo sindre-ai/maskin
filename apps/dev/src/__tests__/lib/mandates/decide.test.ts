@@ -34,6 +34,13 @@ describe('decideAction: the strictest of level and row', () => {
 		expect(d.cause).toMatchObject({ source: 'row', rowId: 'row-1' })
 	})
 
+	it('says whose row decided: a rule for every agent or the setting of one agent', () => {
+		const everyone = decideAction(describeAction(), [row({ agentId: null, tier: 'ask' })], 'full')
+		expect(everyone.cause).toMatchObject({ source: 'row', scope: 'all_agents' })
+		const one = decideAction(describeAction(), [row({ agentId: AGENT, tier: 'ask' })], 'full')
+		expect(one.cause).toMatchObject({ source: 'row', scope: 'agent' })
+	})
+
 	it('never lifts Read, whatever the row says', () => {
 		for (const tier of ['ask', 'check_then_do', 'do_and_tell'] as const) {
 			expect(decideAction(describeAction(), [row({ tier })], 'read').outcome).toBe('refuse')

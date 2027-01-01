@@ -123,6 +123,11 @@ export interface GrantView {
 	rows: GrantRow[]
 	/** true when any grant of this agent and capability exists, so the grants speak for it. */
 	fromGrants: boolean
+	/**
+	 * true when this agent's own setting passed over a plain Ask for every agent (see viewGrants).
+	 * Left out otherwise, so a view that changed nothing is the view it always was.
+	 */
+	passedOverAsk?: true
 }
 
 function rowOfGrant(g: Grant, tier: MandateTier): GrantRow {
@@ -169,6 +174,7 @@ export function viewGrants(
 	if (!mine.some((g) => g.narrows || !g.conversationId))
 		return { own: null, rows: [...oldRows], fromGrants: false }
 	let own: CapabilityGrantRung | null = null
+	let ownGrantOfPerson: Grant | null = null
 	let lift: CapabilityGrantRung | null = null
 	const rows = oldRows.filter((r) => r.kind !== capability)
 	for (const g of mine) {
@@ -180,6 +186,7 @@ export function viewGrants(
 				continue
 			}
 			own = g.rung
+			ownGrantOfPerson = g.source === 'person' ? g : null
 			// Ask is the level itself. The other two tiers are rows on top of it.
 			if (tier && tier !== 'ask') rows.push(rowOfGrant(g, tier))
 			continue
@@ -189,8 +196,23 @@ export function viewGrants(
 	}
 	// Nothing lifts Read, and a lift never stands alone: with no own grant it does nothing.
 	if (own && lift && own !== 'read') own = higherRung(own, lift)
+	// A setting a person made for this one agent beats a plain Ask for every agent, for this agent
+	// only. The lifted rung is the agent's own stored rung (a chat lift does not count), and the
+	// rule it passes is only the one that says Ask to everyone with no scope: a rule scoped to an
+	// audience or an initiator, and a rule pinned to this agent, stay. Read the grant, not the
+	// lifted rung, so a chat lift never opens what the person left at Ask.
+	if (ownGrantOfPerson && LOOSER_THAN_ASK.includes(ownGrantOfPerson.rung)) {
+		const kept = rows.filter((r) => !(r.kind === capability && isPlainAskForEveryone(r)))
+		if (kept.length < rows.length) return { own, rows: kept, fromGrants: true, passedOverAsk: true }
+	}
 	return { own, rows, fromGrants: true }
 }
+
+const LOOSER_THAN_ASK: readonly CapabilityGrantRung[] = ['check_then_do', 'do_and_tell', 'do']
+
+/** A rule that says Ask to every agent, at every audience and for whoever started the run. */
+const isPlainAskForEveryone = (r: GrantRow): boolean =>
+	r.agentId === null && r.tier === 'ask' && r.audience === null && r.initiator === null
 
 /** What a call knows that the grants need: the chat it comes from and the time now. */
 export interface GrantContext {
