@@ -11,6 +11,11 @@ import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
  * and saves after the person says yes. Every outcome is checked against the database through
  * the API, not the screen.
  */
+// The question words a day as "14 Nov" only in the current year and adds the year otherwise,
+// so the dates here follow the current year instead of a fixed one.
+const YEAR = new Date().getUTCFullYear()
+const MOVE_FROM = `${YEAR}-11-12`
+const MOVE_TO = `${YEAR}-11-14`
 // A reload loads a hidden replacement frame beside this one until it has drawn.
 const FRAME = 'iframe[title="Custom flow view"]:not([aria-hidden])'
 const viewFrame = (page: Page) => page.frameLocator(FRAME).frameLocator('iframe')
@@ -43,7 +48,7 @@ maskin.query('posts').then(function (a) {
     d.innerHTML = '<span>' + r.title + ' on ' + r.scheduled_date + ' at ' + r.post_time + '</span> '
     var move = document.createElement('button')
     move.textContent = 'Drag ' + r.title + ' to 14 Nov'
-    move.onclick = function () { maskin.propose(r.id, 'scheduled_date', '2026-11-14') }
+    move.onclick = function () { maskin.propose(r.id, 'scheduled_date', '${MOVE_TO}') }
     var time = document.createElement('button')
     time.textContent = 'Set ' + r.title + ' to 09:30'
     time.onclick = function () { maskin.propose(r.id, 'post_time', '09:30') }
@@ -69,7 +74,7 @@ async function seed(account: { workspaceId: string; api: TestAPI }) {
 		type: 'task',
 		title: 'Launch post',
 		status: 'todo',
-		metadata: { platform: 'linkedin', scheduled_date: '2026-11-12', post_time: '08:00' },
+		metadata: { platform: 'linkedin', scheduled_date: MOVE_FROM, post_time: '08:00' },
 	})
 	const file = await api.createFile(workspaceId, {
 		name: 'calendar-view.html',
@@ -104,18 +109,18 @@ test.describe('Loop page: date change from a view', () => {
 			// Asked, and nothing saved yet.
 			const dialog = page.getByRole('dialog')
 			await expect(dialog.getByText('Move to 14 Nov?')).toBeVisible()
-			expect((await dateOf(account, post.id)).scheduled_date).toBe('2026-11-12')
+			expect((await dateOf(account, post.id)).scheduled_date).toBe(MOVE_FROM)
 
 			await dialog.getByRole('button', { name: 'Move' }).click()
 			await expect(dialog).toBeHidden()
-			await expect
-				.poll(async () => (await dateOf(account, post.id)).scheduled_date)
-				.toBe('2026-11-14')
+			await expect.poll(async () => (await dateOf(account, post.id)).scheduled_date).toBe(MOVE_TO)
 			// The other field and the status were not touched.
 			expect((await dateOf(account, post.id)).post_time).toBe('08:00')
 			expect((await account.api.getObject(post.id, account.workspaceId)).status).toBe('todo')
 			// The view reloaded and shows the new day.
-			await expect(viewFrame(page).getByText(/Launch post on 2026-11-14/)).toBeVisible()
+			await expect(
+				viewFrame(page).getByText(`Launch post on ${MOVE_TO}`, { exact: false }),
+			).toBeVisible()
 
 			await viewFrame(page).getByRole('button', { name: 'Set Launch post to 09:30' }).click()
 			await expect(dialog.getByText('Set post time to 09:30?')).toBeVisible()
@@ -139,7 +144,7 @@ test.describe('Loop page: date change from a view', () => {
 
 		await expect(dialog).toBeHidden()
 		await page.waitForTimeout(500)
-		expect((await dateOf(account, post.id)).scheduled_date).toBe('2026-11-12')
+		expect((await dateOf(account, post.id)).scheduled_date).toBe(MOVE_FROM)
 	})
 
 	test('refuses the change when the item moved on since the question was asked', async ({
@@ -164,7 +169,7 @@ test.describe('Loop page: date change from a view', () => {
 		await dialog.getByRole('button', { name: 'Move' }).click()
 
 		await expect(dialog.getByRole('alert')).toContainText('no longer')
-		expect((await dateOf(account, post.id)).scheduled_date).toBe('2026-11-12')
+		expect((await dateOf(account, post.id)).scheduled_date).toBe(MOVE_FROM)
 	})
 
 	test('a view cannot propose any field it was not allowed, and asks nothing', async ({
