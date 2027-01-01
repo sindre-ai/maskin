@@ -151,12 +151,12 @@ export const daTexts: Record<TextKey, string> = {
 	'card.run.chatFailed.reasonFallback': 'Kørslen endte med en fejl.',
 	'card.run.chatFailed.untitled': 'uden titel',
 	'card.run.chatFailed.rationale':
-		'{{reason}} Agenten svarede ikke i chatten "{{chat}}", og den prøver ikke igen af sig selv. Du får én besked pr. årsag pr. dag; senere chats, der fejler på samme måde i dag, gentages ikke.',
+		'{{reason}} Agenten svarede ikke i chatten »{{chat}}«, og den prøver ikke igen af sig selv. Du får én besked pr. årsag pr. dag; senere chats, der fejler på samme måde i dag, gentages ikke.',
 
 	'card.selfStart.noChange.headline':
 		'En agent bliver ved med at køre her, og intet ændrer sig. Luk eller giv videre?',
 	'card.selfStart.noChange.rationale':
-		'{{count}} kørsler i træk startede af sig selv og ændrede intet på objektet. De bliver stadig startet. Anbefaling: luk det, eller giv det videre, hvis det stadig betyder noget. Der sker ikke mere, medmindre du handler.',
+		'{{count}} kørsler i træk startede af sig selv og ændrede intet på emnet. De bliver stadig startet. Anbefaling: luk det, eller giv det videre, hvis det stadig betyder noget. Der sker ikke mere, medmindre du handler.',
 	'card.selfStart.warn.headline': '{{name}} nærmer sig sin daglige grænse for selvstartede kørsler',
 	'card.selfStart.warn.rationale':
 		'{{spent}} af {{limit}} tokens er brugt i dag af kørsler, som den selv har startet. Ved grænsen stopper de kørsler, og så spørger jeg dig. Kørsler, du selv starter, går stadig igennem.',
@@ -216,7 +216,7 @@ export const daTexts: Record<TextKey, string> = {
 	// Notices about triggers and Flows
 	'notice.triggerPaused.title': 'Trigger sat på pause automatisk',
 	'notice.triggerPaused.body':
-		'Maskin er blevet fjernet fra en Slack-kanal. Inviter appen igen i Slack, og start derefter "{{name}}" igen.',
+		'Maskin er blevet fjernet fra en Slack-kanal. Inviter appen igen i Slack, og start derefter »{{name}}« igen.',
 	'notice.flowUpdate.title': 'Opdatering til flow er klar',
 	'notice.flowUpdate.body': 'Version {{version}} er klar til en installation, du har forgrenet.',
 
