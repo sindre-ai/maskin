@@ -64,6 +64,8 @@ struct MaskinWatchApp: App {
 		bridge.onSnapshot { snapshot in
 			Task { @MainActor in watchStore.receive(fromPhone: snapshot) }
 		}
+		// The Spoken answers choice made on the phone; the watch has no Settings of its own.
+		bridge.onSpokenAnswers { setting in setting.store(notify: false) }
 		bridge.onHandoff { handoff in
 			Task { @MainActor in
 				switch WatchHandoffPolicy.decide(
