@@ -158,7 +158,7 @@ private let sizes: [(CGFloat, Bool)] = [(402, false), (402, true), (820, false),
 @MainActor
 @Suite("Object detail snapshots")
 struct ObjectDetailSnapshotTests {
-	@Test("header: glyph and type, full title, status · driver · priority · due chips, working line, updated")
+	@Test("header: glyph and type, full title, status · driver · priority · due chips, Running chip, updated")
 	func header() async throws {
 		let store = await makeStore()
 		for (width, dark) in sizes {
@@ -166,11 +166,48 @@ struct ObjectDetailSnapshotTests {
 				ObjectDetailContent(store: store, part: .header, interactiveChips: false) { EmptyView() }
 			}
 		}
-		// A type with no priority or due set shows the Add chip instead and no working line.
+		// A type with no priority or due set shows the Add chip instead and no Running chip.
 		let bare = await makeStore(shortObject)
 		try snapshot("header-bare", width: 402, dark: false) {
 			ObjectDetailContent(store: bare, part: .header, interactiveChips: false) { EmptyView() }
 		}
+	}
+
+	@Test("top of the page: next step, overdue, blocked, Done when, go-ahead, and nothing when it has none")
+	func jobTop() throws {
+		let forge = sampleActors[2]
+		let open = ObjectNextStep(action: "Send the speaker brief", ownerId: forge.id, dueAt: now.addingTimeInterval(7_200))
+		let overdue = ObjectNextStep(action: "Review the budget line", ownerId: forge.id, dueAt: now.addingTimeInterval(-7_200))
+		let blocked = ObjectNextStep(
+			action: "Confirm the venue", ownerId: forge.id, dueAt: now.addingTimeInterval(7_200), isBlocked: true,
+			blockedOnDecision: true, blockedReason: "spend above the limit")
+		let approved = ObjectDoneWhen(isApproved: true, trueCount: 2, total: 5, lineStates: [true, true, false, false, false])
+		let waiting = ObjectDoneWhen(isApproved: false, trueCount: 0, total: 5, lineStates: [])
+		let goAhead = ObjectGoAhead(grantedByName: "Sigrid Larsen", grantedAt: ago(minutes: 60))
+		for (width, dark) in sizes {
+			try snapshot("job-top", width: width, dark: dark) {
+				VStack(alignment: .leading, spacing: MaskinSpace.s9) {
+					VStack(alignment: .leading, spacing: 0) {
+						ObjectNextStepCard(
+							step: open, continuationLine: "Ran 2 times today. Last stopped: waiting on Sigrid Larsen.",
+							owner: forge, now: now)
+						ObjectDoneWhenRow(doneWhen: approved, goAhead: goAhead)
+					}
+					ObjectNextStepCard(step: overdue, owner: forge, now: now)
+					ObjectNextStepCard(step: blocked, owner: forge, waitingOn: nil, now: now)
+					ObjectDoneWhenRow(doneWhen: waiting, goAhead: nil)
+					ObjectNextStepCard(step: nil, continuationLine: "Ran 1 time today.")
+				}
+			}
+		}
+		// An item with none of them draws nothing: the image is only the padding around it.
+		let empty = try snapshot("job-top-empty", width: 402, dark: false) {
+			VStack(alignment: .leading, spacing: 0) {
+				ObjectNextStepCard(step: nil)
+				ObjectDoneWhenRow(doneWhen: nil, goAhead: nil)
+			}
+		}
+		#expect(empty.height <= Int(MaskinSpace.s9 * 2 * 2) + 2)
 	}
 
 	@Test("overview: ask slot, the whole description, outcomes, properties, Latest row")

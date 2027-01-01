@@ -38,9 +38,8 @@ public struct ObjectDetailScreen<Decision: View>: View {
 	/// The comment whose words the composer is changing, while its "Editing message" strip shows.
 	@State private var editingComment: TimelineItem?
 	@Environment(AppRuntime.self) private var appRuntime: AppRuntime?
-	/// The session whose log is open, the one awaiting a Stop confirm, and what Retry would run.
+	/// The session whose log is open (Stop lives there), and what Retry would run.
 	@State private var logSession: AgentSession?
-	@State private var stopTarget: ObjectSession?
 	@State private var retryPrompt: String?
 	@State private var retrying = false
 	@State private var sessionError: String?
@@ -104,7 +103,6 @@ public struct ObjectDetailScreen<Decision: View>: View {
 		if hasSource {
 			actions.onWatch = { openLog($0) }
 			actions.onSeeLog = { openLog($0) }
-			actions.onStop = { stopTarget = $0 }
 			if retryPrompt != nil { actions.onRetry = { retry($0) } }
 		}
 		if hasSource {
@@ -127,10 +125,10 @@ public struct ObjectDetailScreen<Decision: View>: View {
 			id: session.id, actorID: session.agentID, status: session.status, startedAt: session.startedAt)
 	}
 
-	private func stop(_ session: ObjectSession) async {
+	private func stop(sessionID: String) async {
 		guard let source = agentsSource else { return }
 		do {
-			try await source.stop(sessionID: session.id, idempotencyKey: UUID().uuidString)
+			try await source.stop(sessionID: sessionID, idempotencyKey: UUID().uuidString)
 			await store.refresh()
 		} catch {
 			sessionError = "Couldn't stop it. Try again."
@@ -365,14 +363,6 @@ public struct ObjectDetailScreen<Decision: View>: View {
 			}
 		}
 		.task(id: store.object?.lastSession?.id) { await loadRetryPrompt() }
-		.confirmationDialog("Stop this session?", isPresented: Binding(get: { stopTarget != nil }, set: { if !$0 { stopTarget = nil } }), titleVisibility: .visible) {
-			Button("Stop session", role: .destructive) {
-				if let target = stopTarget { Task { await stop(target) } }
-				stopTarget = nil
-			}
-		} message: {
-			Text("The agent stops where it is. Nothing already done is undone.")
-		}
 		.alert("Something went wrong", isPresented: Binding(get: { sessionError != nil }, set: { if !$0 { sessionError = nil } })) {
 			Button("OK", role: .cancel) {}
 		} message: {
@@ -384,7 +374,11 @@ public struct ObjectDetailScreen<Decision: View>: View {
 					SessionLogsView(
 						sessionID: session.id,
 						api: APISessionLogsSource(client: environment.client, workspaceID: workspaceID),
-						session: session)
+						session: session,
+						onStop: {
+							await stop(sessionID: session.id)
+							logSession = nil
+						})
 				}
 			}
 		}
