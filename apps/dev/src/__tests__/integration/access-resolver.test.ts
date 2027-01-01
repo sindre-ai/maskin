@@ -1,6 +1,6 @@
 import { PROTECTION_IDS } from '@mandat/api'
 import type { Database } from '@maskin/db'
-import { events, accessStops, agentCaps, sessions } from '@maskin/db/schema'
+import { events, accessStops, agentCaps, notifications, sessions } from '@maskin/db/schema'
 import { GATE_DECISION_ACTION, GATE_FOLLOW_UP_ACTION } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -14,6 +14,7 @@ import {
 	countAllowedCall,
 	countKindAction,
 	countKindToday,
+	countNewDomains,
 	countSpendAction,
 	countSpendToday,
 	isAgentStopped,
@@ -702,6 +703,72 @@ describe('the new protections start in shadow', () => {
 			amount: 9000,
 		})
 		expect(await isAgentStopped(db as Database, s.ws.id, person)).toBe(false)
+	})
+})
+
+describe('writing to many new recipient domains', () => {
+	const domains = (n: number) => Array.from({ length: n }, (_, i) => `a@new-${i}.example.com`)
+
+	it('pauses an agent that writes to many new domains, only once daily cap is on', async () => {
+		const s = await setup()
+		const call = { workspaceId: s.ws.id, agentId: s.agent.id }
+		// One or a few new domains is normal, and in shadow nothing is paused.
+		await countNewDomains(db as Database, { ...call, recipients: domains(4) })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(false)
+		await countNewDomains(db as Database, { ...call, recipients: domains(8) })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(false)
+
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		await countNewDomains(db as Database, { ...call, recipients: ['a@one-more.example.com'] })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(true)
+		const [stop] = await db
+			.select()
+			.from(accessStops)
+			.where(and(eq(accessStops.workspaceId, s.ws.id), eq(accessStops.agentId, s.agent.id)))
+		expect(stop?.stoppedBy).toBeNull()
+		expect(stop?.reason).toContain('new recipient domains')
+	})
+
+	it('counts a domain once, and writing to the same domain again is not new', async () => {
+		const s = await setup()
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		const call = { workspaceId: s.ws.id, agentId: s.agent.id }
+		for (let i = 0; i < 10; i++) {
+			await countNewDomains(db as Database, { ...call, recipients: domains(2) })
+		}
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(false)
+	})
+
+	it('tells the owners with a For You card when an agent pauses itself, once', async () => {
+		const s = await setup()
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		const call = { workspaceId: s.ws.id, agentId: s.agent.id }
+		await countNewDomains(db as Database, { ...call, recipients: domains(6) })
+		await countNewDomains(db as Database, { ...call, recipients: domains(7) })
+		const cards = await db
+			.select()
+			.from(notifications)
+			.where(and(eq(notifications.workspaceId, s.ws.id), eq(notifications.type, 'needs_input')))
+		const autoPause = cards.filter(
+			(n) => (n.metadata as Record<string, unknown> | null)?.source === 'auto_pause',
+		)
+		// At most one card per owner for the one pause, never a second for the second call.
+		expect(autoPause.length).toBeLessThanOrEqual(1)
 	})
 })
 

@@ -56,6 +56,7 @@ export {
 	type AgentCaps,
 	BATCH_HELD_OVER,
 	BURST_ACTIONS,
+	BURST_NEW_DOMAINS,
 	BURST_SPEND_KR,
 	BURST_WINDOW_MINUTES,
 	type CapabilityTag,
@@ -80,6 +81,7 @@ export {
 	directCallOutcome,
 	isUseCaseGrantFromFirstCall,
 	lowerRung,
+	newDomainReason,
 	outsideContentCeiling,
 	rungOfOutcome,
 } from './resolver'

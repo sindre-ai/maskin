@@ -14,6 +14,7 @@ import {
 	directCallOutcome,
 	isUseCaseGrantFromFirstCall,
 	lowerRung,
+	newDomainReason,
 	rungOfAccess,
 	rungOfOutcome,
 } from '@mandat/api'
@@ -27,6 +28,7 @@ import {
 	agentCaps,
 	capabilityGrants,
 	sessions,
+	workspaceMembers,
 } from '@maskin/db/schema'
 import type { GateOutcome } from '@maskin/shared'
 import { and, asc, eq, gt, inArray, isNull, like, sql } from 'drizzle-orm'
@@ -35,6 +37,7 @@ import { loadAgentLevels } from '../integrations/agent-access'
 import { classifyTool } from '../integrations/tool-kinds'
 import { logger } from '../logger'
 import { type SessionOriginChain, resolveSessionOrigin } from './origin'
+import { notifyAutoPause } from './pause-notice'
 import { recordGateDecision } from './record'
 import { classifyUnplacedTool } from './tool-verb'
 import type { DecisionCause, GateDecision } from './types'
@@ -568,32 +571,122 @@ export async function pauseOnBurst(
 	p: { workspaceId: string; agentId: string },
 ): Promise<{ paused: boolean; reason?: string }> {
 	try {
-		const recent = await countRecent(db, p)
-		const reason = burstReason(recent)
+		const reason = burstReason(await countRecent(db, p))
 		if (!reason) return { paused: false }
-		const [actor] = await db
-			.select({ type: actors.type })
-			.from(actors)
-			.where(eq(actors.id, p.agentId))
-			.limit(1)
-		if (actor?.type !== 'agent') return { paused: false }
-		const modes = await loadProtectionModes(db, p.workspaceId)
-		if (modes.daily_cap !== 'on') {
-			logger.info('A burst would have paused an agent (daily cap is in shadow)', {
-				workspaceId: p.workspaceId,
-				agentId: p.agentId,
-			})
-			return { paused: false }
-		}
-		const stop = await stopAgent(db, {
-			workspaceId: p.workspaceId,
-			agentId: p.agentId,
-			stoppedBy: null,
-			reason,
-		})
-		return stop.alreadyStopped ? { paused: false } : { paused: true, reason }
+		return await pauseForReason(db, p, reason)
 	} catch (err) {
 		logger.warn('Could not check an agent for a burst', {
+			workspaceId: p.workspaceId,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+		return { paused: false }
+	}
+}
+
+/**
+ * The shared end of every automatic pause: only an agent, only once daily_cap is on (in shadow it
+ * says what it would have done), into the one stop state, then a card, a push and an alert. A pause
+ * that already stands changes nothing and tells nobody twice.
+ */
+async function pauseForReason(
+	db: Database,
+	p: { workspaceId: string; agentId: string },
+	reason: string,
+): Promise<{ paused: boolean; reason?: string }> {
+	const [actor] = await db
+		.select({ type: actors.type })
+		.from(actors)
+		.where(eq(actors.id, p.agentId))
+		.limit(1)
+	if (actor?.type !== 'agent') return { paused: false }
+	const modes = await loadProtectionModes(db, p.workspaceId)
+	if (modes.daily_cap !== 'on') {
+		logger.info('An agent would have paused itself (daily cap is in shadow)', {
+			workspaceId: p.workspaceId,
+			agentId: p.agentId,
+		})
+		return { paused: false }
+	}
+	const stop = await stopAgent(db, {
+		workspaceId: p.workspaceId,
+		agentId: p.agentId,
+		stoppedBy: null,
+		reason,
+	})
+	if (stop.alreadyStopped) return { paused: false }
+	await notifyAutoPause(db, { workspaceId: p.workspaceId, agentId: p.agentId, reason })
+	return { paused: true, reason }
+}
+
+/** One line per recipient domain an agent wrote to for the first time. Written by the resolver only. */
+export const ACCESS_NEW_DOMAIN_ACTION = 'access_new_domain'
+
+const domainOf = (address: string): string | null => {
+	const clean = address.trim().toLowerCase()
+	const domain = clean.slice(clean.lastIndexOf('@') + 1).replace(/[>\s]+$/, '')
+	return clean.includes('@') && domain.includes('.') && domain.length <= 253 ? domain : null
+}
+
+/**
+ * Writing to someone new: a recipient domain this agent has never written to before is counted, and
+ * many new ones inside the burst window pause the agent. One new domain is normal. A domain of a
+ * member of this workspace is never new. Like the burst check it acts only once daily_cap is on, and
+ * it never throws: a failed check must not fail the send that was counted.
+ */
+export async function countNewDomains(
+	db: Database,
+	p: { workspaceId: string; agentId: string; recipients: readonly string[] },
+): Promise<{ paused: boolean; reason?: string }> {
+	try {
+		const wanted = [...new Set(p.recipients.map(domainOf).filter((d): d is string => d !== null))]
+		if (wanted.length === 0) return { paused: false }
+		const internal = await db
+			.select({ email: actors.email })
+			.from(workspaceMembers)
+			.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
+			.where(eq(workspaceMembers.workspaceId, p.workspaceId))
+		const own = new Set(internal.map((r) => (r.email ? domainOf(r.email) : null)))
+		const candidates = wanted.filter((d) => !own.has(d))
+		if (candidates.length === 0) return { paused: false }
+		const seen = await db
+			.select({ domain: sql<string>`${events.data}->>'domain'` })
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, p.workspaceId),
+					eq(events.actorId, p.agentId),
+					eq(events.action, ACCESS_NEW_DOMAIN_ACTION),
+					inArray(sql<string>`${events.data}->>'domain'`, candidates),
+				),
+			)
+		const known = new Set(seen.map((r) => r.domain))
+		for (const domain of candidates.filter((d) => !known.has(d))) {
+			await recordEventReturning(db, {
+				workspaceId: p.workspaceId,
+				actorId: p.agentId,
+				action: ACCESS_NEW_DOMAIN_ACTION,
+				entityType: 'actor',
+				entityId: p.agentId,
+				data: { domain },
+			})
+		}
+		const since = new Date(Date.now() - BURST_WINDOW_MINUTES * 60 * 1000)
+		const [row] = await db
+			.select({ total: sql<string>`count(*)` })
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, p.workspaceId),
+					eq(events.actorId, p.agentId),
+					eq(events.action, ACCESS_NEW_DOMAIN_ACTION),
+					gt(events.createdAt, since),
+				),
+			)
+		const reason = newDomainReason(Number(row?.total ?? 0))
+		if (!reason) return { paused: false }
+		return await pauseForReason(db, p, reason)
+	} catch (err) {
+		logger.warn('Could not check an agent for new recipient domains', {
 			workspaceId: p.workspaceId,
 			error: err instanceof Error ? err.name : 'unknown',
 		})

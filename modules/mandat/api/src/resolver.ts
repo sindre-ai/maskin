@@ -52,6 +52,8 @@ export const DAILY_SPEND_CAP_KR = 500
 export const BURST_WINDOW_MINUTES = 10
 export const BURST_ACTIONS = 15
 export const BURST_SPEND_KR = 2000
+/** One new recipient domain is normal. This many new ones inside the window is not (ASSUMED). */
+export const BURST_NEW_DOMAINS = 5
 
 /** The words a person reads for why an agent paused itself, or null when nothing is a burst. */
 export function burstReason(recent: { actions: number; spendKr: number }): string | null {
@@ -60,6 +62,14 @@ export function burstReason(recent: { actions: number; spendKr: number }): strin
 	}
 	if (recent.spendKr >= BURST_SPEND_KR) {
 		return `It spent ${recent.spendKr} kr in ${BURST_WINDOW_MINUTES} minutes.`
+	}
+	return null
+}
+
+/** The words a person reads when an agent wrote to many domains it had never written to before. */
+export function newDomainReason(newDomains: number): string | null {
+	if (newDomains >= BURST_NEW_DOMAINS) {
+		return `It wrote to ${newDomains} new recipient domains in ${BURST_WINDOW_MINUTES} minutes.`
 	}
 	return null
 }
