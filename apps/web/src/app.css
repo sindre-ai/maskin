@@ -697,6 +697,8 @@
    above the 16px iOS floor, and bumping them to 16px would shrink title
    textareas from 24px (text-2xl) down to 16px. :where() keeps the exclusion
    at zero-specificity so the base selector's specificity is unchanged.
+   A trigger can opt out with data-keep-font-size (the meta row's Status and
+   Owner chips): it is a button, and a button never makes iOS zoom on focus.
    The floor also applies to touch devices at any width (pointer: coarse):
    an iPhone in landscape (~844px+) or an iPad is wider than 767px but still
    zooms on a sub-16px field. */
@@ -712,7 +714,8 @@
 					[class~="text-6xl"],
 					[class~="text-7xl"],
 					[class~="text-8xl"],
-					[class~="text-9xl"]
+					[class~="text-9xl"],
+					[data-keep-font-size]
 				)
 		) {
 		font-size: 16px;
