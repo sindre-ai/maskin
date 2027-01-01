@@ -27,14 +27,31 @@ const STOP_PHRASES: Record<ContinuationStopReason, (detail: string | null) => st
 	not_applicable: () => null,
 }
 
-/** The one line under the next step: how often the platform started the agent today, and why it last stopped. */
-export function continuationLine(c: NextStepContinuation | null | undefined): string | null {
+/** Stop reasons that still say something useful next to an open or blocked step: a limit or a pause. */
+const LIMIT_STOP_REASONS: ReadonlySet<ContinuationStopReason> = new Set([
+	'cap_in_a_row',
+	'cap_per_day',
+	'cap_cost',
+	'paused',
+])
+
+/**
+ * The one line under the next step: how often the platform started the agent today, and why it last stopped.
+ * Beside an open or blocked step (`hasStep`) the stop part shows only for a limit or a pause; the other
+ * reasons (nothing left to do, waiting on someone) would contradict the step card.
+ */
+export function continuationLine(
+	c: NextStepContinuation | null | undefined,
+	{ hasStep = false }: { hasStep?: boolean } = {},
+): string | null {
 	if (!c) return null
 	const parts: string[] = []
 	if (c.sessions_today > 0) {
 		parts.push(`Ran ${c.sessions_today} ${c.sessions_today === 1 ? 'time' : 'times'} today.`)
 	}
-	const phrase = c.last_stop_reason ? STOP_PHRASES[c.last_stop_reason](c.last_stop_detail) : null
+	const reason = c.last_stop_reason
+	const showStop = reason && (!hasStep || LIMIT_STOP_REASONS.has(reason))
+	const phrase = reason && showStop ? STOP_PHRASES[reason](c.last_stop_detail) : null
 	if (phrase) parts.push(`Last stopped: ${phrase}.`)
 	return parts.length > 0 ? parts.join(' ') : null
 }
@@ -68,7 +85,7 @@ export function NextStepBlock({
 }) {
 	const { data: actors } = useActors(workspaceId, { enabled: !!step })
 	const blockedTarget = useBlockedTarget(step, workspaceId)
-	const line = continuationLine(continuation)
+	const line = continuationLine(continuation, { hasStep: !!step })
 	if (!step) {
 		return line ? (
 			<p data-continuation className="mt-3 text-[11.5px] leading-[1.45] text-muted-foreground">
