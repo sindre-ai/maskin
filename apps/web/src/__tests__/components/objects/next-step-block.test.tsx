@@ -154,7 +154,75 @@ describe('NextStepBlock', () => {
 		expect(document.querySelector('[data-next-step]')).toHaveAttribute('data-overdue', 'true')
 	})
 
-	it('says what a blocked step waits on', () => {
+	it('shows a Blocked marker on the owner and due line', () => {
+		render(
+			<NextStepBlock
+				step={step({ status: 'blocked', blocked_on_actor_id: 'human-1' })}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.getByText('Blocked')).toBeInTheDocument()
+		expect(screen.getByText(/Due/)).toBeInTheDocument()
+	})
+
+	it('hides the waiting line when the action already names who it waits on', () => {
+		render(
+			<NextStepBlock
+				step={step({
+					action: 'Waiting for Sebastian to approve the price',
+					status: 'blocked',
+					blocked_on_actor_id: 'human-1',
+				})}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.queryByText(/Waiting on/)).toBeNull()
+		expect(screen.getByText('Blocked')).toBeInTheDocument()
+	})
+
+	it('hides the waiting line for a decision the action already mentions', () => {
+		render(
+			<NextStepBlock
+				step={step({
+					action: 'Waiting for the decision on pricing',
+					status: 'blocked',
+					blocked_on_decision_comment_id: 12,
+				})}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.queryByText(/Waiting on/)).toBeNull()
+		expect(screen.getByText('Blocked')).toBeInTheDocument()
+	})
+
+	it('names what it waits on when the action does not', () => {
+		render(
+			<NextStepBlock
+				step={step({ status: 'blocked', blocked_on_actor_id: 'human-1' })}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.getByText(/Waiting on/)).toHaveTextContent('Waiting on Sebastian')
+	})
+
+	it('keeps the reason and drops the repeated name', () => {
+		render(
+			<NextStepBlock
+				step={step({
+					action: 'Waiting for Sebastian to approve the price',
+					status: 'blocked',
+					blocked_on_actor_id: 'human-1',
+					blocked_reason: 'Which price do we show?',
+				})}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.getByText('Which price do we show?')).toBeInTheDocument()
+		expect(screen.queryByText(/Waiting on/)).toBeNull()
+		expect(screen.getByText('Blocked')).toBeInTheDocument()
+	})
+
+	it('shows name and reason together when the action does not name the blocker', () => {
 		render(
 			<NextStepBlock
 				step={step({
@@ -165,8 +233,8 @@ describe('NextStepBlock', () => {
 				workspaceId="w1"
 			/>,
 		)
-		expect(screen.getByText(/Blocked, waiting on/)).toHaveTextContent(
-			'Blocked, waiting on Sebastian: Which price do we show?',
+		expect(screen.getByText(/Waiting on/)).toHaveTextContent(
+			'Waiting on Sebastian: Which price do we show?',
 		)
 	})
 
@@ -180,6 +248,26 @@ describe('NextStepBlock', () => {
 		expect(screen.getByRole('link', { name: 'Fix the sign-up form' })).toBeInTheDocument()
 	})
 
+	it('keeps the link on the Blocked marker when the action already names the item', () => {
+		render(
+			<NextStepBlock
+				step={step({
+					action: 'Wait for Fix the sign-up form to land',
+					status: 'blocked',
+					blocked_on_object_id: 'o2',
+				})}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.queryByText(/Waiting on/)).toBeNull()
+		expect(screen.getByRole('link', { name: 'Blocked' })).toBeInTheDocument()
+	})
+
+	it('shows no Blocked marker on an open step', () => {
+		render(<NextStepBlock step={step()} workspaceId="w1" />)
+		expect(screen.queryByText('Blocked')).toBeNull()
+	})
+
 	it('hides Last stopped under a blocked step', () => {
 		render(
 			<NextStepBlock
@@ -188,7 +276,7 @@ describe('NextStepBlock', () => {
 				workspaceId="w1"
 			/>,
 		)
-		expect(screen.getByText(/Blocked, waiting on/)).toBeInTheDocument()
+		expect(screen.getByText(/Waiting on/)).toBeInTheDocument()
 		expect(document.querySelector('[data-continuation]')).toHaveTextContent(/^Ran 3 times today\.$/)
 		expect(screen.queryByText(/Last stopped/)).toBeNull()
 	})
