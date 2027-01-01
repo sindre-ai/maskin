@@ -108,6 +108,8 @@ export interface PageStop {
 	by: string | null
 	/** ISO time of the press. */
 	at: string
+	/** Why it paused itself ("Paused after 14 sends"). Null for a person's own press. */
+	reason: string | null
 }
 
 export interface GrantsPage {
@@ -227,14 +229,24 @@ export function composeGrantsPage(input: {
 	}
 }
 
-/** The Stops that are on now: who pressed each and when. Resumed ones are history, not shown. */
+/** The Stops that are on now: who pressed each and when, or the reason it paused itself. Resumed ones are history, not shown. */
 async function loadLiveStops(db: Database, workspaceId: string): Promise<PageStop[]> {
 	const rows = await db
-		.select({ agentId: accessStops.agentId, by: actors.name, at: accessStops.stoppedAt })
+		.select({
+			agentId: accessStops.agentId,
+			by: actors.name,
+			at: accessStops.stoppedAt,
+			reason: accessStops.reason,
+		})
 		.from(accessStops)
 		.leftJoin(actors, eq(actors.id, accessStops.stoppedBy))
 		.where(and(eq(accessStops.workspaceId, workspaceId), isNull(accessStops.resumedAt)))
-	return rows.map((r) => ({ agent: r.agentId, by: r.by ?? null, at: r.at.toISOString() }))
+	return rows.map((r) => ({
+		agent: r.agentId,
+		by: r.by ?? null,
+		at: r.at.toISOString(),
+		reason: r.reason ?? null,
+	}))
 }
 
 export async function buildGrantsPage(

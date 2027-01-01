@@ -204,10 +204,20 @@ export async function isAgentStopped(
 	return actor?.type === 'agent'
 }
 
-/** The new row of a stop, or the live one when the agent is already stopped. */
+/**
+ * The new row of a stop, or the live one when the agent is already stopped. A person's Pause and an
+ * automatic pause are this one state: a person's press has stoppedBy and no reason, an automatic
+ * pause (the caps task) has a reason and no person.
+ */
 export async function stopAgent(
 	db: Database,
-	params: { workspaceId: string; agentId: string | null; stoppedBy: string },
+	params: {
+		workspaceId: string
+		agentId: string | null
+		stoppedBy: string | null
+		/** Why it paused, in words a person reads. Left out for a person's own press. */
+		reason?: string | null
+	},
 ): Promise<{ stopId: string; alreadyStopped: boolean }> {
 	return db.transaction(async (tx) => {
 		const [live] = await tx
@@ -228,16 +238,25 @@ export async function stopAgent(
 				workspaceId: params.workspaceId,
 				agentId: params.agentId,
 				stoppedBy: params.stoppedBy,
+				reason: params.reason ?? null,
 			})
 			.returning({ id: accessStops.id })
 		if (!row) throw new Error('stop insert returned no row')
+		const eventActor = params.stoppedBy ?? params.agentId
+		if (!eventActor) throw new Error('a pause of the whole workspace needs a person')
+		// The record of who paused and why. An automatic pause has no person: the agent it paused
+		// stands as the actor, so the line still has an owner.
 		await recordEventReturning(tx, {
 			workspaceId: params.workspaceId,
-			actorId: params.stoppedBy,
+			actorId: eventActor,
 			action: ACCESS_STOP_ACTION,
 			entityType: params.agentId ? 'actor' : 'workspace',
 			entityId: params.agentId ?? params.workspaceId,
-			data: { stop_id: row.id, scope: params.agentId ? 'agent' : 'workspace' },
+			data: {
+				stop_id: row.id,
+				scope: params.agentId ? 'agent' : 'workspace',
+				...(params.reason ? { reason: params.reason } : {}),
+			},
 		})
 		return { stopId: row.id, alreadyStopped: false }
 	})
@@ -653,6 +672,8 @@ export async function protectionsFor(
 		tag: CapabilityTag
 		rung: CapabilityGrantRung
 		items?: number
+		/** The call only saves a draft. A pause lets it through. */
+		draft?: boolean
 		door: AccessDoor
 	},
 ): Promise<CallProtections> {
@@ -691,6 +712,7 @@ export async function protectionsFor(
 			tag: p.tag,
 			rung: p.rung,
 			stopped,
+			draft: p.draft,
 			outsideContent: origin.outsideContent,
 			starterRung,
 			countToday: today,

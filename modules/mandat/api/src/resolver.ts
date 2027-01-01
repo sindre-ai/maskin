@@ -79,8 +79,13 @@ export interface ProtectionFacts {
 	tag: CapabilityTag
 	/** The rung the grants and today's level give for this call, before any new protection. */
 	rung: CapabilityGrantRung
-	/** The agent or the whole workspace is stopped. */
+	/** The agent or the whole workspace is paused. */
 	stopped: boolean
+	/**
+	 * The call only saves a draft a person checks before anything goes out (a draft tool). A pause
+	 * lets it through: it reads and prepares, it sends nothing. Left out, it is not a draft.
+	 */
+	draft?: boolean
 	/** The session started from outside content, or from a session that did. */
 	outsideContent: boolean
 	/**
@@ -132,8 +137,8 @@ export function applyProtections(
 	}
 
 	if (facts.tag !== 'read') {
-		// Stop: every write, send, spend and delete is refused. Reads stay on.
-		if (facts.stopped) add('stopped', 'off')
+		// Pause: every write, send, spend and delete is refused. Reads stay on, and so does saving a draft.
+		if (facts.stopped && !facts.draft) add('stopped', 'off')
 		if (facts.outsideContent) add('outside_content', outsideContentCeiling(facts.tag))
 		// A session started by another agent cannot go above that agent's rung.
 		if (facts.starterRung !== null) add('handoff_cap', facts.starterRung)

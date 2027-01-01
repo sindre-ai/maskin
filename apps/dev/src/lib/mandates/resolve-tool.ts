@@ -3,7 +3,7 @@ import type { Database } from '@maskin/db'
 import { isPilotHeldIntegrationTool } from '@maskin/shared'
 import type { AgentAccess } from '../integrations/agent-access'
 import { resolveCallerChat } from '../integrations/chat-lift'
-import type { ToolLevel } from '../integrations/tool-kinds'
+import { type ToolLevel, classifyLevel } from '../integrations/tool-kinds'
 import { logger } from '../logger'
 import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
 import { batchItemCount } from './batch-items'
@@ -200,9 +200,11 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 	const { db, workspaceId, actorId, provider, sessionId } = input
 	// A call with no session (a person chatting) is held by nothing but a stop. A stop that cannot
 	// be read does not turn a person's own call into an error: it is logged, and the call goes on.
+	// A draft tool only prepares something a person checks, so a pause lets it through.
+	const savesDraft = classifyLevel(provider, input.name, input.annotations) === 'draft'
 	if (!sessionId && !input.outside) {
 		try {
-			if (await isAgentStopped(db, workspaceId, actorId)) {
+			if (!savesDraft && (await isAgentStopped(db, workspaceId, actorId))) {
 				const wording = wordDecision(
 					{
 						outcome: 'refuse',
@@ -302,6 +304,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			tag,
 			rung: rungOfDecision(decision),
 			items,
+			draft: savesDraft,
 			door: input.door,
 		})
 		decision = tightenDecision(decision, result)
