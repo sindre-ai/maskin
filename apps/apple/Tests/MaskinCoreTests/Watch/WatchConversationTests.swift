@@ -83,4 +83,16 @@ struct WatchConversationTests {
 		for _ in 0..<100 where store.phase == .thinking { try? await Task.sleep(for: .milliseconds(20)) }
 		#expect(store.phase == .failed("Sign in to ask."))
 	}
+
+	@Test("a tapped reply is not spoken, a dictated one is, and reset forgets it")
+	@MainActor
+	func askedBySpeech() {
+		let store = WatchConversationStore { throw WatchConversationStore.SignedOut() }
+		store.ask("Yes")
+		#expect(!store.askedBySpeech)
+		store.ask("What is blocked?", bySpeech: true)
+		#expect(store.askedBySpeech)
+		store.reset()
+		#expect(!store.askedBySpeech)
+	}
 }

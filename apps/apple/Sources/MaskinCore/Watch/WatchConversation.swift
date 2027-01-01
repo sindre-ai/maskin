@@ -67,6 +67,9 @@ public final class WatchConversationStore {
 	public private(set) var phase: Phase = .idle
 	/// What the wearer said, as sent.
 	public private(set) var heard = ""
+	/// The question was said out loud (listening or dictation), not tapped. Decides whether the
+	/// answer is spoken back; see `WatchAnswerVoice`.
+	public private(set) var askedBySpeech = false
 	public private(set) var answer: ChatMessage?
 	public private(set) var thread: WatchConversationThread?
 
@@ -111,11 +114,13 @@ public final class WatchConversationStore {
 		return false
 	}
 
-	/// Ask the Chief of Staff. A question in flight is dropped: the newest one wins.
-	public func ask(_ text: String) {
+	/// Ask the Chief of Staff. A question in flight is dropped: the newest one wins. `bySpeech` is
+	/// true when the wearer said it, false for a tapped quick reply.
+	public func ask(_ text: String, bySpeech: Bool = false) {
 		let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !spoken.isEmpty else { return }
 		task?.cancel()
+		askedBySpeech = bySpeech
 		heard = spoken
 		answer = nil
 		phase = .thinking
@@ -128,6 +133,7 @@ public final class WatchConversationStore {
 		task = nil
 		phase = .idle
 		heard = ""
+		askedBySpeech = false
 		answer = nil
 	}
 

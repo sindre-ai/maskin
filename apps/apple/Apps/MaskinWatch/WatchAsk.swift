@@ -209,26 +209,28 @@ private struct WatchThinking: View {
 	}
 }
 
-/// What the Chief of Staff said: spoken when the sound would go to headphones, always readable.
+/// What the Chief of Staff said. Spoken on the speaker when the question was spoken (the Spoken
+/// answers setting from the iPhone decides), and always readable. Stop is the first control while
+/// it speaks. A muted watch shows the text with "Muted · text only".
 private struct WatchAnswer: View {
 	let conversation: WatchConversationStore
 	let answer: ChatMessage
 	@State private var speaker = BriefingSpeaker(title: "Chief of Staff")
 	@State private var muted = false
-	/// Speech starts by itself only for headphones: a reply read out loud on a wrist speaker is read
-	/// out loud to the room. Read aloud is always there for the wearer to ask for it.
-	@State private var speechAllowed = BriefingSpeaker.outputIsHeadphones
+	@State private var voice = WatchAnswerVoice.text
+	@State private var reported = false
 
 	private var text: String { WatchBriefingText.plain(answer.content) }
 
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+				if speaker.isSpeaking { stopButton }
 				HStack(spacing: MaskinSpace.gapDefault) {
 					WatchTile(name: "Chief of Staff")
 					Text("Chief of Staff").font(WatchType.name()).foregroundStyle(MaskinColor.ink).lineLimit(1)
 				}
-				Text(WatchConversation.stateLabel(speaking: speaker.isSpeaking, muted: muted, speechAllowed: speechAllowed))
+				Text(label)
 					.font(WatchType.microMono()).tracking(0.8)
 					.foregroundStyle(MaskinColor.sigHi)
 				Text(text).font(WatchType.body()).foregroundStyle(MaskinColor.ink)
@@ -239,29 +241,58 @@ private struct WatchAnswer: View {
 		}
 		.task(id: answer.id) {
 			muted = false
-			speechAllowed = BriefingSpeaker.outputIsHeadphones
-			if speechAllowed { speaker.speak(text) }
+			reported = false
+			let setting = SpokenAnswersSetting.stored()
+			voice = WatchAnswerVoice.decide(
+				setting: setting, questionWasSpoken: conversation.askedBySpeech,
+				muted: BriefingSpeaker.outputIsMuted)
+			if voice == .speak { speaker.speak(WatchSpokenAnswer.text(from: answer.content)) }
+		}
+		// The event fires when sound starts, not when speech was asked for.
+		.onChange(of: speaker.phase) { _, phase in
+			guard phase == .speaking, voice == .speak, !reported else { return }
+			reported = true
+			WatchEvents.sink.record(
+				WatchAnswerSpokenEvent(
+					setting: SpokenAnswersSetting.stored(),
+					spoken: WatchSpokenAnswer.text(from: answer.content), answer: answer.content))
 		}
 		.onDisappear { speaker.stop() }
 	}
 
-	@ViewBuilder
-	private var controls: some View {
-		WatchDictate(accessibility: "Reply to Chief of Staff", send: conversation.ask) {
-			WatchCapsule(title: "Reply", prominent: true, font: WatchType.action())
-		}
+	private var label: String {
+		if let text = voice.label, !speaker.isSpeaking, voice != .speak { return text }
+		return WatchConversation.stateLabel(speaking: speaker.isSpeaking, muted: muted, speechAllowed: true)
+	}
+
+	private var stopButton: some View {
 		Button {
-			if speaker.isSpeaking {
-				speaker.stop()
-				muted = true
-			} else {
-				muted = false
-				speaker.speak(text)
-			}
+			speaker.stop()
+			muted = true
 		} label: {
-			WatchCapsule(title: speaker.isSpeaking ? "Stop" : (muted ? "Resume" : "Read aloud"))
+			WatchCapsule(title: "Stop", prominent: true, font: WatchType.action())
 		}
 		.buttonStyle(.plain)
+		.accessibilityLabel("Stop speaking")
+	}
+
+	@ViewBuilder
+	private var controls: some View {
+		WatchDictate(
+			accessibility: "Reply to Chief of Staff",
+			send: { conversation.ask($0, bySpeech: true) }
+		) {
+			WatchCapsule(title: "Reply", prominent: !speaker.isSpeaking, font: WatchType.action())
+		}
+		if !speaker.isSpeaking {
+			Button {
+				muted = false
+				speaker.speak(text)
+			} label: {
+				WatchCapsule(title: muted ? "Resume" : "Read aloud")
+			}
+			.buttonStyle(.plain)
+		}
 		if WatchConversation.asksQuestion(answer.content) {
 			NavigationLink {
 				WatchQuickReplies(question: text, conversation: conversation)
@@ -297,7 +328,7 @@ private struct WatchQuickReplies: View {
 				WatchDictate(
 					accessibility: "Dictate a reply",
 					send: { text in
-						conversation.ask(text)
+						conversation.ask(text, bySpeech: true)
 						dismiss()
 					}
 				) { WatchCapsule(title: "Dictate") }
@@ -322,7 +353,7 @@ private struct WatchWeakSignal: View {
 				.accessibilityHidden(true)
 			Text("Couldn't answer").font(WatchType.question()).foregroundStyle(MaskinColor.ink)
 			Text(message).font(WatchType.caption()).foregroundStyle(MaskinColor.ink3).multilineTextAlignment(.center)
-			Button { conversation.ask(conversation.heard) } label: { WatchCapsule(title: "Try again", prominent: true) }
+			Button { conversation.ask(conversation.heard, bySpeech: conversation.askedBySpeech) } label: { WatchCapsule(title: "Try again", prominent: true) }
 				.buttonStyle(.plain)
 			WatchQuietButton(title: "Done") { conversation.reset() }
 		}

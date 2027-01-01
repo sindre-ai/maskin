@@ -197,7 +197,7 @@ struct WatchHome: View {
 
 	/// The wearer asked something: hand it to the Chief of Staff and show the conversation.
 	private func ask(_ text: String) {
-		conversation.ask(text)
+		conversation.ask(text, bySpeech: true)
 		firstRunDone = true
 		page = .home
 		area = .chats
