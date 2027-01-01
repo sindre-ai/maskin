@@ -230,6 +230,34 @@ const DRAFT_TOOLS: Record<string, ReadonlySet<string>> = {
 }
 
 /**
+ * The tools an agent's own Pause lets through, by exact name, never a prefix or a verb rule. Each
+ * one only saves something a person checks: it posts, messages, sends and books nothing. This is
+ * narrower than DRAFT_TOOLS on purpose: that map is the level that goes through the send gate, so
+ * it also holds Slack and LinkedIn sends, which a Pause must refuse. A tool missing here is held.
+ * Dinero is left out: its draft tools depend on an argument the resolver does not read.
+ */
+const PAUSE_SAVE_ONLY_TOOLS: Record<string, ReadonlySet<string>> = {
+	gmail: new Set(['create_draft']),
+	resend: new Set([
+		'create-inbox-draft',
+		'update-inbox-draft',
+		'compose-broadcast',
+		'compose-template',
+		'create-template',
+		'update-template',
+	]),
+	numina: new Set(['create_draft', 'update_draft']),
+}
+
+/** Whether a paused agent may still call this tool because it only saves a draft. */
+export function savesOnlyDraft(provider: string, toolName: string): boolean {
+	return (
+		Object.hasOwn(PAUSE_SAVE_ONLY_TOOLS, provider) &&
+		!!PAUSE_SAVE_ONLY_TOOLS[provider]?.has(toolName)
+	)
+}
+
+/**
  * Whether the Draft level means anything for this provider. A custom server places its own tools,
  * so it passes serverHasDraft: true when one of them is placed at Draft.
  */

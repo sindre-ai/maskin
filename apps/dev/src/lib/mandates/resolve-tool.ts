@@ -3,7 +3,7 @@ import type { Database } from '@maskin/db'
 import { isPilotHeldIntegrationTool } from '@maskin/shared'
 import type { AgentAccess } from '../integrations/agent-access'
 import { resolveCallerChat } from '../integrations/chat-lift'
-import { type ToolLevel, classifyLevel } from '../integrations/tool-kinds'
+import { type ToolLevel, savesOnlyDraft } from '../integrations/tool-kinds'
 import { logger } from '../logger'
 import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
 import { batchItemCount } from './batch-items'
@@ -200,8 +200,9 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 	const { db, workspaceId, actorId, provider, sessionId } = input
 	// A call with no session (a person chatting) is held by nothing but a stop. A stop that cannot
 	// be read does not turn a person's own call into an error: it is logged, and the call goes on.
-	// A draft tool only prepares something a person checks, so an agent's own pause lets it through.
-	const savesDraft = classifyLevel(provider, input.name, input.annotations) === 'draft'
+	// A tool that only saves a draft prepares something a person checks, so an agent's own pause
+	// lets it through. Slack and LinkedIn sends are not on that list: a pause refuses them.
+	const savesDraft = savesOnlyDraft(provider, input.name)
 	if (!sessionId && !input.outside) {
 		try {
 			// A draft tool only passes an agent's own Pause. The workspace Stop holds it too.
