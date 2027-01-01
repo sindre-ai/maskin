@@ -7,6 +7,8 @@ import SwiftUI
 enum WatchRoute: Hashable {
 	case decisions
 	case conversation
+	/// An earlier chat opened from the Chats list: its last answer, and Reply into the same chat.
+	case openedChat
 	/// The watch listening by itself, then tap to talk when the line is weak.
 	case listening
 }
@@ -215,10 +217,17 @@ private struct WatchThinking: View {
 private struct WatchAnswer: View {
 	let conversation: WatchConversationStore
 	let answer: ChatMessage
-	@State private var speaker = BriefingSpeaker(title: "Chief of Staff")
+	@State private var speaker: BriefingSpeaker
 	@State private var muted = false
 	@State private var voice = WatchAnswerVoice.text
 	@State private var reported = false
+
+	init(conversation: WatchConversationStore, answer: ChatMessage) {
+		self.conversation = conversation
+		self.answer = answer
+		// Read aloud and Now Playing carry the name of whoever answered, not always the Chief of Staff.
+		_speaker = State(initialValue: BriefingSpeaker(title: conversation.agentName))
+	}
 
 	private var text: String { WatchBriefingText.plain(answer.content) }
 
@@ -227,8 +236,8 @@ private struct WatchAnswer: View {
 			VStack(alignment: .leading, spacing: MaskinSpace.s5) {
 				if speaker.isSpeaking { stopButton }
 				HStack(spacing: MaskinSpace.gapDefault) {
-					WatchTile(name: "Chief of Staff")
-					Text("Chief of Staff").font(WatchType.name()).foregroundStyle(MaskinColor.ink).lineLimit(1)
+					WatchTile(name: conversation.agentName)
+					Text(conversation.agentName).font(WatchType.name()).foregroundStyle(MaskinColor.ink).lineLimit(1)
 				}
 				Text(label)
 					.font(WatchType.microMono()).tracking(0.8)
@@ -279,7 +288,7 @@ private struct WatchAnswer: View {
 	@ViewBuilder
 	private var controls: some View {
 		WatchDictate(
-			accessibility: "Reply to Chief of Staff",
+			accessibility: "Reply to \(conversation.agentName)",
 			send: { conversation.ask($0, bySpeech: true) }
 		) {
 			WatchCapsule(title: "Reply", prominent: !speaker.isSpeaking, font: WatchType.action())
@@ -339,7 +348,7 @@ private struct WatchQuickReplies: View {
 	}
 }
 
-/// The Chief of Staff couldn't be reached or didn't answer in time.
+/// The agent couldn't be reached or didn't answer in time.
 private struct WatchWeakSignal: View {
 	let message: String
 	let conversation: WatchConversationStore
@@ -353,8 +362,15 @@ private struct WatchWeakSignal: View {
 				.accessibilityHidden(true)
 			Text("Couldn't answer").font(WatchType.question()).foregroundStyle(MaskinColor.ink)
 			Text(message).font(WatchType.caption()).foregroundStyle(MaskinColor.ink3).multilineTextAlignment(.center)
-			Button { conversation.ask(conversation.heard, bySpeech: conversation.askedBySpeech) } label: { WatchCapsule(title: "Try again", prominent: true) }
-				.buttonStyle(.plain)
+			if !conversation.heard.isEmpty {
+				Button { conversation.ask(conversation.heard, bySpeech: conversation.askedBySpeech) } label: { WatchCapsule(title: "Try again", prominent: true) }
+					.buttonStyle(.plain)
+			} else {
+				// An opened chat the agent has not answered yet: nothing to retry, but a reply still goes in.
+				WatchDictate(accessibility: "Reply to \(conversation.agentName)", send: { conversation.ask($0, bySpeech: true) }) {
+					WatchCapsule(title: "Reply", prominent: true, font: WatchType.action())
+				}
+			}
 			WatchQuietButton(title: "Done") { conversation.reset() }
 		}
 		.frame(maxWidth: .infinity, maxHeight: .infinity)

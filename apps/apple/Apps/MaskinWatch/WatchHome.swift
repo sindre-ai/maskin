@@ -16,6 +16,9 @@ struct WatchHome: View {
 	let watch: MaskinWatchStore
 	@State private var loops: LoopsStore?
 	@State private var conversation: WatchConversationStore
+	/// The earlier chats, and the one opened from them (its own thread, apart from "Watch").
+	@State private var chats: WatchChatsStore?
+	@State private var openedChat: WatchConversationStore?
 	@State private var listening: WatchListeningStore
 	@State private var page: Page = WatchHome.startingPage
 	@State private var path: [WatchRoute] = []
@@ -35,6 +38,7 @@ struct WatchHome: View {
 		self.store = store
 		self.watch = watch
 		_conversation = State(initialValue: .live(environment: environment))
+		_chats = State(initialValue: .live(environment: environment))
 		let client = environment.client
 		_flags = State(initialValue: FeatureFlagStore(api: APIFeatureFlagsSource(client: client)))
 		_listening = State(
@@ -89,12 +93,22 @@ struct WatchHome: View {
 			guard store?.phase == .loaded, !next.cards.isEmpty || !next.flows.isEmpty || next.briefing != nil else { return }
 			watch.publish(liveSnapshot(now: Date()))
 		}
+		// Back from an earlier chat: stop listening to it, and read the list again (unread, order).
+		.onChange(of: path) { _, next in
+			guard !next.contains(.openedChat), let closing = openedChat else { return }
+			closing.stop()
+			openedChat = nil
+			Task { await chats?.load() }
+		}
 		.onChange(of: environment.auth.session == nil) { _, signedOut in
 			if signedOut {
 				flags.reset()
 				fourAreasKnown = false
 				watch.clear()
 				conversation.stop()
+				openedChat?.stop()
+				openedChat = nil
+				chats = nil
 				listening.cancel()
 				path = []
 			}
@@ -111,6 +125,13 @@ struct WatchHome: View {
 		.tint(MaskinColor.ink)
 		.task(id: environment.auth.credentials) {
 			conversation.stop()
+			openedChat?.stop()
+			openedChat = nil
+			// A new store starts idle, and the Chats area only loads the one it first appeared with,
+			// so the new one is read here, where it is made.
+			let nextChats = WatchChatsStore.live(environment: environment)
+			chats = nextChats
+			Task { await nextChats?.load() }
 			listening.cancel()
 			await startLoops()
 		}
@@ -134,7 +155,8 @@ struct WatchHome: View {
 			}
 			.tag(WatchArea.forYou)
 			NavigationStack(path: $path) {
-				WatchChatsArea(count: needsCount, listen: listen, showForYou: { area = .forYou })
+				WatchChatsArea(
+					count: needsCount, chats: chats, open: openChat, listen: listen, showForYou: { area = .forYou })
 					.containerBackground(for: .navigation) { WatchBackdrop() }
 					.toolbar(.hidden, for: .navigationBar)
 					.navigationDestination(for: WatchRoute.self) { route in
@@ -143,6 +165,8 @@ struct WatchHome: View {
 							WatchNeedsYou(store: store, watch: watch, workspaceId: environment.workspaceId)
 						case .conversation:
 							WatchConversationScreen(conversation: conversation)
+						case .openedChat:
+							if let openedChat { WatchConversationScreen(conversation: openedChat) }
 						case .listening:
 							WatchListeningScreen(listening: listening, ask: ask)
 						}
@@ -173,6 +197,8 @@ struct WatchHome: View {
 							WatchNeedsYou(store: store, watch: watch, workspaceId: environment.workspaceId)
 						case .conversation:
 							WatchConversationScreen(conversation: conversation)
+						case .openedChat:
+							if let openedChat { WatchConversationScreen(conversation: openedChat) }
 						case .listening:
 							WatchListeningScreen(listening: listening, ask: ask)
 						}
@@ -193,6 +219,16 @@ struct WatchHome: View {
 	private func listen() {
 		listening.begin()
 		if path.last != .listening { path.append(.listening) }
+	}
+
+	/// A chat was tapped in the list: show its last answer, with Reply going into the same chat.
+	private func openChat(_ row: WatchChatRow) {
+		guard let chats else { return }
+		let thread = chats.thread(for: row)
+		let store = WatchConversationStore { thread }
+		openedChat = store
+		path.append(.openedChat)
+		Task { await store.showLatest() }
 	}
 
 	/// The wearer asked something: hand it to the Chief of Staff and show the conversation.
