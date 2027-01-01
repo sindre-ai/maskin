@@ -287,7 +287,8 @@ export async function resumeAgent(
 	return db.transaction(async (tx) => {
 		const closed = await tx
 			.update(accessStops)
-			.set({ resumedBy: params.resumedBy, resumedAt: new Date() })
+			// The database clock, the same one that stamps the counter rows the burst check compares with.
+			.set({ resumedBy: params.resumedBy, resumedAt: sql`now()` })
 			.where(
 				and(
 					eq(accessStops.workspaceId, params.workspaceId),
@@ -532,12 +533,30 @@ export async function countSpendAction(
 
 const dayKey = (): string => new Date().toISOString().slice(0, 10)
 
+/**
+ * Where this agent's burst window starts: ten minutes back, or the moment a person last resumed it,
+ * whichever is later. Without that, a resumed agent would see the same actions that paused it and
+ * be paused again at once.
+ */
+async function burstWindowStart(
+	db: Database,
+	p: { workspaceId: string; agentId: string },
+): Promise<Date> {
+	const windowStart = new Date(Date.now() - BURST_WINDOW_MINUTES * 60 * 1000)
+	const [row] = await db
+		.select({ resumedAt: sql<Date | null>`max(${accessStops.resumedAt})` })
+		.from(accessStops)
+		.where(and(eq(accessStops.workspaceId, p.workspaceId), eq(accessStops.agentId, p.agentId)))
+	const resumedAt = row?.resumedAt ? new Date(row.resumedAt) : null
+	return resumedAt && resumedAt > windowStart ? resumedAt : windowStart
+}
+
 /** The actions and kr this agent counted in the last burst window, read from the same daily counter. */
 export async function countRecent(
 	db: Database,
 	p: { workspaceId: string; agentId: string },
 ): Promise<{ actions: number; spendKr: number }> {
-	const since = new Date(Date.now() - BURST_WINDOW_MINUTES * 60 * 1000)
+	const since = await burstWindowStart(db, p)
 	const sumOf = async (keyPrefix: string): Promise<number> => {
 		const [row] = await db
 			.select({ total: sql<string>`coalesce(sum((${events.data}->>'count')::int), 0)` })
@@ -670,7 +689,7 @@ export async function countNewDomains(
 				data: { domain },
 			})
 		}
-		const since = new Date(Date.now() - BURST_WINDOW_MINUTES * 60 * 1000)
+		const since = await burstWindowStart(db, p)
 		const [row] = await db
 			.select({ total: sql<string>`count(*)` })
 			.from(events)

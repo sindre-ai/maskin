@@ -40,6 +40,8 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/lib/mandates/agents-of-workspace.ts',
 	'apps/dev/src/lib/mandates/grant-move.ts',
 	'apps/dev/src/lib/mandates/overview.ts',
+	'apps/dev/src/lib/mandates/pause-notice.ts',
+	'apps/dev/src/lib/mandates/resolver.ts',
 	'apps/dev/src/lib/mandates/send-rules.ts',
 	'apps/dev/src/lib/membership-facts.ts',
 	'apps/dev/src/lib/next-steps.ts',
