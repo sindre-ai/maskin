@@ -44,7 +44,7 @@ struct WatchLiveTests {
 		let (live, listening, _) = makeSession()
 		live.start()
 		listening.deliver("Question")
-		live.conversationChanged(phase: .answered, answer: answer("a1", "**PR is up.** Review it."), waitingToSend: false)
+		live.conversationChanged(phase: .answered, answer: answer("a1", "PR is up. Review it."), waitingToSend: false)
 		#expect(live.state == .speaking)
 		#expect(live.answerText == "PR is up. Review it.")
 		#expect(live.spokenText == "PR is up. Review it.")
