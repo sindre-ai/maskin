@@ -408,8 +408,58 @@ private struct ObjectDTO: Decodable {
 	var activeSessionId: String?
 	var activeSessionCurrentActivity: String?
 	var last_session: LastSessionDTO?
+	var next_step: NextStepDTO?
+	var done_when: DoneWhenDTO?
+	var go_ahead: GoAheadDTO?
 	var is_starred_by_me: Bool?
 	var unread_count: Double?
+
+	struct NextStepDTO: Decodable {
+		var action: String?
+		var owner_id: String?
+		var due_at: String?
+		var status: String?
+		var blocked_on_object_id: String?
+		var blocked_on_actor_id: String?
+		var blocked_on_decision_comment_id: Double?
+		var blocked_reason: String?
+
+		/// Only an open or a blocked step with words shows; a done or skipped one is nothing.
+		var model: ObjectNextStep? {
+			guard let action, !action.isEmpty, status == "open" || status == "blocked" else { return nil }
+			func clean(_ s: String?) -> String? { (s ?? "").isEmpty ? nil : s }
+			return ObjectNextStep(
+				action: action, ownerId: clean(owner_id), dueAt: due_at.flatMap(ISODate.parse),
+				isBlocked: status == "blocked", blockedOnObjectId: clean(blocked_on_object_id),
+				blockedOnActorId: clean(blocked_on_actor_id), blockedOnDecision: blocked_on_decision_comment_id != nil,
+				blockedReason: clean(blocked_reason))
+		}
+	}
+
+	struct DoneWhenDTO: Decodable {
+		struct Line: Decodable { var state: String? }
+		var status: String?
+		var lines: [Line]?
+		var true_count: Double?
+		var total: Double?
+
+		var model: ObjectDoneWhen? {
+			guard let total else { return nil }
+			return ObjectDoneWhen(
+				isApproved: status == "approved", trueCount: Int(true_count ?? 0), total: Int(total),
+				lineStates: (lines ?? []).map { $0.state == "true" })
+		}
+	}
+
+	struct GoAheadDTO: Decodable {
+		var granted_by_name: String?
+		var granted_at: String?
+
+		var model: ObjectGoAhead? {
+			guard let granted_by_name, !granted_by_name.isEmpty else { return nil }
+			return ObjectGoAhead(grantedByName: granted_by_name, grantedAt: granted_at.flatMap(ISODate.parse))
+		}
+	}
 
 	struct LastSessionDTO: Decodable {
 		var id: String?
@@ -447,6 +497,9 @@ private struct ObjectDTO: Decodable {
 			unreadCount: Int(unread_count ?? 0), activeActivity: activeSessionCurrentActivity,
 			hasActiveSession: !(activeSessionId ?? "").isEmpty)
 		object.lastSession = last_session?.model
+		object.nextStep = next_step?.model
+		object.doneWhen = done_when?.model
+		object.goAhead = go_ahead?.model
 		return object
 	}
 }
@@ -541,6 +594,54 @@ enum ISODate {
 	static func parse(_ s: String) -> Date? {
 		let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 		return (try? fractional.parse(s)) ?? (try? Date.ISO8601FormatStyle().parse(s))
+	}
+}
+
+// MARK: - Go-ahead
+
+extension APIObjectsRemote {
+	/// One object as the server sends it, read straight from JSON (a test reads the page-top fields).
+	static func workObject(fromJSON body: Data) -> WorkObject? {
+		try? JSONDecoder().decode(ObjectDTO.self, from: body).model
+	}
+
+	/// The generated client has no go-ahead call yet, so this sends the DELETE with the raw transport.
+	public func takeBackGoAhead(objectId: String) async throws {
+		guard let raw else { throw ObjectsError("Taking the go-ahead back isn't available here.") }
+		let request = await makeTakeBackGoAheadRequest(objectId: objectId, transport: raw)
+		let response: URLResponse
+		do {
+			(_, response) = try await raw.session.data(for: request)
+		} catch {
+			throw Self.wrap(error)
+		}
+		try Self.takeBackGoAheadResult(status: (response as? HTTPURLResponse)?.statusCode ?? 0)
+	}
+
+	/// Built apart from sending so a test can read the path and headers.
+	func makeTakeBackGoAheadRequest(objectId: String, transport: RawTransport) async -> URLRequest {
+		var request = URLRequest(
+			url: transport.baseURL.appendingPathComponent("api/objects/\(objectId)/go-ahead"))
+		request.httpMethod = "DELETE"
+		request.timeoutInterval = 30
+		request.setValue("application/json", forHTTPHeaderField: "Accept")
+		request.setValue(transport.clientSource, forHTTPHeaderField: "X-Client-Source")
+		if let credentials = await credentials() {
+			request.setValue("Bearer \(credentials.apiKey)", forHTTPHeaderField: "Authorization")
+			if let workspaceId = credentials.workspaceId {
+				request.setValue(workspaceId, forHTTPHeaderField: "X-Workspace-Id")
+			}
+		}
+		return request
+	}
+
+	/// 404 means there was none to take back: the page already shows what the person wanted.
+	static func takeBackGoAheadResult(status: Int) throws {
+		switch status {
+		case 200..<300, 404: return
+		case 403: throw ObjectsError("You can't take that go-ahead back.")
+		default: throw ObjectsError("Could not take the go-ahead back")
+		}
 	}
 }
 

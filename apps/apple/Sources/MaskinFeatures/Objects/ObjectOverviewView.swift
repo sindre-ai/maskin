@@ -16,13 +16,6 @@ struct ObjectOverviewView<Decision: View>: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s8) {
-			// How often the agent ran on its own today and why it last stopped (tasks and bets).
-			if let line = store.continuation?.line {
-				Text(line)
-					.maskinText(.caption)
-					.foregroundStyle(MaskinColor.ink3)
-					.frame(maxWidth: .infinity, alignment: .leading)
-			}
 			// A social post draft shows as its network draws it, with its pictures, above the description
 			// that holds the copy and its header.
 			if let preview = store.postPreview, let network = preview.postNetwork {
