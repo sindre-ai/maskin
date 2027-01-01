@@ -23,9 +23,16 @@ final class ShellBadges {
 		guard workspaceID != self.workspaceID else { return }
 		stop()
 		self.workspaceID = workspaceID
-		let source = APIChatsSource(client: environment.client, workspaceID: workspaceID)
+		// The same list the Chats screen reads, with Later and the other attention fields, so the tab
+		// badge counts what the Unread chip counts (a chat on Later is in neither).
+		let source = APIChatsSource(
+			client: environment.client, workspaceID: workspaceID,
+			attention: APIChatAttention(
+				baseURL: environment.baseURL, clientSource: environment.clientSource,
+				credentials: environment.auth.credentialsProvider))
 		let store = ConversationsStore(
 			api: source, events: environment.events, cache: environment.snapshotCache)
+		store.readsAttention = true
 		let prefetcher = ThreadPrefetcher(api: source, cache: environment.snapshotCache)
 		store.onListLoaded = { [weak prefetcher] in prefetcher?.listChanged($0) }
 		self.prefetcher = prefetcher

@@ -42,7 +42,8 @@ import { getWorkspaceRole } from './workspace-auth'
  * Every kind that has a send tool honouring an approval is listed in CHAT_APPROVABLE_KINDS:
  * email, the LinkedIn kinds and Slack messages. Their send tools read the same `approved`
  * event the card's button writes, so a chat approval unlocks them the same way. A kind is added
- * only when its send path reads that event.
+ * only when its send path reads that event. The one exception is compliance_declaration: it has
+ * no send tool, and a yes or no said in a chat is what is counted for it.
  */
 
 export const CHAT_APPROVABLE_KINDS: ReadonlySet<string> = new Set([
@@ -55,6 +56,7 @@ export const CHAT_APPROVABLE_KINDS: ReadonlySet<string> = new Set([
 	'linkedin_comment_reply',
 	'linkedin_post_edit',
 	'slack_message',
+	'compliance_declaration',
 ])
 
 const OBJECT_LINK =

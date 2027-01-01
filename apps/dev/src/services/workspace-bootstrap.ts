@@ -356,11 +356,11 @@ export async function seedIntegrationSkills(
 }
 
 /** Returns the id of the workspace skill with this name, creating it from the seed if missing. */
-async function ensureWorkspaceSkill(
+export async function ensureWorkspaceSkill(
 	db: Database,
 	agentStorage: AgentStorageManager,
 	workspaceId: string,
-	createdBy: string,
+	createdBy: string | null,
 	skill: SeedSkill,
 ): Promise<string | undefined> {
 	try {

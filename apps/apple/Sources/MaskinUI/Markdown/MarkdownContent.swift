@@ -64,7 +64,7 @@ enum MarkdownParseCache {
 /// styling from `AttributedString(markdown:)`, restyled with design tokens.
 ///
 /// The text is untrusted (agents and other people write it), so links are filtered: only
-/// http(s), mailto and tel survive, and an http(s) link asks for confirmation naming its host first.
+/// http(s), mailto and tel survive, and an http(s) link in plain words asks for confirmation naming its host first (a chip opens at once).
 /// A `tel:` link is never taken from the author: a phone number in the text becomes one here, and the
 /// system shows its own Call confirmation.
 public struct MarkdownContent: View {
@@ -73,6 +73,7 @@ public struct MarkdownContent: View {
 	@Environment(\.openURL) private var openURL
 	@Environment(\.markdownInternalLinkHandler) private var internalLinkHandler
 	@Environment(\.markdownChipPreview) private var chipPreview
+	@Environment(\.markdownInternalLinkInfo) private var linkInfo
 	@Environment(\.canPlaceCalls) private var canPlaceCalls
 	@Environment(\.showToast) private var showToast
 	@State private var pending: URL?
@@ -100,7 +101,7 @@ public struct MarkdownContent: View {
 						return .handled
 					}
 					if internalLinkHandler?(url) == true { return .handled }
-					switch MarkdownLinkPolicy.decision(for: url) {
+					switch MarkdownLinkPolicy.decision(for: url, isChip: linkInfo?(url)?.leavesApp == true) {
 					case .open:
 						// A phone number where this device cannot call (iPad without iPhone calling, Mac): copy it.
 						if url.scheme?.lowercased() == "tel", !canPlaceCalls {
@@ -114,7 +115,9 @@ public struct MarkdownContent: View {
 					}
 				}
 			)
-			.sheet(item: $preview) { $0.content }
+			.sheet(item: $preview) { shown in
+				shown.content.environment(\.markdownOpenOutside, { @MainActor url in pending = url })
+			}
 			.confirmationDialog(
 				"Open this link?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
 				titleVisibility: .visible, presenting: pending
@@ -135,11 +138,13 @@ public enum MarkdownMention {
 enum MarkdownLinkPolicy {
 	enum Decision: Equatable { case open, confirm, reject }
 
-	static func decision(for url: URL) -> Decision {
+	/// - Parameter isChip: the link is drawn as an outside chip (GitHub, a web address). A tap on it opens at
+	///   once, as on the web; words a sender linked still ask first.
+	static func decision(for url: URL, isChip: Bool = false) -> Decision {
 		switch url.scheme?.lowercased() {
 		case "mailto": return url.absoluteString.count > "mailto:".count ? .open : .reject
 		case "tel": return PhoneNumberLink.isDialable(String(url.absoluteString.dropFirst("tel:".count))) ? .open : .reject
-		case "http", "https": return host(of: url) == nil ? .reject : .confirm
+		case "http", "https": return host(of: url) == nil ? .reject : (isChip ? .open : .confirm)
 		default: return .reject
 		}
 	}
@@ -559,12 +564,103 @@ enum MarkdownInline {
 		_ markdown: String, base: Font, linkInfo: ((URL) -> MarkdownLinkInfo?)? = nil,
 		onInverse: Bool = false
 	) -> AttributedString {
+		// A row's body runs again on every store change; the markdown read, the run walk and the phone
+		// number scan below are the cost of a long message (Sentry MASKIN-IOS-1S). Text that no
+		// `linkInfo` answer shaped looks the same each time, so it is remembered.
+		let key = InlineCache.Key(markdown: markdown, base: base, onInverse: onInverse)
+		if let hit = InlineCache.value(for: key) { return hit }
+		var consultedLinkInfo = false
+		let result = build(markdown, base: base, onInverse: onInverse) { url in
+			consultedLinkInfo = true
+			return linkInfo?(url)
+		}
+		if !consultedLinkInfo { InlineCache.store(result, for: key) }
+		return result
+	}
+
+	/// Remembers inline results that do not depend on the app's link lookup (no link into the app in
+	/// the text), by source text, font and surface. Sources past the size limit are built each time.
+	private enum InlineCache {
+		final class Key: NSObject {
+			let markdown: String
+			let base: Font
+			let onInverse: Bool
+			init(markdown: String, base: Font, onInverse: Bool) {
+				self.markdown = markdown
+				self.base = base
+				self.onInverse = onInverse
+			}
+			override var hash: Int {
+				var hasher = Hasher()
+				hasher.combine(markdown)
+				hasher.combine(base)
+				hasher.combine(onInverse)
+				return hasher.finalize()
+			}
+			override func isEqual(_ object: Any?) -> Bool {
+				guard let other = object as? Key else { return false }
+				return onInverse == other.onInverse && base == other.base && markdown == other.markdown
+			}
+		}
+
+		final class Box: @unchecked Sendable {
+			let value: AttributedString
+			init(_ value: AttributedString) { self.value = value }
+		}
+
+		nonisolated(unsafe) private static let cache: NSCache<Key, Box> = {
+			let cache = NSCache<Key, Box>()
+			cache.countLimit = 300
+			return cache
+		}()
+
+		private static let cacheableUTF8Limit = 20_000
+
+		static func value(for key: Key) -> AttributedString? {
+			guard key.markdown.utf8.count <= cacheableUTF8Limit else { return nil }
+			return cache.object(forKey: key)?.value
+		}
+
+		static func store(_ value: AttributedString, for key: Key) {
+			guard key.markdown.utf8.count <= cacheableUTF8Limit else { return }
+			cache.setObject(Box(value), forKey: key)
+		}
+	}
+
+	/// The markdown read alone, by source text. A text with a link into the app is never remembered above (its
+	/// look depends on the app's link lookup), so its body ran the parser again on every change; the parse
+	/// itself does not depend on that lookup, so it is remembered here (Sentry MASKIN-IOS-21, 25).
+	enum ParseCache {
+		final class Box: @unchecked Sendable {
+			let value: AttributedString?
+			init(_ value: AttributedString?) { self.value = value }
+		}
+
+		nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = {
+			let cache = NSCache<NSString, Box>()
+			cache.countLimit = 300
+			return cache
+		}()
+
+		/// Whether the read of `markdown` is remembered (tests pin that a text with an app link is).
+		static func remembers(_ markdown: String) -> Bool { cache.object(forKey: markdown as NSString) != nil }
+
+		static func parsed(_ markdown: String) -> AttributedString? {
+			let key = markdown as NSString
+			let cacheable = markdown.utf8.count <= 20_000
+			if cacheable, let hit = cache.object(forKey: key) { return hit.value }
+			let value = try? AttributedString(
+				markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+			if cacheable { cache.setObject(Box(value), forKey: key) }
+			return value
+		}
+	}
+
+	private static func build(
+		_ markdown: String, base: Font, onInverse: Bool, linkInfo: (URL) -> MarkdownLinkInfo?
+	) -> AttributedString {
 		let linkColor = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
-		guard
-			var attr = try? AttributedString(
-				markdown: markdown,
-				options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-		else { return AttributedString(markdown) }
+		guard var attr = ParseCache.parsed(markdown) else { return AttributedString(markdown) }
 		// Internal links shown by name, or as a chip with dots: edits to make once the runs are read.
 		var edits: [(range: Range<AttributedString.Index>, edit: Edit)] = []
 		for run in attr.runs {
@@ -584,7 +680,7 @@ enum MarkdownInline {
 				attr[run.range].link = nil
 				attr[run.range].foregroundColor = onInverse ? MaskinPatina.mentionOnInverse : MaskinColor.sigInk
 				attr[run.range].font = base.weight(.semibold)
-			} else if let link = run.link, let info = linkInfo?(link) {
+			} else if let link = run.link, let info = linkInfo(link) {
 				// A link into the app: a tinted chip, no underline, opened in the app.
 				let visible = String(attr[run.range].characters).trimmingCharacters(in: .whitespaces)
 				let isAddress = visible == link.absoluteString || visible.hasPrefix("http") || visible.hasPrefix("maskin:")
@@ -630,6 +726,8 @@ enum MarkdownInline {
 	private static func linkPhoneNumbers(in attr: inout AttributedString, color: Color) {
 		// Scan only prose: link text (bare URLs full of ids and digits) and inline code are masked with a
 		// letter, one per character so the ranges still line up. The detector is the cost of a message row.
+		// Most text has no run of digits long enough for a number: skip the walk below for it.
+		guard PhoneNumberLink.hasPhoneSizedDigitRun(String(attr.characters)) else { return }
 		var scan = ""
 		for run in attr.runs {
 			let skip = run.link != nil || (run.inlinePresentationIntent ?? []).contains(.code)
@@ -659,7 +757,7 @@ enum MarkdownInline {
 		case chip(AttributedString)
 	}
 
-	/// An object link as a chip with a type dot, its short name and a status dot, or as plain
+	/// An object link as a chip with a type glyph, its short name and a status ring, or as plain
 	/// "Deleted object" text when it is gone. Nil for any other link, which keeps the plain tinted chip.
 	/// Loading keeps the author's words behind a grey dot (a text run cannot pulse).
 	private static func chip(
@@ -672,6 +770,29 @@ enum MarkdownInline {
 			gone.foregroundColor = onInverse ? onInk : MaskinColor.ink4
 			return gone
 		}
+		// A GitHub pull request or issue whose state is known: its short name, the arrow, then the state's status ring.
+		if info.leavesApp, info.objectType == nil, info.phase == .ready,
+			let stage = MarkdownChip.statusStage(for: info.status)
+		{
+			let name = isAddress || visible.isEmpty ? (info.title ?? info.kindLabel) : visible
+			let ink = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
+			let tint = onInverse ? MaskinSurface.onInverse.opacity(0.16) : MaskinSurface.fill
+			let ringFont = base.weight(.regular)
+			func piece(_ text: String, color: Color, font: Font, raised: Bool = false) -> AttributedString {
+				var run = AttributedString(text)
+				run.link = link
+				run.foregroundColor = color
+				run.backgroundColor = tint
+				run.font = font
+				run.underlineStyle = nil
+				if raised { run.baselineOffset = MaskinSpace.s1 }
+				return run
+			}
+			var chip = piece(name + "\u{00A0}\u{2197}\u{FE0E} ", color: ink, font: base.weight(.semibold))
+			// The ring as the one character of its stage, ink or muted like the ring, never a state tone.
+			chip.append(piece(stage.chipGlyph, color: onInverse ? onInk : stage.color, font: ringFont))
+			return chip
+		}
 		guard info.phase == .loading || info.objectType != nil else { return nil }
 
 		let name: String
@@ -682,12 +803,13 @@ enum MarkdownInline {
 		} else {
 			name = visible
 		}
-		let typeColor = onInverse ? onInk : info.objectType.map(MaskinObjectType.dotColor(for:)) ?? MaskinColor.ink5
-		let statusColor = MarkdownChip.statusDot(for: info.status).map { onInverse ? onInk : MarkdownChip.color(of: $0) }
+		let typeColor = onInverse ? onInk : info.objectType.map(MaskinObjectType.chipGlyphColor(for:)) ?? MaskinColor.ink5
+		let statusStage = MarkdownChip.statusStage(for: info.status)
 		let tint = onInverse ? MaskinSurface.onInverse.opacity(0.16) : MaskinSurface.fill
 		let ink = onInverse ? MaskinSurface.onInverse : MaskinColor.ink
 		let nameFont = base.weight(.semibold)
 		let dotFont = MaskinTypeface.sans(MaskinFontSize.t10, relativeTo: .caption2)
+		let ringFont = base.weight(.regular)
 
 		func piece(_ text: String, color: Color, font: Font, raised: Bool = false) -> AttributedString {
 			var run = AttributedString(text)
@@ -700,11 +822,14 @@ enum MarkdownInline {
 			return run
 		}
 
-		var chip = piece("\u{25CF}", color: typeColor, font: dotFont, raised: true)
+		// The type glyph first, in the type's colour, as the web chip's icon. A chip still loading has no type: the dot.
+		var chip = piece(info.objectType.map(MaskinObjectType.chipGlyph(for:)) ?? "\u{25CF}", color: typeColor, font: dotFont, raised: true)
 		chip.append(piece(" " + name, color: ink, font: nameFont))
-		if info.objectType != nil, let statusColor {
+		if info.objectType != nil, let statusStage {
+			// The status ring, as the one character of its stage: a run of text cannot hold the
+			// view the cards use. Ink or muted like the ring, never a status tone.
 			chip.append(piece(" ", color: ink, font: nameFont))
-			chip.append(piece("\u{25CF}", color: statusColor, font: dotFont, raised: true))
+			chip.append(piece(statusStage.chipGlyph, color: onInverse ? onInk : statusStage.color, font: ringFont))
 		}
 		return chip
 	}

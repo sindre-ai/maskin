@@ -29,7 +29,26 @@ enum OutcomeLabels {
 	}
 }
 
-/// The loop's latest page, shown rendered.
+/// What the card's preview area shows while and after its file loads.
+enum OutcomePreviewState: Equatable {
+	case loading
+	case ready(html: String)
+	case unavailable
+
+	static var unavailableLine: String { L10n.tr("Preview not available") }
+	static var openLabel: String { L10n.tr("Open") }
+	/// A preview still loading after this many seconds shows the file card instead.
+	static let loadingTimeout: Double = 10
+
+	/// A file that cannot be fetched, or has no readable text, is unavailable. Never a blank box.
+	static func resolve(fetchedText: String?, fetchFailed: Bool) -> OutcomePreviewState {
+		if let fetchedText { return .ready(html: fetchedText) }
+		return fetchFailed ? .unavailable : .loading
+	}
+}
+
+/// The loop's latest page, shown rendered. When the page cannot load, the card says so and
+/// shows an Open cue; tapping the card (it sits inside a Button) opens the file.
 struct OutcomeFeatureCard: View {
 	let environment: AppEnvironment
 	let output: LoopOutput
@@ -37,10 +56,10 @@ struct OutcomeFeatureCard: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			OutcomeLivePreview(environment: environment, fileID: output.id)
+			OutcomeLivePreview(environment: environment, fileID: output.id, name: output.name)
 				.frame(height: height)
 				.background(MaskinSurface.cardInset2)
-				.accessibilityLabel("Preview of \(output.name)")
+				.overlay(alignment: .bottom) { Rectangle().fill(MaskinSurface.line).frame(height: 1) }
 			OutcomeCaption(output: output)
 				.padding(MaskinSpace.s8)
 		}
@@ -118,34 +137,69 @@ private struct OutcomeCaption: View {
 private struct OutcomeLivePreview: View {
 	let environment: AppEnvironment
 	let fileID: String
-	@State private var html: String?
-	@State private var failed = false
+	let name: String
+	@State private var state = OutcomePreviewState.loading
 
 	private static let zoomOut: CGFloat = 3
 
 	var body: some View {
 		GeometryReader { geo in
-			if let html {
+			switch state {
+			case .ready(let html):
 				PresentedHTMLView(html: html, isInteractive: false)
 					.frame(width: geo.size.width * Self.zoomOut, height: geo.size.height * Self.zoomOut)
 					.scaleEffect(1 / Self.zoomOut, anchor: .topLeading)
 					.frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-			} else {
-				Image(systemName: failed ? "exclamationmark.triangle" : "rectangle.on.rectangle.angled")
-					.font(.title)
-					.foregroundStyle(MaskinColor.ink5)
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
+					// A page is drawn on fixed light paper in both modes; the states below keep the card's own colours.
+					.background(MaskinSurface.paper)
+					.accessibilityLabel("Preview of \(name)")
+			case .unavailable:
+				// A file card: icon, file name, Open.
+				VStack(spacing: MaskinSpace.s5) {
+					Image(systemName: "doc.text")
+						.font(.title)
+						.foregroundStyle(MaskinColor.ink4)
+						.accessibilityHidden(true)
+					Text(name)
+						.maskinText(.subhead).foregroundStyle(MaskinColor.ink3)
+						.lineLimit(2).multilineTextAlignment(.center)
+						.padding(.horizontal, MaskinSpace.s9)
+					// Looks like a button; the card around it is the Button, so a tap anywhere opens the file.
+					Text(OutcomePreviewState.openLabel)
+						.maskinText(.subhead).fontWeight(.semibold).foregroundStyle(MaskinColor.ink)
+						.padding(.horizontal, MaskinSpace.s8)
+						.frame(minHeight: MaskinSpace.touchMin)
+						.background(MaskinSurface.card, in: Capsule())
+						.overlay(Capsule().strokeBorder(MaskinSurface.line, lineWidth: 1))
+				}
+				.frame(maxWidth: .infinity, maxHeight: .infinity)
+				.accessibilityElement(children: .combine)
+				.accessibilityLabel("\(name). \(OutcomePreviewState.unavailableLine). \(OutcomePreviewState.openLabel)")
+			case .loading:
+				// A skeleton block with the file name under it, never a blank box.
+				VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+					SkeletonBlock(height: geo.size.height * 0.6, cornerRadius: MaskinRadius.btn)
+					Text(name)
+						.maskinText(.subhead).foregroundStyle(MaskinColor.ink3)
+						.lineLimit(1)
+				}
+				.padding(MaskinSpace.s9)
+				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+				.accessibilityElement(children: .ignore)
+				.accessibilityLabel("Loading preview of \(name)")
 			}
 		}
 		.clipped()
 		.task(id: fileID) {
+			// Not loaded after the timeout: show the file card. A late answer still replaces it.
+			try? await Task.sleep(for: .seconds(OutcomePreviewState.loadingTimeout))
+			if state == .loading { state = .unavailable }
+		}
+		.task(id: fileID) {
 			let remote = APIFilesRemote(
 				client: environment.client, credentials: environment.auth.credentialsProvider)
-			if let file = try? await remote.file(id: fileID), let text = file.text {
-				html = text
-			} else {
-				failed = true
-			}
+			let text = try? await remote.file(id: fileID).text
+			state = .resolve(fetchedText: text, fetchFailed: text == nil)
 		}
 	}
 }

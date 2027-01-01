@@ -32,6 +32,8 @@ vi.mock('@/lib/analytics', () => ({
 	trackForyouCardShown: (...args: unknown[]) => trackForyouCardShown(...args),
 	trackForyouCardMarkedRead: (...args: unknown[]) => trackForyouCardMarkedRead(...args),
 	trackForyouCardAction: (...args: unknown[]) => trackForyouCardAction(...args),
+	// No mail button chose an answer in these tests.
+	emailAnswerHint: () => null,
 }))
 
 import { FeedCard } from '@/components/foryou/feed-card'

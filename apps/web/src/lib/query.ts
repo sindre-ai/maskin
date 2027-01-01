@@ -1,6 +1,8 @@
 import { MutationCache, QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ApiError } from './api'
+import { errorSentence } from './error-sentence'
+import i18n from './i18n'
 import { isViewerRefusal, viewerReadOnlyMessage } from './workspace-role'
 
 export const queryClient = new QueryClient({
@@ -28,9 +30,8 @@ export const queryClient = new QueryClient({
 				(error.code === 'PLAN_CAP_EXCEEDED' || error.code === 'TRIAL_NOT_STARTED')
 			)
 				return
-			const message =
-				error instanceof ApiError && error.message.trim() ? error.message : 'Something went wrong'
-			toast.error(message)
+			const fallback = i18n.t('leftovers:mergechat.somethingWentWrong')
+			toast.error(error instanceof ApiError ? errorSentence(error, fallback) : fallback)
 		},
 	}),
 	defaultOptions: {

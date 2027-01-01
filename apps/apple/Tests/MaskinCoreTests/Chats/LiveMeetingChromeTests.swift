@@ -60,8 +60,8 @@ import Testing
 
 	@Test func dividersReadStartedAndEndedInTwentyFourHourTime() {
 		let end = start.addingTimeInterval(3600)
-		#expect(LiveMeetingChrome.dividerLabel(.started, at: start, calendar: calendar) == "LIVE MEETING · STARTED 14:02")
-		#expect(LiveMeetingChrome.dividerLabel(.ended, at: end, calendar: calendar) == "LIVE MEETING · ENDED 15:02")
+		#expect(LiveMeetingChrome.dividerLabel(.started, at: start, calendar: calendar) == "Live call started 14:02")
+		#expect(LiveMeetingChrome.dividerLabel(.ended, at: end, calendar: calendar) == "Live call ended 15:02")
 	}
 
 	@Test func theServersSpokenLinesGiveTheCallItsSpan() {
@@ -92,7 +92,7 @@ import Testing
 			for: messages, calendar: calendar, now: start.addingTimeInterval(4000))
 		#expect(
 			dividers(items) == [
-				"m1", "LIVE MEETING · STARTED 14:02", "m2", "m3", "LIVE MEETING · ENDED 14:04", "m4",
+				"m1", "Live call started 14:02", "m2", "m3", "Live call ended 14:04", "m4",
 			])
 	}
 
@@ -100,7 +100,7 @@ import Testing
 		let record = LiveCallRecord(id: "r", conversationID: "c", leadName: "Relay", startedAt: start)
 		let items = ThreadLayout.items(
 			for: [plain(1, at: -60)], calls: [record], calendar: calendar, now: start.addingTimeInterval(30))
-		#expect(dividers(items) == ["m1", "LIVE MEETING · STARTED 14:02"])
+		#expect(dividers(items) == ["m1", "Live call started 14:02"])
 	}
 
 	@Test func aChatMadeForACallIsTitledLiveMeetingAndOtherChatsKeepTheirNames() {

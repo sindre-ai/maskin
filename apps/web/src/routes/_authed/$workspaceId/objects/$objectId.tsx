@@ -8,6 +8,7 @@ import { useDocumentTitle } from '@/hooks/use-document-title'
 import { useCreateObject, useObject, useUpdateObject } from '@/hooks/use-objects'
 import { trackKnowledgePageViewed, trackObjectViewed } from '@/lib/analytics'
 import { ApiError } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { type ObjectDetailTab, parseObjectDetailTab } from '@/lib/object-detail-tab'
 import { useWorkspace } from '@/lib/workspace-context'
 import { getDefaultStatusForType } from '@maskin/module-sdk'
@@ -95,7 +96,7 @@ function ObjectDetailPage() {
 			toast.success(t('detail.route.created'))
 		} catch (err) {
 			isCreatedRef.current = false
-			toast.error(err instanceof Error ? err.message : t('detail.route.createFailed'))
+			toast.error(errorSentence(err, t('detail.route.createFailed')))
 		}
 	}
 
@@ -103,7 +104,7 @@ function ObjectDetailPage() {
 		(data: { title?: string; content?: string; status?: string }) => {
 			updateObject.mutate(
 				{ id: objectId, data },
-				{ onError: () => toast.error(t('detail.route.saveFailed')) },
+				{ onError: (err) => toast.error(errorSentence(err, t('detail.route.saveFailed'))) },
 			)
 		},
 		[objectId, updateObject, t],

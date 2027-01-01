@@ -63,6 +63,14 @@ struct IntegrationConnectCard: View {
 					}
 				}
 				.requestCardFrame()
+			} else if runtime != nil {
+				// Before the store exists the body must still draw something: SwiftUI never runs
+				// `.task` on an empty view, so with nothing here `prepare()` would never run and the
+				// card would never appear (a Connect card in a chat drew nothing at all).
+				ProgressView()
+					.frame(maxWidth: .infinity)
+					.accessibilityLabel("Loading")
+					.requestCardFrame()
 			}
 		}
 		.task { await prepare() }

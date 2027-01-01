@@ -56,7 +56,6 @@ import {
 	matchesPill,
 	matchesSearch,
 	newShelf,
-	popularShelf,
 } from '@/lib/integration-shelves'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { safeReturnPath } from '@/lib/return-path'
@@ -215,7 +214,6 @@ function IntegrationsPage() {
 	const availableMatching = matching.filter((p) => !activeByProvider.has(p.name))
 	const connectedNames = new Set(activeByProvider.keys())
 	const unconnected = tools.filter((p) => !connectedNames.has(p.name))
-	const popular = popularShelf(unconnected, connectedNames)
 	const fresh = newShelf(unconnected, connectedNames)
 	const groups = groupByCategory(availableMatching)
 
@@ -500,11 +498,6 @@ function IntegrationsPage() {
 								)
 							) : (
 								<>
-									{popular.length > 0 && (
-										<Shelf title={t('integrations.shelf.popular')}>
-											<RowGrid providers={popular} workspaceId={workspaceId} showCategory />
-										</Shelf>
-									)}
 									{fresh.length > 0 && (
 										<Shelf title={t('integrations.shelf.new')}>
 											<RowGrid providers={fresh} workspaceId={workspaceId} showCategory />

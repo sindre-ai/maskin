@@ -41,8 +41,8 @@ vi.mock('@/lib/workspace-context', async (importOriginal) => ({
 }))
 
 /** The LinkedIn add-on copy branches on the workspace plan, so the page reads
- *  billing usage. Default to a non-enterprise plan — the paid "$49/month" copy
- *  — and let the enterprise tests override it. */
+ *  billing usage. Default to a non-enterprise plan — the paid per-identity
+ *  charge copy — and let the enterprise tests override it. */
 const mockUseBillingUsage = vi.fn<() => { data: { plan: string } | undefined }>(() => ({
 	data: { plan: 'free' },
 }))
@@ -84,6 +84,9 @@ vi.mock('@/hooks/use-integrations', () => ({
 	useRemoveAgentGrant: () => ({ mutate: vi.fn(), isPending: false }),
 	useRemoveChatGrant: () => ({ mutate: vi.fn(), isPending: false }),
 	useSetDefaultAgentAccess: () => ({ mutate: vi.fn(), isPending: false }),
+	// The readme and owner rows are always shown now; they only have to render.
+	useIntegrationReadme: () => ({ data: undefined, isLoading: false, isError: false }),
+	useSetIntegrationOwner: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
 /** LinkedIn installs are per-member, so the grouped row resolves who connected
@@ -133,7 +136,7 @@ import { Route } from '@/routes/_authed/$workspaceId/settings/integrations'
 
 const IntegrationsPage = (Route as unknown as { component: React.FC }).component
 
-/** The full list of tools nobody has connected. Popular and New repeat some of them on purpose. */
+/** The full list of tools nobody has connected. New repeats some of them on purpose. */
 function allIntegrations() {
 	return within(screen.getByRole('region', { name: 'All integrations' }))
 }
@@ -562,11 +565,9 @@ describe('IntegrationsPage', () => {
 
 			render(<IntegrationsPage />)
 
-			// Popular shows the written line, never an event count.
+			// A row shows the written line, never an event count.
 			expect(
-				within(screen.getByRole('region', { name: 'Popular' })).getByText(
-					'Read calendars, find free time and create events',
-				),
+				allIntegrations().getByText('Read calendars, find free time and create events'),
 			).toBeInTheDocument()
 			// Business Central has no written line yet, so its row keeps the category.
 			expect(allIntegrations().getByText('Accounting')).toBeInTheDocument()
@@ -1062,23 +1063,23 @@ describe('IntegrationsPage', () => {
 			render(<IntegrationsPage />)
 		}
 
-		it('states the per-identity price on a non-enterprise plan', async () => {
+		it('states the per-identity charge on a non-enterprise plan', async () => {
 			mockUseBillingUsage.mockReturnValue({ data: { plan: 'pro' } })
 			await renderLinkedIn()
-			expect(screen.getByText(/\$49/)).toBeInTheDocument()
+			expect(screen.getByText(/Billed per connected identity/)).toBeInTheDocument()
 		})
 
-		it('says the add-on is included instead of priced on an enterprise plan', async () => {
+		it('says the add-on is included instead of charged on an enterprise plan', async () => {
 			mockUseBillingUsage.mockReturnValue({ data: { plan: 'enterprise' } })
 			await renderLinkedIn()
 			expect(screen.getByText(/Included in your enterprise plan/)).toBeInTheDocument()
-			expect(screen.queryByText(/\$49/)).not.toBeInTheDocument()
+			expect(screen.queryByText(/Billed per connected identity/)).not.toBeInTheDocument()
 		})
 
 		it('states neither line until the plan is known', async () => {
 			mockUseBillingUsage.mockReturnValue({ data: undefined })
 			await renderLinkedIn()
-			expect(screen.queryByText(/\$49/)).not.toBeInTheDocument()
+			expect(screen.queryByText(/Billed per connected identity/)).not.toBeInTheDocument()
 			expect(screen.queryByText(/Included in your enterprise plan/)).not.toBeInTheDocument()
 		})
 	})
@@ -1142,10 +1143,10 @@ describe('IntegrationsPage', () => {
 			).not.toBeInTheDocument()
 		})
 
-		it('still states the per-identity price once accounts are connected', async () => {
+		it('still states the per-identity charge once accounts are connected', async () => {
 			mockUseBillingUsage.mockReturnValue({ data: { plan: 'pro' } })
 			renderWith([linkedInFor('actor-1', 'acct-a')])
-			expect(await screen.findByText(/\$49/)).toBeInTheDocument()
+			expect(await screen.findByText(/Billed per connected identity/)).toBeInTheDocument()
 		})
 	})
 })
@@ -1178,14 +1179,13 @@ describe('IntegrationsPage shelves, search and pills', () => {
 		expect(screen.queryByRole('button', { name: /^Connected/ })).not.toBeInTheDocument()
 	})
 
-	it('shows Popular for tools in the editorial list that are not connected, and repeats them in All integrations', () => {
+	it('lists each unconnected tool once, in All integrations, with no Popular shelf', () => {
 		render(<IntegrationsPage />)
-		const popular = within(screen.getByRole('region', { name: 'Popular' }))
-		// Slack is connected, so it is in Your integrations and not on the shelf.
-		expect(popular.getByText('Gmail')).toBeInTheDocument()
-		expect(popular.getByText('GitHub')).toBeInTheDocument()
-		expect(popular.queryByText('Slack')).not.toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Popular' })).not.toBeInTheDocument()
+		// Slack is connected, so it is in Your integrations and not in All integrations.
 		expect(allIntegrations().getByText('Gmail')).toBeInTheDocument()
+		expect(allIntegrations().getByText('GitHub')).toBeInTheDocument()
+		expect(allIntegrations().queryByText('Slack')).not.toBeInTheDocument()
 		// Nothing in the fixture is new, so the shelf is not drawn.
 		expect(screen.queryByRole('region', { name: 'New' })).not.toBeInTheDocument()
 	})

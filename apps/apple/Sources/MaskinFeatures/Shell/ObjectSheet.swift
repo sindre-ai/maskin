@@ -37,6 +37,7 @@ struct ObjectDecisionSection: View {
 	let environment: AppEnvironment
 	let objectId: String
 	@Environment(AppRuntime.self) private var appRuntime: AppRuntime?
+	@Environment(\.horizontalSizeClass) private var sizeClass
 
 	init(environment: AppEnvironment, objectId: String) {
 		self.environment = environment
@@ -52,7 +53,9 @@ struct ObjectDecisionSection: View {
 				let store = runtime.store
 				DecisionCardView(
 					entry: entry, sender: store.senderName(of: entry.card), expanded: true,
-					actions: .live(store: store, entry: entry, openObject: nil))
+					actions: .live(store: store, entry: entry, openObject: nil),
+					// The item screen pins its own composer; on iPad the card does not add a second field.
+					showsReply: sizeClass != .regular)
 			}
 		}
 		.task {

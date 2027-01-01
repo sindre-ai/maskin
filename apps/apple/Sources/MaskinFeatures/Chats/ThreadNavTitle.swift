@@ -37,18 +37,31 @@ enum ThreadNav {
 		return shown.count > 3 ? "\(names) +\(shown.count - 3)" : names
 	}
 
-	/// The chat's own title when it is a one-to-one with a custom topic (not the person's name or
-	/// the default made from names); nil otherwise, so the nav bar falls back to `title`.
+	/// The chat's own title when it has one: a custom topic in a one-to-one or in a group ("Daily
+	/// Commitments"), not the person's name or a list made from names; nil otherwise, so the nav bar
+	/// falls back to `title`. The people go on the line under it, and may truncate there.
 	static func topic(
 		chatTitle: String, participants: [ChatParticipant], currentActorID: String, flow: ChatFlowContext?
 	) -> String? {
 		guard flow == nil else { return nil }
 		let others = participants.filter { $0.id != currentActorID }
-		guard others.count == 1 else { return nil }
+		guard !others.isEmpty else { return nil }
 		let names = others.map(\.name)
 		let title = chatTitle.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !title.isEmpty, title != ThreadLayout.defaultTitle(for: names), !names.contains(title) else { return nil }
+		guard !isNameList(title, among: participants.map(\.name)) else { return nil }
 		return ChatPreviewText.plain(title)
+	}
+
+	/// "Magnus, Commitment Coach" or "Magnus, Sam +2": a title that is only a list of the chat's own
+	/// people, which is the default and says nothing the people line does not.
+	static func isNameList(_ title: String, among names: [String]) -> Bool {
+		let parts = title.components(separatedBy: ", ").map { part -> String in
+			// A trailing "+N" on the last name ("Sam +2") is the default's way of cutting a long list.
+			guard let plus = part.range(of: #" \+\d+$"#, options: .regularExpression) else { return part }
+			return String(part[..<plus.lowerBound])
+		}
+		return parts.count > 1 && parts.allSatisfy { names.contains($0) }
 	}
 
 	/// `typing…` / `replying…` / `working` while anyone is live; otherwise `{flow} flow` for a flow
@@ -67,6 +80,16 @@ enum ThreadNav {
 		return nil
 	}
 
+	/// What a tap on the name in the nav bar opens: a flow channel's flow, a direct agent chat's
+	/// agent page, People in a group chat, and a rename in a one-to-one chat with a person.
+	enum TitleTap: Equatable { case openFlow, openAgent, people, rename }
+
+	static func titleTap(canOpenFlow: Bool, counterpart: ChatParticipant?, canOpenAgent: Bool) -> TitleTap {
+		if canOpenFlow { return .openFlow }
+		guard let counterpart else { return .people }
+		return counterpart.kind == .agent && canOpenAgent ? .openAgent : .rename
+	}
+
 	/// The people button's text under the title: the others by name, two at
 	/// most then "+N"; "You and Developer" in a chat of two, so it does not repeat the title.
 	static func peopleLine(participants: [ChatParticipant], currentActorID: String) -> String {
@@ -77,11 +100,6 @@ enum ThreadNav {
 		case 2: return others.map(\.name).joined(separator: ", ")
 		default: return "\(others.prefix(2).map(\.name).joined(separator: ", ")) +\(others.count - 2)"
 		}
-	}
-
-	/// Group chats (3+ members) show the member stack on the right; 1:1 shows no avatar.
-	static func showsMemberStack(participants: [ChatParticipant], flow: ChatFlowContext?) -> Bool {
-		flow != nil || participants.count >= 3
 	}
 }
 
@@ -94,6 +112,9 @@ struct ThreadNavTitle: View {
 	var onTap: (() -> Void)?
 	/// What a tap does, for VoiceOver; defaults to opening the flow.
 	var hint: String?
+	/// A tap target at least this tall, the text kept at the top of it. The nav bar is no taller than
+	/// the target, so the people line is drawn over its lower part.
+	var tapHeight: CGFloat?
 
 	var body: some View {
 		let content = VStack(spacing: 0) {
@@ -119,7 +140,7 @@ struct ThreadNavTitle: View {
 		.accessibilityElement(children: .combine)
 		.accessibilityAddTraits(.isHeader)
 		if let onTap {
-			Button(action: onTap) { content.contentShape(Rectangle()) }
+			Button(action: onTap) { content.frame(minHeight: tapHeight, alignment: .top).contentShape(Rectangle()) }
 				.buttonStyle(.maskinPressed)
 				.accessibilityHint(hint ?? L10n.tr("Opens the flow"))
 		} else {

@@ -28,7 +28,7 @@
 	"integrations.connectError.post_install_failed": "Login lykkedes, men det mislykkedes at sætte forbindelsen op. Prøv at forbinde igen.",
 	"integrations.connectError.token_exchange_failed": "Vi kunne ikke gøre forbindelsen færdig. Udbyderen godkendte ikke login, så intet blev forbundet. Prøv igen.",
 	"integrations.disconnect.action": "Afbryd forbindelsen",
-	"integrations.disconnect.billingNote": "Når du afbryder forbindelsen, stopper betalingen på {{amount}} om måneden ved udgangen af den nuværende periode.",
+	"integrations.disconnect.billingNote": "Når du afbryder forbindelsen, stopper betalingen pr. identitet ved udgangen af den nuværende periode.",
 	"integrations.disconnect.groupLabel": "Afbryd forbindelsen til {{name}}",
 	"integrations.disconnect.keep": "Behold",
 	"integrations.disconnect.question": "Afbryd forbindelsen til {{name}}? Agenter mister adgangen.",

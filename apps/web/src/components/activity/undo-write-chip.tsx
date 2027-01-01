@@ -4,6 +4,7 @@ import { useWorkspaceMembers } from '@/hooks/use-workspaces'
 import type { EventResponse, MemberResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import {
 	DEV_ACTOR_RETRO_KNOWLEDGE_AUTHOR_NAME,
 	KNOWLEDGE_WRITE_UNDO_WINDOW_MS,
@@ -71,8 +72,7 @@ export function UndoWriteChip({ event, objectId, workspaceId, actor, now }: Undo
 			{ id: objectId, eventId: event.id },
 			{
 				onSuccess: () => toast.success(t('related.comments.writeReverted')),
-				onError: (err) =>
-					toast.error(err instanceof Error ? err.message : t('related.comments.undoFailed')),
+				onError: (err) => toast.error(errorSentence(err, t('related.comments.undoFailed'))),
 			},
 		)
 	}, [canUndo, mutation, objectId, event.id, t])

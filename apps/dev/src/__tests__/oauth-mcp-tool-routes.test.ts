@@ -40,6 +40,8 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'GET /api/integrations/google-calendar/events', // google_calendar_list_events: newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/sessions/x/activity', // newer MCP tool, route not yet checked for the token's workspace pin
 	'GET /api/sessions/x/keychain-credentials', // newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/work', // list_work: newer MCP tool, route not yet checked for the token's workspace pin
+	'GET /api/work/x', // get_work: newer MCP tool, route not yet checked for the token's workspace pin
 	'PATCH /api/objects/x/next-step', // update_next_step: newer MCP tool, route not yet checked for the token's workspace pin
 	'PATCH /api/workspaces/x', // update_workspace: workspace settings
 	'POST /api/actors', // create_actor: returns a new API key
@@ -80,6 +82,7 @@ const UNAVAILABLE_UNDER_OAUTH = [
 	'POST /api/sessions/x/keychain-card', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/sessions/x/mcp-server-card', // newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/transcriptions/files/x', // transcribe_file: spends plan usage, route not yet checked for the token's workspace pin
+	'POST /api/work/report', // report_work: newer MCP tool, route not yet checked for the token's workspace pin
 	'POST /api/workspaces', // create_workspace
 	'POST /api/workspaces/x/members', // add_member: changes who is in a workspace
 	'PUT /api/integrations/x/default-access', // newer MCP tool, route not yet checked for the token's workspace pin

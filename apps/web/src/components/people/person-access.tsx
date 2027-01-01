@@ -11,16 +11,21 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useRemoveWorkspaceMember, useUpdateWorkspaceMemberRole } from '@/hooks/use-workspaces'
+import {
+	useRemoveWorkspaceMember,
+	useTransferBillingOwnership,
+	useUpdateWorkspaceMemberRole,
+} from '@/hooks/use-workspaces'
 import { ApiError, type MemberResponse } from '@/lib/api'
+import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-// 'owner' is intentionally absent: billing ownership moves through
-// POST /workspaces/:id/transfer-ownership, which enforces the plan's ownership
+// 'owner' is intentionally absent: billing ownership moves through the Make billing owner
+// button below (POST /workspaces/:id/transfer-ownership), which enforces the plan's ownership
 // cap. The API rejects role='owner' here, so offering it would only ever 400.
 const ROLE_OPTIONS = ['admin', 'member'] as const
 const ROLE_KEYS = {
@@ -46,13 +51,20 @@ export function PersonAccess({
 	const navigate = useNavigate()
 	const updateRole = useUpdateWorkspaceMemberRole(workspaceId)
 	const removeMember = useRemoveWorkspaceMember(workspaceId)
+	const transfer = useTransferBillingOwnership(workspaceId)
 	const [roleError, setRoleError] = useState<string | null>(null)
 	const [confirming, setConfirming] = useState(false)
+	const [confirmingTransfer, setConfirmingTransfer] = useState(false)
 	const keepRef = useRef<HTMLButtonElement>(null)
 
 	const isBillingOwner = workspace.billingOwnerId === member.actorId
 	const removeLabel = isSelf ? t('home.people.access.leave') : t('home.people.access.removeFrom')
 	const showRole = member.role !== 'owner' && !isSelf
+	// Only the current billing owner can hand billing to another human member. The server
+	// enforces the same and answers with the reason when it refuses (plan cap, not a member).
+	const viewerIsBillingOwner =
+		workspace.billingOwnerId !== null && workspace.billingOwnerId === getStoredActor()?.id
+	const showMakeBillingOwner = viewerIsBillingOwner && !isSelf && member.type === 'human'
 
 	const handleRoleChange = async (nextRole: string) => {
 		if (!canWrite || nextRole === member.role) return
@@ -68,6 +80,9 @@ export function PersonAccess({
 		removeMember.mutate(member.actorId, {
 			onSuccess: () => navigate({ to: '/$workspaceId/settings/members', params: { workspaceId } }),
 		})
+
+	const handleTransfer = () =>
+		transfer.mutate(member.actorId, { onSuccess: () => setConfirmingTransfer(false) })
 
 	const removeError =
 		removeMember.error instanceof ApiError && removeMember.error.code === 'CONFLICT'
@@ -134,6 +149,57 @@ export function PersonAccess({
 						</p>
 					)}
 				</div>
+			)}
+			{showMakeBillingOwner && (
+				<div className="flex flex-col gap-2 px-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+					<p className="text-[15px] text-muted-foreground">
+						{confirmingTransfer
+							? t('home.people.access.transferConfirm', { name: firstName })
+							: t('home.people.access.transferPrompt', { name: firstName })}
+					</p>
+					{confirmingTransfer ? (
+						<div className="flex shrink-0 items-center gap-2">
+							<Button size="sm" onClick={handleTransfer} disabled={transfer.isPending}>
+								{transfer.isPending ? (
+									<>
+										<Spinner className="h-3 w-3" />
+										{t('home.people.access.transferring')}
+									</>
+								) : (
+									t('shared:action.confirm')
+								)}
+							</Button>
+							<Button
+								variant="ghost"
+								size="sm"
+								onClick={() => {
+									setConfirmingTransfer(false)
+									transfer.reset()
+								}}
+								disabled={transfer.isPending}
+							>
+								{t('shared:action.cancel')}
+							</Button>
+						</div>
+					) : (
+						<ViewerTooltip>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={!canWrite}
+								onClick={() => setConfirmingTransfer(true)}
+							>
+								{t('home.people.access.makeBillingOwner')}
+							</Button>
+						</ViewerTooltip>
+					)}
+				</div>
+			)}
+			{confirmingTransfer && transfer.error && (
+				<p className="px-1 text-sm text-error" role="alert">
+					{transfer.error.message}
+				</p>
 			)}
 			<div className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
 				<p className="text-[15px] text-muted-foreground">{note}</p>

@@ -76,13 +76,22 @@ public struct AnswerSources: Equatable, Sendable {
 		return formatter.string(from: date)
 	}
 
+	/// Made once: the `answerSources` getter runs on every render of a message row, and building an
+	/// ISO 8601 formatter each time blocked the main thread (Sentry MASKIN-IOS-1K). The formatter is
+	/// documented as safe to use from any thread, and nothing changes it after it is made.
+	nonisolated(unsafe) private static let plainTime: ISO8601DateFormatter = {
+		let formatter = ISO8601DateFormatter()
+		formatter.formatOptions = [.withInternetDateTime]
+		return formatter
+	}()
+	nonisolated(unsafe) private static let fractionalTime: ISO8601DateFormatter = {
+		let formatter = ISO8601DateFormatter()
+		formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+		return formatter
+	}()
+
 	private static func parse(_ text: String) -> Date? {
-		let plain = ISO8601DateFormatter()
-		plain.formatOptions = [.withInternetDateTime]
-		if let date = plain.date(from: text) { return date }
-		let fractional = ISO8601DateFormatter()
-		fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-		return fractional.date(from: text)
+		plainTime.date(from: text) ?? fractionalTime.date(from: text)
 	}
 
 	// MARK: - The hidden line

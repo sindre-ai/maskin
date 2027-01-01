@@ -25,6 +25,16 @@ export function useBillingUsage(workspaceId: string) {
 	})
 }
 
+/** This period's spend by agent, from the same session rows the plan headline sums. */
+export function useBillingUsageBreakdown(workspaceId: string) {
+	return useQuery({
+		queryKey: queryKeys.billing.usageBreakdown(workspaceId),
+		queryFn: () => api.billing.usageBreakdown(workspaceId),
+		enabled: Boolean(workspaceId),
+		staleTime: 10_000,
+	})
+}
+
 export function useStripeCheckout(workspaceId: string) {
 	return useMutation({
 		mutationFn: (input: BillingCheckoutInput) => api.billing.checkout(workspaceId, input),
@@ -41,6 +51,11 @@ export function useBillingPortal(workspaceId: string) {
 	return useMutation({
 		mutationFn: (input: BillingPortalInput) => api.billing.portal(workspaceId, input),
 	})
+}
+
+/** Asks the billing owner and the admins to change the plan, for a member who cannot. */
+export function useAskBillingOwner(workspaceId: string) {
+	return useMutation({ mutationFn: () => api.billing.askOwner(workspaceId) })
 }
 
 export function useBillingCancel(workspaceId: string) {

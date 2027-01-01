@@ -17,12 +17,7 @@ import {
 	EMPTY_CHAT_SELECTION,
 	chatSelectionReducer,
 } from '@/lib/chat-selection'
-import {
-	type ComposerCue,
-	deriveComposerCue,
-	deriveReplyLine,
-	neutralPlaceholder,
-} from '@/lib/composer-cue'
+import { type ComposerCue, deriveComposerCue, neutralPlaceholder } from '@/lib/composer-cue'
 import { findLastEditableMessage } from '@/lib/last-editable-message'
 import { MESSAGE_MAX_MENTIONS } from '@maskin/shared'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
@@ -250,11 +245,10 @@ export function ThreadComposer({
 			: t('threadComposer.messageMention')
 
 	// Group-chat cue (3 or more active participants). While a needed answer is still
-	// loading it is the neutral placeholder with no hint; the box itself is never disabled.
+	// loading it is the neutral placeholder; the box itself is never disabled.
 	// In a small chat the cue is null and today's text stays.
-	const { cue, replyLine } = useMemo<{ cue: ComposerCue | null; replyLine: string | null }>(() => {
-		if (!conversation)
-			return { cue: { placeholder: neutralPlaceholder(), hint: null }, replyLine: null }
+	const cue = useMemo<ComposerCue | null>(() => {
+		if (!conversation) return { placeholder: neutralPlaceholder() }
 		const joiningAgents: ConversationParticipantResponse[] = []
 		for (const id of selection.agents) {
 			if (conversation.participants.some((p) => p.actorId === id)) continue
@@ -270,18 +264,14 @@ export function ThreadComposer({
 				})
 			}
 		}
-		const input = {
+		return deriveComposerCue({
 			selfId: self?.id ?? '',
 			participants: conversation.participants,
 			joiningAgents,
 			taggedIds: selection.agents,
 			messages: messagesQuery.data ? flattenMessagesOldestFirst(messagesQuery.data) : null,
 			hasMoreMessages: messagesQuery.hasNextPage,
-		}
-		return {
-			cue: deriveComposerCue(input),
-			replyLine: deriveReplyLine(input),
-		}
+		})
 	}, [
 		conversation,
 		selection.agents,
@@ -291,7 +281,7 @@ export function ThreadComposer({
 		self?.id,
 	])
 	// A reply names who it answers, which is the point of the box; the group-chat cue's wording
-	// is for starting a message, so it keeps only its hint here.
+	// is for starting a message, so a reply does not use it.
 	const handleEditLast = useMemo(() => {
 		if (!onEditLast || reply) return undefined
 		return () => {
@@ -327,8 +317,6 @@ export function ThreadComposer({
 				onRemoveFile={(fileId) => dispatch({ type: 'remove_file', fileId })}
 				externalError={error}
 				onDismissExternalError={() => setError(null)}
-				// The line under the box that always says who will reply.
-				hint={replyLine ?? undefined}
 				// The accessible name stays constant while the visible placeholder
 				// names the counterpart — a name that changed with the thread's lead
 				// would make the same control a different control to a screen reader.

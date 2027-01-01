@@ -25,7 +25,6 @@ import {
 	ResponsiveDialogTitle,
 } from '@/components/ui/responsive-dialog'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { dismissBodyFor, useDismissForYou, useForYou } from '@/hooks/use-for-you'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { useMarkRead } from '@/hooks/use-subscriptions'
@@ -438,7 +437,6 @@ function ForYouFeed() {
 	// Taking an option posts the reply and marks the thread read, which drops
 	// the card out of the feed on the next fetch. Until then it shows its green
 	// receipt in place.
-	const decisionReason = useFeatureFlag('decision-reason')
 	const handleDecide = useCallback(
 		(item: UnreadItem, option: DecidedOption) => {
 			const key = feedItemKey(item)
@@ -479,7 +477,7 @@ function ForYouFeed() {
 					// A Skip or Hold can carry one optional reason: keep the answer's id so the receipt
 					// can offer it.
 					const answerId = (result as { id?: unknown } | undefined)?.id
-					if (decisionReason && isSkipOrHoldLabel(option.label) && typeof answerId === 'number') {
+					if (isSkipOrHoldLabel(option.label) && typeof answerId === 'number') {
 						setDecided((prev) => {
 							const current = prev.get(key)
 							if (!current) return prev
@@ -523,7 +521,7 @@ function ForYouFeed() {
 					)
 				})
 		},
-		[decisionReason, handleDraftAction, markItemRead, postReply, undoDecision],
+		[handleDraftAction, markItemRead, postReply, undoDecision],
 	)
 
 	// The last message has been dealt with: the card settles the way a taken option

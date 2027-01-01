@@ -1,52 +1,51 @@
 /**
- * briefing-email-text.ts — the digest email, as pure functions.
+ * briefing-email-text.ts — the daily mail, as pure functions.
  *
- * One mail a day (or a week) of what the person has not dealt with, in two parts. "Needs you" is
- * what waits on a decision or a reply, at most three rows, each with its own button. "Updates" is
- * the person's other unread notifications in three groups (Objects, Flows, Chats), one line each,
- * at most five rows a group. Below the list: the next-step line and, in the first three mails, one
- * short lesson. Then one "Open Maskin" button. The rows come from digest-email-data.ts. No AI
- * call, and no message text: a chat row is the chat's name and how many new messages.
+ * The approved "Usual day" order (Sebastian, 25 Dec, with the 28 Dec changes), one section per
+ * workspace that has something to say:
+ *
+ *   security card (only says a security item needs you, never its title or sentence)
+ *   Getting started (a new person's first 3 weeks: up to 2 waiting chats from the Chief of Staff)
+ *   New since yesterday (cards created in the last 24 hours, up to 2, hidden when empty)
+ *   Waiting on you (up to 2 other top cards, each with its posted time and one button)
+ *   Same as yesterday (a card that headed the last mail and has not changed, one grey line)
+ *   "{n} more waiting in {workspace}", then one mentions line
+ *   Open {workspace}, then the opt-in Marketplace pick, then the footer.
+ *
+ * A block with no data is not rendered, heading included. No headline, no byline, no count in the
+ * subject beyond the "{n} questions wait on you" case, no object-type tags. Nothing is sent from
+ * the mail and no model reads anything: every sentence is written here, from the rows that
+ * digest-email-data.ts loads (counts, titles and the card's own answers, never message text).
+ *
+ * Every link carries surface=email and a block name. The app copies the marker onto the
+ * card-answer event, so a card answered from the mail counts as "from the mail".
  */
 import type { UiLanguage } from '@maskin/shared'
-import { dayKey, formatClock } from '../lib/i18n/format'
-import { enTexts } from '../lib/i18n/texts.en'
+import { formatDayMonth, formatDayMonthTime, formatWeekdayDayMonth } from '../lib/i18n/format'
+import { toolPhrase } from '../lib/i18n/tool-phrase'
 import { t } from '../lib/i18n/translate'
-import type {
-	DigestData,
-	DigestGroup,
-	DigestUpdateRow,
-	DigestWaitingRow,
-} from './digest-email-data'
+import { autoActionsHtml, autoActionsText, briefingBlockParts } from './briefing-blocks-text'
+import type { DigestData, DigestMentions, DigestQuestion, DigestSection } from './digest-email-data'
 import {
-	button,
+	blockTitle,
+	brandButton,
+	brandLink,
 	clipAtWord as clip,
-	countHeading,
-	headline,
+	escapeHtml,
+	feedbackLine,
+	footerLinks,
+	greyLine,
 	linkRow,
-	moreLink,
-	needBox,
-	nextStepLine,
+	moreWaitingLink,
+	questionCard,
 	renderEmail,
 	sectionHeading,
+	securityCard,
 	softBox,
 	spacer,
-	updateRows,
 } from './email-layout'
 
 export type EmailStep = 1 | 2 | 3 | 'daily'
-
-/**
- * The lesson per onboarding step: step 1 a card, step 2 a flow, step 3 your results. Plain help for
- * every role; nothing here may promise an unbuilt feature. The daily mail carries none.
- */
-export const STEP_LESSON: Record<1 | 2 | 3, string> = {
-	1: enTexts['digest.lesson1'],
-	2: enTexts['digest.lesson2'],
-	3: enTexts['digest.lesson3'],
-}
-
-const LESSON_KEYS = { 1: 'digest.lesson1', 2: 'digest.lesson2', 3: 'digest.lesson3' } as const
 
 /** Owners and admins get the setup steps; everyone else gets the plain ones. */
 export type EmailRole = 'owner_admin' | 'member'
@@ -54,33 +53,6 @@ export type EmailRole = 'owner_admin' | 'member'
 /** The `email_sent` role property value for a workspace role; anything not owner or admin is a member. */
 export function emailRole(workspaceRole: string | null | undefined): EmailRole {
 	return workspaceRole === 'owner' || workspaceRole === 'admin' ? 'owner_admin' : 'member'
-}
-
-export interface NextStepFacts {
-	role: EmailRole
-	/** Cards waiting on the person in the anchor workspace. */
-	waiting: number
-	/** The anchor workspace has at least one flow (a loop object). Only read for owners and admins. */
-	hasFlow: boolean
-	/** The person is the only human in the anchor workspace. Only read for owners and admins. */
-	onlyMember: boolean
-}
-
-/**
- * Pure: the one next-step line, or null. Same input, same text, no I/O and no AI call.
- * Owner or admin, in order: a card waits, then open it; else no flow yet, then create your first;
- * else you are the only member, then invite a teammate; else nothing. Member: a card waits, then
- * open it; else nothing. (A rule for "a finished run you have not opened" is left out: the app
- * does not store whether a run was opened.)
- */
-export function pickNextStep(facts: NextStepFacts, language: UiLanguage = 'en'): string | null {
-	if (facts.waiting > 0) {
-		return t(language, facts.waiting === 1 ? 'digest.step.openCard' : 'digest.step.openTopCard')
-	}
-	if (facts.role !== 'owner_admin') return null
-	if (!facts.hasFlow) return t(language, 'digest.step.createFlow')
-	if (facts.onlyMember) return t(language, 'digest.step.inviteTeammate')
-	return null
 }
 
 /** The opt-in Marketplace pick block, placed below the summary. Plain help, no price talk. */
@@ -97,7 +69,6 @@ export interface PickBlock {
 
 export interface SummaryEmailInput {
 	digest: DigestData
-	step: EmailStep
 	/** Workspace-less app address, like https://app.maskin.io, without a trailing slash. */
 	appUrl: string
 	/** The person's IANA timezone; times in the mail are in it. */
@@ -107,12 +78,11 @@ export interface SummaryEmailInput {
 	sendTime: string
 	/** "weekly" changes the footer to say one email a week; anything else says a day. */
 	rhythm: string | null
-	/** The "Open Maskin" button, already tagged. */
-	buttonUrl: string
 	/** Signed stop link; the one-click header points at the same URL. */
 	stopUrl: string
-	/** From pickNextStep; null leaves the part out. */
-	nextStep: string | null
+	/** Signed "Yes" and "No" links of "Was this useful?". Left out when nothing can sign them. */
+	feedbackYesUrl?: string | null
+	feedbackNoUrl?: string | null
 	/** Only for someone who switched picks on, never in steps 1 to 3. Absent leaves the block out. */
 	pick?: PickBlock | null
 	/** The reader's saved language; English when left out. */
@@ -127,123 +97,232 @@ export interface SummaryEmail {
 }
 
 /**
- * The subject and the heading. Both parts: "2 need you, 5 other updates". Only updates: "5 updates".
- * Only waiting items: "2 need you". One of a kind reads "1 needs you", "1 update", "1 other update".
+ * The subject. With a security card: "{workspace}: security first, {n} new" or "..., nothing new".
+ * With none and something new: "{workspace}: {n} new". With none and nothing new: "{workspace}:
+ * {n} questions wait on you" (one: "1 question waits on you"). Nothing waits but something moved:
+ * "{workspace}: nothing waits on you". Several workspaces: "Maskin: ..." with the workspace count
+ * where the name would be said (ASSUMED wording, the spec only draws the security one). The
+ * "nothing waits" subject names the workspace the Last 24 hours block was read from.
  */
-export function digestSubject(
-	waiting: number,
-	updates: number,
-	language: UiLanguage = 'en',
-): string {
-	const need = t(language, 'digest.need', { count: waiting })
-	if (waiting > 0 && updates > 0) {
-		return t(language, 'digest.subjectBoth', {
-			need,
-			other: t(language, 'digest.otherUpdate', { count: updates }),
-		})
+export function digestSubject(digest: DigestData, language: UiLanguage = 'en'): string {
+	const sections = digest.sections
+	const one = sections.length === 1 ? sections[0] : undefined
+	const who = one ? one.workspaceName : (digest.movedAnchor?.workspaceName ?? 'Maskin')
+	const where = one ? '' : `, ${t(language, 'brief.workspacesCount', { count: sections.length })}`
+	if (digest.securityCount > 0) {
+		return digest.freshCount > 0
+			? t(language, 'brief.subject.securityNew', { who, count: digest.freshCount, where })
+			: t(language, 'brief.subject.securityNone', { who, where })
 	}
-	if (waiting > 0) return need
-	return t(language, 'digest.update', { count: updates })
+	if (digest.freshCount > 0)
+		return t(language, 'brief.subject.fresh', { who, count: digest.freshCount, where })
+	if (digest.waitingCount > 0) {
+		return t(language, 'brief.subject.waiting', { who, count: digest.waitingCount, where })
+	}
+	return t(language, 'brief.subject.none', { who })
 }
 
-/** "09:12" for today, "Tue 09:12" for another day (Danish: "09.12", "tir. 09.12"). */
-export function clockLabel(
-	at: Date,
-	now: Date,
-	timezone: string,
-	language: UiLanguage = 'en',
-): string {
-	return formatClock(language, at, timezone, dayKey(at, timezone) !== dayKey(now, timezone))
+/** "22 Dec 17:03", the row's creation time in the person's time zone. */
+export function postedLabel(at: Date, timezone: string, language: UiLanguage = 'en'): string {
+	return formatDayMonthTime(language, at, timezone)
 }
 
-function whenLabel(
-	row: DigestWaitingRow,
-	now: Date,
+/** "Thu 24 Dec" for the line on top. */
+export function dayLabel(at: Date, timezone: string, language: UiLanguage = 'en'): string {
+	return formatWeekdayDayMonth(language, at, timezone)
+}
+
+/** "22 Dec", the day a security card started waiting. */
+function shortDay(at: Date, timezone: string, language: UiLanguage): string {
+	return formatDayMonth(language, at, timezone)
+}
+
+/** The mentions line: "Approve 2 calendar changes · 37 other mentions", or "5 mentions". */
+export function mentionsText(m: DigestMentions, language: UiLanguage = 'en'): string {
+	const bits = m.approvals.map((a) =>
+		t(language, 'brief.approve', {
+			count: a.count,
+			what: toolPhrase(language, a.what, a.count),
+		}),
+	)
+	if (m.other > 0) {
+		bits.push(
+			t(language, m.approvals.length > 0 ? 'brief.otherMention' : 'brief.mention', {
+				count: m.other,
+			}),
+		)
+	}
+	return bits.join(' · ')
+}
+
+/** The grey line under an ask: "Prospector, posted 22 Dec 17:03" for a chat, "Posted 22 Dec 17:03" for a card. */
+function askedLine(q: DigestQuestion, timezone: string, language: UiLanguage): string {
+	const when = postedLabel(q.at, timezone, language)
+	return q.askedBy
+		? t(language, 'brief.postedBy', { agent: q.askedBy, when })
+		: t(language, 'brief.posted', { when })
+}
+
+function sameText(row: DigestSection['same'][number], language: UiLanguage): string {
+	return t(language, 'brief.same', { title: row.title, count: row.days })
+}
+
+function moreText(n: number, workspaceName: string, language: UiLanguage): string {
+	return t(language, 'brief.more', { count: n, workspace: workspaceName })
+}
+
+function securityLine(
+	section: DigestSection,
 	timezone: string,
 	language: UiLanguage,
-): string {
-	return row.dueAt
-		? t(language, 'digest.due', { when: formatClock(language, row.dueAt, timezone, true) })
-		: t(language, 'digest.asked', { when: clockLabel(row.at, now, timezone, language) })
+): { label: string; title: string } {
+	return {
+		label: section.securitySince
+			? t(language, 'brief.securitySince', {
+					day: shortDay(section.securitySince, timezone, language),
+				})
+			: t(language, 'brief.security'),
+		title: t(language, 'brief.securityTitle', { count: section.securityCount }),
+	}
 }
 
-const GROUP_LABEL_KEYS = {
-	objects: 'digest.group.objects',
-	flows: 'digest.group.flows',
-	chats: 'digest.group.chats',
-} as const satisfies Record<DigestGroup['kind'], string>
-
-/** The hidden inbox preview: the first waiting item (or update) and how many more are unread. */
-export function digestPreheader(digest: DigestData, language: UiLanguage = 'en'): string {
-	const first = digest.waiting[0]?.title ?? digest.groups[0]?.rows[0]?.title
-	const total = digest.waitingCount + digest.updatesCount
-	if (!first) return t(language, 'digest.preheaderEmpty')
-	const rest = total - 1
-	return rest > 0 ? t(language, 'digest.preheaderMore', { first, count: rest }) : first
+function autoActionsMoreUrl(
+	digest: DigestData,
+	homeUrl: (workspaceId: string, block: string) => string,
+): string {
+	return homeUrl(digest.autoActions?.anchorWorkspaceId ?? '', 'auto-actions')
 }
 
 export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
-	const { digest, step, appUrl, timezone, now, buttonUrl, stopUrl, nextStep, pick } = input
+	const { digest, appUrl, timezone, now, stopUrl, pick } = input
 	const language = input.language ?? 'en'
-	const lesson = step === 'daily' ? null : t(language, LESSON_KEYS[step])
-	const subject = digestSubject(digest.waitingCount, digest.updatesCount, language)
-	const when = (row: DigestWaitingRow) => whenLabel(row, now, timezone, language)
-	const clock = (at: Date) => clockLabel(at, now, timezone, language)
-	const groupLabel = (kind: DigestGroup['kind']) => t(language, GROUP_LABEL_KEYS[kind])
-	const buttonLabel = t(language, 'digest.openMaskin')
+	const subject = digestSubject(digest, language)
+	const sections = digest.sections
+	const multi = sections.length > 1
 	const pickDescription = pick ? clip(pick.description, 140) : ''
-	const homeUrl = (block: string) =>
-		`${appUrl}/${digest.anchorWorkspaceId ?? ''}?surface=email&block=${block}`.replace('//?', '/?')
-	const rowUrl = (path: string, block: string) => `${appUrl}${path}?surface=email&block=${block}`
-	const moreWaiting = digest.waitingCount - digest.waiting.length
-	const footerNote = t(
-		language,
-		input.rhythm === 'weekly' ? 'digest.footerWeekly' : 'digest.footerDaily',
-		{
-			time: input.sendTime,
-		},
-	)
+	const link = (path: string, block: string, answer?: string) =>
+		`${appUrl}${path}?surface=email&block=${block}${answer ? `&answer=${encodeURIComponent(answer)}` : ''}`
+	const homeUrl = (workspaceId: string, block: string) => link(`/${workspaceId}`, block)
+	// With no section the mail still names a workspace when work moved (digest.movedAnchor).
+	const anchor: { workspaceId: string; workspaceName: string } | undefined =
+		sections[0] ?? digest.movedAnchor ?? undefined
+	const opens = sections.length > 0 ? sections : anchor ? [anchor] : []
+	const topLabel = multi
+		? 'Maskin'
+		: t(language, 'brief.topFor', { workspace: anchor?.workspaceName ?? '' })
+	const when = `${dayLabel(now, timezone, language)}, ${input.sendTime}`
+	const weekly = input.rhythm === 'weekly'
 
-	const text = [
-		subject,
-		...(digest.waitingCount > 0
-			? [
-					'',
-					`${t(language, 'digest.needsYou')} (${digest.waitingCount})`,
-					...digest.waiting.flatMap((r) => [
-						`- ${r.title}${r.line ? `: ${r.line}` : ''} [${r.typeLabel}, ${when(r)}]`,
-						`  ${r.buttonLabel}: ${rowUrl(r.path, 'waiting')}`,
-					]),
-					...(moreWaiting > 0
-						? [
-								`${t(language, 'digest.moreWaiting', { count: moreWaiting })}: ${homeUrl('waiting')}`,
-							]
-						: []),
+	const buttonsOf = (q: DigestQuestion, block: string) =>
+		q.answers.length > 0
+			? q.answers.map((a) => ({ url: link(q.path, block, a.id), label: a.label }))
+			: [
+					{
+						url: link(q.path, block),
+						label: t(language, q.kind === 'chat' ? 'digest.reply' : 'digest.review'),
+					},
 				]
-			: []),
-		...(digest.updatesCount > 0
-			? [
-					'',
-					`${t(language, 'digest.updates')} (${digest.updatesCount})`,
-					...digest.groups.flatMap((g) => [
-						'',
-						`${groupLabel(g.kind)} (${g.count})`,
-						...g.rows.flatMap((r) => [
-							`- ${r.title}: ${t(language, 'digest.rowLine', { line: r.line, time: clock(r.at) })}`,
-							`  ${rowUrl(r.path, 'updates')}`,
-						]),
-						...(g.count > g.rows.length
+	const securityUrl = (s: DigestSection) => link(s.securityPath ?? `/${s.workspaceId}`, 'security')
+	const securityButton = (s: DigestSection) =>
+		t(language, 'brief.securityButton', { count: s.securityCount })
+
+	// ── Plain text, every block in the same order ──
+	const textQuestion = (q: DigestQuestion, s: DigestSection, block: string) => [
+		`- ${s.workspaceName}: ${q.title} (${askedLine(q, timezone, language)})`,
+		...buttonsOf(q, block).map((b) => `  ${b.label}: ${b.url}`),
+	]
+	const textSection = (s: DigestSection): string[] => {
+		const sec = securityLine(s, timezone, language)
+		const cards = multi ? [...s.gettingStarted, ...s.fresh, ...s.waiting] : null
+		return [
+			...(multi ? ['', s.workspaceName] : []),
+			...(s.securityCount > 0
+				? ['', sec.label, sec.title, `${securityButton(s)}: ${securityUrl(s)}`]
+				: []),
+			...(cards
+				? cards.flatMap((q) => ['', ...textQuestion(q, s, 'waiting')])
+				: [
+						...(s.gettingStarted.length > 0
 							? [
-									`${t(language, 'digest.moreUpdates', { count: g.count - g.rows.length })}: ${homeUrl('updates')}`,
+									'',
+									t(language, 'brief.gettingStarted'),
+									t(language, 'brief.gettingStartedLine'),
+									...s.gettingStarted.flatMap((q) => textQuestion(q, s, 'waiting')),
+								]
+							: []),
+						...(s.fresh.length > 0
+							? [
+									'',
+									t(language, 'brief.newSince'),
+									...s.fresh.flatMap((q) => textQuestion(q, s, 'new')),
+								]
+							: []),
+						...(s.waiting.length > 0
+							? [
+									'',
+									t(language, 'brief.waitingOnYou'),
+									...s.waiting.flatMap((q) => textQuestion(q, s, 'waiting')),
 								]
 							: []),
 					]),
-				]
-			: []),
-		...(nextStep ? ['', t(language, 'digest.nextStepHeading'), `- ${nextStep}`] : []),
-		...(lesson ? ['', lesson] : []),
+			...(s.same.length > 0 ? ['', ...s.same.map((row) => sameText(row, language))] : []),
+			...(s.more > 0
+				? ['', `${moreText(s.more, s.workspaceName, language)}: ${homeUrl(s.workspaceId, 'more')}`]
+				: []),
+			...(s.mentions ? ['', mentionsText(s.mentions, language)] : []),
+		]
+	}
+	const openUrl = (s: { workspaceId: string }) => homeUrl(s.workspaceId, 'summary')
+	const reason = multi
+		? t(language, 'brief.workspacesCount', { count: sections.length })
+		: (anchor?.workspaceName ?? 'Maskin')
+	const because =
+		digest.securityCount > 0
+			? t(language, 'brief.because.security')
+			: digest.waitingCount > 0
+				? t(language, 'brief.because.waiting')
+				: t(language, 'brief.because.moved')
+	const footerNote = t(language, weekly ? 'brief.footerWeekly' : 'brief.footerDaily', {
+		time: input.sendTime,
+		because,
+		reason,
+	})
+	const settingsUrl = anchor
+		? link(`/${anchor.workspaceId}/settings/notifications`, 'footer')
+		: appUrl
+
+	const briefing = briefingBlockParts(digest.briefing ?? { lastDay: null, goals: [] }, {
+		timezone,
+		urlFor: (path) => link(path, 'goals'),
+		language,
+	})
+
+	// Done on their own: owners and admins only (the loader leaves it null for anyone else). The
+	// rows' links open the Why page in the app; nothing is sent from the mail.
+	const autoActionArgs = {
+		timezone,
+		urlFor: (path: string) => link(path, 'auto-actions'),
+		moreUrl: autoActionsMoreUrl(digest, homeUrl),
+		language,
+	}
+	const autoActionsTextLines = autoActionsText(digest.autoActions, autoActionArgs)
+	const autoActionsBlocks = autoActionsHtml(digest.autoActions, autoActionArgs)
+
+	const text = [
+		subject,
 		'',
-		`${buttonLabel}: ${buttonUrl}`,
+		`${topLabel} · ${when}`,
+		...sections.flatMap(textSection),
+		...(briefing.lastDay.text.length > 0 ? ['', ...briefing.lastDay.text] : []),
+		...(autoActionsTextLines.length > 0 ? ['', ...autoActionsTextLines] : []),
+		...(briefing.goals.text.length > 0 ? ['', ...briefing.goals.text] : []),
+		...(digest.hiddenSections > 0
+			? ['', t(language, 'brief.hiddenWorkspaces', { count: digest.hiddenSections })]
+			: []),
+		'',
+		...opens.map(
+			(s) => `${t(language, 'brief.open', { workspace: s.workspaceName })}: ${openUrl(s)}`,
+		),
 		...(pick
 			? [
 					'',
@@ -257,68 +336,102 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 			: []),
 		'',
 		footerNote,
+		...(input.feedbackYesUrl && input.feedbackNoUrl
+			? [
+					`${t(language, 'brief.wasUseful')} ${t(language, 'brief.yes')}: ${input.feedbackYesUrl} ${t(language, 'brief.no')}: ${input.feedbackNoUrl}`,
+				]
+			: []),
+		`${t(language, 'brief.changeWhen')}: ${settingsUrl}`,
 		`${t(language, 'layout.stop')}: ${stopUrl}`,
 	].join('\n')
 
-	const needsYou =
-		digest.waitingCount > 0
-			? [
-					countHeading(t(language, 'digest.needsYou'), digest.waitingCount),
-					needBox(
-						digest.waiting.map((r) => ({
-							title: r.title,
-							line: r.line,
-							typeLabel: r.typeLabel,
-							typeKind: r.typeKind,
-							when: when(r),
-							url: rowUrl(r.path, 'waiting'),
-							buttonLabel: r.buttonLabel,
-						})),
-					),
-					...(moreWaiting > 0
-						? [
-								moreLink(
-									homeUrl('waiting'),
-									t(language, 'digest.moreWaiting', { count: moreWaiting }),
-								),
-							]
-						: []),
-				]
-			: []
-	const updates =
-		digest.updatesCount > 0
-			? [
-					countHeading(t(language, 'digest.updates'), digest.updatesCount, true),
-					...digest.groups.flatMap((g) => [
-						countHeading(groupLabel(g.kind), g.count, true),
-						updateRows(
-							g.rows.map((r: DigestUpdateRow) => ({
-								title: r.title,
-								line: t(language, 'digest.rowLine', { line: r.line, time: clock(r.at) }),
-								url: rowUrl(r.path, 'updates'),
-							})),
-						),
-						...(g.count > g.rows.length
+	// ── HTML ──
+	const htmlQuestion = (q: DigestQuestion, s: DigestSection, block: string) =>
+		questionCard({
+			workspace: s.workspaceName,
+			title: q.title,
+			posted: askedLine(q, timezone, language),
+			buttons: buttonsOf(q, block),
+		})
+	const htmlSection = (s: DigestSection): string[] => {
+		const sec = securityLine(s, timezone, language)
+		return [
+			...(multi ? [blockTitle(s.workspaceName)] : []),
+			...(s.securityCount > 0
+				? [
+						securityCard({
+							label: sec.label,
+							title: sec.title,
+							line: t(language, 'brief.securityDetails', { workspace: s.workspaceName }),
+							url: securityUrl(s),
+							buttonLabel: securityButton(s),
+						}),
+					]
+				: []),
+			...(multi
+				? [
+						...s.gettingStarted.map((q) => htmlQuestion(q, s, 'waiting')),
+						...s.fresh.map((q) => htmlQuestion(q, s, 'new')),
+						...s.waiting.map((q) => htmlQuestion(q, s, 'waiting')),
+					]
+				: [
+						...(s.gettingStarted.length > 0
 							? [
-									moreLink(
-										homeUrl('updates'),
-										t(language, 'digest.moreUpdates', { count: g.count - g.rows.length }),
-									),
+									blockTitle(t(language, 'brief.gettingStarted')),
+									greyLine(t(language, 'brief.gettingStartedLine'), 0),
+									...s.gettingStarted.map((q) => htmlQuestion(q, s, 'waiting')),
+								]
+							: []),
+						...(s.fresh.length > 0
+							? [
+									blockTitle(t(language, 'brief.newSince')),
+									...s.fresh.map((q) => htmlQuestion(q, s, 'new')),
+								]
+							: []),
+						...(s.waiting.length > 0
+							? [
+									blockTitle(t(language, 'brief.waitingOnYou')),
+									...s.waiting.map((q) => htmlQuestion(q, s, 'waiting')),
 								]
 							: []),
 					]),
-				]
-			: []
+			...s.same.map((row, i) => greyLine(sameText(row, language), i === 0 ? 16 : 4)),
+			...(s.more > 0
+				? [
+						moreWaitingLink(
+							homeUrl(s.workspaceId, 'more'),
+							moreText(s.more, s.workspaceName, language),
+						),
+					]
+				: []),
+			...(s.mentions ? [greyLine(mentionsText(s.mentions, language), s.more > 0 ? 0 : 12)] : []),
+		]
+	}
 	const blocks = [
-		headline(subject),
-		...needsYou,
-		...updates,
-		...(nextStep
-			? [sectionHeading(t(language, 'digest.nextStepHeading')), nextStepLine(nextStep)]
+		greyLine(`${topLabel} · ${when}`),
+		spacer(16),
+		...sections.flatMap(htmlSection),
+		...briefing.lastDay.html,
+		...autoActionsBlocks,
+		...briefing.goals.html,
+		...(digest.hiddenSections > 0
+			? [greyLine(t(language, 'brief.hiddenWorkspaces', { count: digest.hiddenSections }), 16)]
 			: []),
-		...(lesson ? [softBox(lesson)] : []),
-		spacer(),
-		button(buttonUrl, buttonLabel),
+		...(anchor
+			? [
+					brandButton(
+						openUrl(anchor),
+						t(language, 'brief.open', { workspace: anchor.workspaceName }),
+						24,
+					),
+				]
+			: []),
+		...opens
+			.slice(1)
+			.map(
+				(s) =>
+					`<p style="margin: 4px 0 0;">${brandLink(openUrl(s), t(language, 'brief.open', { workspace: s.workspaceName }))}</p>`,
+			),
 		...(pick
 			? [
 					sectionHeading(t(language, 'digest.pickHeading')),
@@ -334,12 +447,26 @@ export function buildSummaryEmail(input: SummaryEmailInput): SummaryEmail {
 				]
 			: []),
 	]
+	const firstTitle = sections.flatMap((s) => [...s.gettingStarted, ...s.fresh, ...s.waiting])[0]
+		?.title
+	const preheader =
+		digest.securityCount > 0
+			? `${t(language, 'brief.securityTitle', { count: 1 })}${firstTitle ? `, ${firstTitle}` : ''}`
+			: (firstTitle ?? t(language, 'brief.preheaderEmpty'))
 	const html = renderEmail({
-		preheader: digestPreheader(digest, language),
-		blocks,
-		footerNote,
-		stopUrl,
+		preheader,
 		language,
+		blocks,
+		footerHtml: [
+			`${escapeHtml(footerNote)}<br>`,
+			input.feedbackYesUrl && input.feedbackNoUrl
+				? feedbackLine(input.feedbackYesUrl, input.feedbackNoUrl, language)
+				: '',
+			footerLinks([
+				{ url: settingsUrl, label: t(language, 'brief.changeWhen') },
+				{ url: stopUrl, label: t(language, 'layout.stop') },
+			]),
+		].join(''),
 	})
 
 	return {

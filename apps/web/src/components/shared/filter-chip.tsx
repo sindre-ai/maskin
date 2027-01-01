@@ -9,6 +9,8 @@ interface FilterChipProps {
 	className?: string
 	/** Keep the value's own casing (team and agent names) instead of capitalising it. */
 	preserveCase?: boolean
+	/** The remove button's label, when "Remove {label} filter" does not read right. */
+	removeLabel?: string
 }
 
 // Tab-style filter chip for surfacing active toolbar filters. Uses the same
@@ -22,6 +24,7 @@ export function FilterChip({
 	onRemove,
 	className,
 	preserveCase = false,
+	removeLabel,
 }: FilterChipProps) {
 	const { t } = useTranslation('leftovers')
 	return (
@@ -35,8 +38,8 @@ export function FilterChip({
 			<span className={cn(!preserveCase && 'capitalize')}>{value}</span>
 			<button
 				type="button"
-				aria-label={t('shared.filterChip.remove', { label })}
-				title={t('shared.filterChip.remove', { label })}
+				aria-label={removeLabel ?? t('shared.filterChip.remove', { label })}
+				title={removeLabel ?? t('shared.filterChip.remove', { label })}
 				onClick={onRemove}
 				className="ml-0.5 -mr-1 rounded-full p-0.5 text-muted-foreground hover:text-foreground transition-colors"
 			>

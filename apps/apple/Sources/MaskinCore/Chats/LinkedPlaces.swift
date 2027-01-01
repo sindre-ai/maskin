@@ -7,27 +7,52 @@ public struct LinkedAgent: Equatable, Sendable {
 	/// The first lines of the description as plain words. Nil when the agent has none.
 	public var summary: String?
 	/// True while a session is running. Nil when the sessions could not be read: the badge and the
-	/// last-active fact are then left out, never guessed.
+	/// waiting line are then left out, never guessed.
 	public var isWorking: Bool?
+	/// How many of its sessions wait for a slot (queued, pending or starting).
+	public var waiting: Int
+	/// The title of the item its running session was started for. Nil when it is not working, when
+	/// the run was not started for an item (a chat, a schedule) or when the item could not be read.
+	/// Only the fuller card shows it.
+	public var currentItem: String?
+	/// When its newest session last moved, from its newest sessions. Nil when it has none in them.
 	public var lastActive: Date?
-	public var skillCount: Int
+	/// Its skill names, A to Z. Empty when it has none.
+	public var skills: [String]
 
 	public init(
-		target: LinkedTarget, name: String, summary: String? = nil, isWorking: Bool? = nil, lastActive: Date? = nil,
-		skillCount: Int = 0
+		target: LinkedTarget, name: String, summary: String? = nil, isWorking: Bool? = nil, waiting: Int = 0,
+		currentItem: String? = nil, lastActive: Date? = nil, skills: [String] = []
 	) {
 		self.target = target
 		self.name = name
 		self.summary = summary
 		self.isWorking = isWorking
+		self.waiting = waiting
+		self.currentItem = currentItem
 		self.lastActive = lastActive
-		self.skillCount = skillCount
+		self.skills = skills
 	}
 
-	/// The agent's name, or "Agent" when it has none.
+	/// How many of these sessions wait for a slot (queued, pending or starting).
+	public static func waitingCount(of sessions: [AgentSession]) -> Int {
+		sessions.filter(\.isQueued).count
+	}
+
+	/// When the newest of these sessions last moved: its end, else its last step, start or creation.
+	public static func newestActivity(in sessions: [AgentSession]) -> Date? {
+		sessions.compactMap { $0.completedAt ?? $0.lastStepAt ?? $0.startedAt ?? $0.createdAt }.max()
+	}
+
+	/// Skill names A to Z, ignoring case, as every list in the app reads.
+	public static func sortedSkills(_ names: [String]) -> [String] {
+		names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+	}
+
+	/// The agent's name, or "Untitled agent" when it has none.
 	public var displayName: String {
 		let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-		return trimmed.isEmpty ? "Agent" : trimmed
+		return trimmed.isEmpty ? L10n.tr("Untitled agent") : trimmed
 	}
 }
 

@@ -6,6 +6,7 @@ import {
 	trackRelationshipCreated,
 } from '../lib/analytics'
 import { type CreateRelationshipInput, api } from '../lib/api'
+import { errorSentence } from '../lib/error-sentence'
 import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 
@@ -97,8 +98,8 @@ export function useCreateRelationship(workspaceId: string, objectId: string) {
 				},
 			})
 		},
-		onError: () => {
-			toast.error(i18n.t('leftovers:sweep.toast.linkFailed'))
+		onError: (err) => {
+			toast.error(errorSentence(err, i18n.t('leftovers:sweep.toast.linkFailed')))
 		},
 	})
 }
@@ -112,8 +113,8 @@ export function useDeleteRelationship(workspaceId: string, objectId: string) {
 			queryClient.invalidateQueries({ queryKey: queryKeys.relationships.all(workspaceId) })
 			queryClient.invalidateQueries({ queryKey: queryKeys.objects.graph(objectId) })
 		},
-		onError: () => {
-			toast.error(i18n.t('leftovers:sweep.toast.relationRemoveFailed'))
+		onError: (err) => {
+			toast.error(errorSentence(err, i18n.t('leftovers:sweep.toast.relationRemoveFailed')))
 		},
 	})
 }
@@ -129,8 +130,8 @@ export function useConfirmRelationship(workspaceId: string, objectId: string) {
 			const otherId = confirmed.sourceId === objectId ? confirmed.targetId : confirmed.sourceId
 			queryClient.invalidateQueries({ queryKey: queryKeys.objects.graph(otherId) })
 		},
-		onError: () => {
-			toast.error(i18n.t('leftovers:sweep.toast.duplicateFailed'))
+		onError: (err) => {
+			toast.error(errorSentence(err, i18n.t('leftovers:sweep.toast.duplicateFailed')))
 		},
 	})
 }

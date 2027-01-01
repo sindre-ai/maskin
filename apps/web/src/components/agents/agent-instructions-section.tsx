@@ -15,6 +15,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useUpdateActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import type { ActorResponse } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import i18n from '@/lib/i18n'
 import { useWorkspace } from '@/lib/workspace-context'
 import { viewerReadOnlyMessage } from '@/lib/workspace-role'
@@ -44,7 +45,14 @@ export function describeDraft(draft: string): string {
 	})
 }
 
-export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
+export function AgentInstructionsSection({
+	agent,
+	title,
+}: {
+	agent: ActorResponse
+	/** The section's heading. The simpler page calls it System prompt. */
+	title?: string
+}) {
 	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const [open, setOpen] = useState(false)
@@ -62,7 +70,7 @@ export function AgentInstructionsSection({ agent }: { agent: ActorResponse }) {
 		<section aria-labelledby="agent-instructions-heading" className="flex flex-col gap-2.5">
 			<AgentSectionHeading
 				id="agent-instructions-heading"
-				title={t('agentInstructions.title')}
+				title={title ?? t('agentInstructions.title')}
 				action={
 					<div className="flex items-center gap-1">
 						<ViewerTooltip>
@@ -160,7 +168,8 @@ export function AgentInstructionsEditModal({ agent, open, onOpenChange }: EditMo
 					toast.success(t('agentInstructions.saved'))
 					onOpenChange(false)
 				},
-				onError: () => toast.error(t('agentInstructions.saveFailed', { name: agent.name })),
+				onError: (err) =>
+					toast.error(errorSentence(err, t('agentInstructions.saveFailed', { name: agent.name }))),
 			},
 		)
 	}

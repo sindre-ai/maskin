@@ -45,7 +45,7 @@ import Testing
 		#expect(MaskinStatus.tokenKey(for: "waiting_for_input") == "blocked")
 	}
 
-	@Test(arguments: ["done", "completed", "succeeded", "paid"]) func doneIsInkNeverGreen(status: String) {
+	@Test(arguments: ["done", "completed", "succeeded", "paid"]) func doneUsesTheDoneTokens(status: String) {
 		let colors = MaskinStatus.colors(for: status)
 		#expect(colors.fg == MaskinColor.doneFg)
 		#expect(colors.bg == MaskinColor.doneBg)

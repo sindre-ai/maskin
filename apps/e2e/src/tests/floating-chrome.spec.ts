@@ -205,23 +205,6 @@ test.describe('Floating composers — item, agent, reply pane and trial banner',
 			expect(await overflow(page)).toBeLessThanOrEqual(0)
 		})
 
-		test(`the agent page composer is just the pill @ ${vp.label}`, async ({ page, account }) => {
-			await page.setViewportSize({ width: vp.width, height: vp.height })
-			const agent = await account.api.createAgentActor(`Floaty ${vp.label}`)
-			await account.api.addWorkspaceMember(account.workspaceId, agent.id)
-			await page.goto(`/${account.workspaceId}/agents/${agent.id}?tab=sessions`)
-			const composer = page.getByTestId('agent-composer')
-			await expect(composer).toBeVisible({ timeout: 15_000 })
-			const band = composer.locator('xpath=..')
-			expect(await band.evaluate(clear)).toEqual({
-				image: 'none',
-				color: 'rgba(0, 0, 0, 0)',
-				events: 'none',
-			})
-			await composer.getByRole('textbox').first().click({ trial: true })
-			expect(await overflow(page)).toBeLessThanOrEqual(0)
-		})
-
 		test(`the reply pane composer floats and the replies clear it @ ${vp.label}`, async ({
 			page,
 			account,

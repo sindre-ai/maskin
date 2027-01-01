@@ -12,6 +12,7 @@ import type {
 	ObjectResponse,
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import i18n from '@/lib/i18n'
 import { statusPhrase } from '@/lib/items-filter-bar'
 import { NO_VALUE_GROUP, getObjectGroupValue } from '@/lib/objects-grouping'
@@ -586,7 +587,7 @@ export function BoardView({
 				},
 				onError: (err) => {
 					removePendingPatch()
-					toast.error(err instanceof Error ? err.message : t('list.board.moveFailed'))
+					toast.error(errorSentence(err, t('list.board.moveFailed')))
 				},
 			},
 		)
@@ -978,9 +979,7 @@ function ColumnLoadMore({
 					})
 					.catch((err) => {
 						setStopped(true)
-						toast.error(
-							err instanceof Error ? err.message : i18n.t('objects:list.board.loadMoreFailed'),
-						)
+						toast.error(errorSentence(err, i18n.t('objects:list.board.loadMoreFailed')))
 					})
 					.finally(() => setIsFetching(false))
 			},

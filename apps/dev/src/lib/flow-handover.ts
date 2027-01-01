@@ -14,8 +14,7 @@ import { openLinks } from './relationship-links'
 export const HANDOVER_IS_TASK_KEY = 'handover_is_task'
 
 /**
- * The development team's mentions always start a run, whatever flow they sit in. By name, as the
- * Developer is found by name in task-session-restart.ts.
+ * The development team's mentions always start a run, whatever flow they sit in. By name.
  */
 export const DEVELOPMENT_TEAM_NAMES: readonly string[] = [
 	'Developer',

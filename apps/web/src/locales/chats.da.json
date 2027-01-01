@@ -29,6 +29,7 @@
 	"answeredQuestionRow.answeredByAt": "Besvaret af {{who}} kl. {{when}}",
 	"answeredQuestionRow.answeredSpoken": "Besvaret: {{question}}, {{answer}}",
 	"answeredQuestionRow.dismissed": "Afvist",
+	"answeredQuestionRow.noLongerNeeded": "Ikke længere nødvendig",
 	"answeredQuestionRow.questionDismissed": "Spørgsmålet blev afvist: {{question}}",
 	"answeredQuestionRow.someone": "nogen",
 	"answeredQuestionRow.you": "dig",

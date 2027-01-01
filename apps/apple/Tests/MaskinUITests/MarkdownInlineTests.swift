@@ -86,6 +86,18 @@ private extension Int { var asCGFloat: CGFloat { CGFloat(self) } }
 		#expect(MarkdownLinkPolicy.decision(for: try #require(URL(string: raw))) == expected)
 	}
 
+	@Test("a chip (GitHub, web address) opens at once; other schemes are still never opened", arguments: [
+		("https://github.com/sindre-ai/maskin/pull/1", MarkdownLinkPolicy.Decision.open),
+		("http://example.com", .open),
+		("https:///nohost", .reject),
+		("javascript:alert(1)", .reject),
+		("maskin://objects/1", .reject),
+		("file:///etc/passwd", .reject),
+	])
+	func chipDecisions(raw: String, expected: MarkdownLinkPolicy.Decision) throws {
+		#expect(MarkdownLinkPolicy.decision(for: try #require(URL(string: raw)), isChip: true) == expected)
+	}
+
 	@Test("hostile links lose their link attribute; safe ones keep it")
 	func stripped() {
 		func hasLink(_ md: String) -> Bool {
@@ -111,6 +123,17 @@ private extension Int { var asCGFloat: CGFloat { CGFloat(self) } }
 	@Test func anAddressOnlyInternalLinkIsShownByName() {
 		#expect(text("see https://maskin.io/ws/objects/abc") == "see Launch video")
 		#expect(text("[https://maskin.io/ws/objects/abc](https://maskin.io/ws/objects/abc) done") == "Launch video done")
+	}
+
+	@Test func theReadOfATextWithAnAppLinkIsRememberedButItsLookIsNot() {
+		let md = "parse-once check [the plan](https://maskin.io/ws/objects/parse-once) now"
+		#expect(!MarkdownInline.ParseCache.remembers(md))
+		let first = MarkdownInline.attributed(md, base: .body, linkInfo: info)
+		#expect(MarkdownInline.ParseCache.remembers(md))
+		#expect(MarkdownInline.attributed(md, base: .body, linkInfo: info) == first)
+		// The look still follows the app's link lookup: the same text with no answer keeps the address.
+		#expect(String(MarkdownInline.attributed(md, base: .body, linkInfo: { _ in nil }).characters).contains("the plan"))
+		#expect(String(first.characters) == "parse-once check the plan now")
 	}
 
 	@Test func aTitledInternalLinkKeepsItsOwnWords() {
@@ -194,5 +217,33 @@ private extension Int { var asCGFloat: CGFloat { CGFloat(self) } }
 	@Test func anAddressWithBracketsStaysOneLink() {
 		let markdown = MarkdownStandaloneLink.chipMarkdown(for: "https://maskin.io/ws/objects/a(b)")
 		#expect(markdown == "[https://maskin.io/ws/objects/a(b)](https://maskin.io/ws/objects/a%28b%29)")
+	}
+
+	@Test func theSameTextTwiceGivesTheSameResult() {
+		let md = "a **bold** word and `code`, call +45 12 34 56 78"
+		let first = MarkdownInline.attributed(md, base: .body)
+		let second = MarkdownInline.attributed(md, base: .body)
+		#expect(first == second)
+		#expect(first.runs.contains { $0.link != nil })
+	}
+
+	@Test func aRememberedResultDoesNotMixUpSurfaces() {
+		let md = "**bold** text"
+		let plain = MarkdownInline.attributed(md, base: .body, onInverse: false)
+		let onInk = MarkdownInline.attributed(md, base: .body, onInverse: true)
+		#expect(String(plain.characters) == String(onInk.characters))
+		// The bold run keeps its own font, so the two surfaces must not share one stored result.
+		#expect(MarkdownInline.attributed(md, base: .body, onInverse: false) == plain)
+		#expect(MarkdownInline.attributed(md, base: .body, onInverse: true) == onInk)
+	}
+
+	@Test func aLinkLookupThatChangesIsNotRemembered() throws {
+		let md = "see [thing](https://maskin.io/ws/objects/cache-probe)"
+		let url = try #require(URL(string: "https://maskin.io/ws/objects/cache-probe"))
+		let before = MarkdownInline.attributed(md, base: .body, linkInfo: { _ in nil })
+		let after = MarkdownInline.attributed(
+			md, base: .body,
+			linkInfo: { $0 == url ? MarkdownLinkInfo(symbol: "scope", kindLabel: "Bet", title: "Probe") : nil })
+		#expect(before != after)
 	}
 }

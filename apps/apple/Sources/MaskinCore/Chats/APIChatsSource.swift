@@ -615,7 +615,8 @@ public struct APIChatsSource: ConversationsAPI, ChatAPI {
 			actionPrompt: row.actionPrompt, startedAt: ChatDates.parse(row.startedAt),
 			completedAt: ChatDates.parse(row.completedAt), durationMs: row.durationMs,
 			outcomeText: SpawnedSession.outcome(from: Self.json(row.result), pill: pill),
-			currentActivity: row.currentActivity, dependsOn: row.depends_on_session_ids)
+			currentActivity: row.currentActivity, dependsOn: row.depends_on_session_ids,
+			awaiting: row.awaiting != nil)
 	}
 
 	private static func json(_ container: (any Encodable)?) -> JSONValue? {
@@ -635,6 +636,31 @@ extension APIChatsSource: ChatFileUploading {
 		guard let largeUploads else { throw ChatsError(L10n.tr("Files this large can't be attached here.")) }
 		return try await LargeFileUploader(transport: largeUploads, workspaceID: workspaceID)
 			.upload(name: name, mimeType: mimeType, fileURL: fileURL, sizeBytes: sizeBytes)
+	}
+
+	public func upload(
+		name: String, mimeType: String, fileURL: URL, sizeBytes: Int, progress: @escaping ChatUploadProgress
+	) async throws -> ChatAttachmentRef {
+		guard FileUploadLimits.needsDirectUpload(sizeBytes: sizeBytes, mimeType: mimeType) else {
+			return try await upload(
+				name: name, mimeType: mimeType, data: try Data(contentsOf: fileURL, options: .mappedIfSafe),
+				progress: progress)
+		}
+		guard let largeUploads else { throw ChatsError(L10n.tr("Files this large can't be attached here.")) }
+		return try await LargeFileUploader(transport: largeUploads, workspaceID: workspaceID)
+			.upload(name: name, mimeType: mimeType, fileURL: fileURL, sizeBytes: sizeBytes, progress: progress)
+	}
+
+	public func upload(name: String, mimeType: String, data: Data, progress: @escaping ChatUploadProgress)
+		async throws -> ChatAttachmentRef
+	{
+		guard let largeUploads else {
+			let ref = try await upload(name: name, mimeType: mimeType, data: data)
+			progress(1)
+			return ref
+		}
+		return try await LargeFileUploader(transport: largeUploads, workspaceID: workspaceID)
+			.uploadInline(name: name, mimeType: mimeType, data: data, progress: progress)
 	}
 
 	public func upload(name: String, mimeType: String, data: Data) async throws -> ChatAttachmentRef {

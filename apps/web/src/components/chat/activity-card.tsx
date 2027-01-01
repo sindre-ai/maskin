@@ -175,7 +175,7 @@ function stepRows(steps: ActivityStep[]): Row[] {
 
 /**
  * A running agent, said once: a plain row in the message column with no box. The agent's avatar
- * (it drifts a little while the agent works, never blinks and has no ring), one muted line, Stop
+ * (it stays still while the agent works, never blinks and has no ring), one muted line, Stop
  * at the right edge and a chevron. The line reads "Working · reading files · 41s", and in a group
  * chat the agent's name stands in for "Working" because several agents can run at once. Open
  * steps sit indented under the line, with no border.
@@ -208,7 +208,7 @@ function WorkingRow({
 	return (
 		<Collapsible open={open} onOpenChange={setOpen} data-testid="message-activity-live">
 			<div className="flex items-center gap-[11px]">
-				<Avatar actorId={turn.actorId} name={name} drift />
+				<Avatar actorId={turn.actorId} name={name} />
 				<CollapsibleTrigger
 					disabled={rows.length === 0}
 					aria-label={
@@ -594,29 +594,20 @@ function StepItem({ row, current, toolAtEnd }: { row: Row; current: boolean; too
 }
 
 /**
- * The agent's avatar with no ring and no label. `drift` is the working row's only motion: a slow
- * 1.5px rise and fall while the agent works (still under reduced motion).
+ * The agent's avatar with no ring and no label. It never moves, working or not.
  */
 function Avatar({
 	actorId,
 	name,
-	drift = false,
 	className,
 }: {
 	actorId: string
 	name: string
-	drift?: boolean
 	className?: string
 }) {
 	const { data: actor } = useActor(actorId)
 	return (
-		<span
-			className={cn(
-				'shrink-0 rounded-full',
-				drift && 'animate-working-drift motion-reduce:animate-none',
-				className,
-			)}
-		>
+		<span className={cn('shrink-0 rounded-full', className)}>
 			<ActorAvatar id={actorId} name={name} type={actor?.type ?? 'agent'} size="md" />
 		</span>
 	)

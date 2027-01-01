@@ -21,6 +21,25 @@ public struct IntentAgent: Codable, Hashable, Sendable, Identifiable {
 	}
 }
 
+/// A decision waiting on the reader, or an open task, as the intents see it. The id is the
+/// object's id, so it is also the deep link target.
+public struct IntentItem: Codable, Hashable, Sendable, Identifiable {
+	public enum Kind: String, Codable, Sendable { case decision, task }
+
+	public var id: String
+	public var kind: Kind
+	public var title: String
+	/// Who asked (a decision) or what state it is in (a task). Never an id.
+	public var subtitle: String?
+
+	public init(id: String, kind: Kind, title: String, subtitle: String? = nil) {
+		self.id = id
+		self.kind = kind
+		self.title = title
+		self.subtitle = subtitle
+	}
+}
+
 /// Whose data a cache entry belongs to.
 public struct IntentScope: Hashable, Sendable {
 	public var actorId: String
@@ -31,17 +50,35 @@ public struct IntentScope: Hashable, Sendable {
 	}
 }
 
-/// What the intents remember between runs so they work offline: the agent list (for the picker)
-/// and which conversation is the direct thread with each agent (so "Ask" can queue a message
-/// without a round trip).
+/// What the intents remember between runs so they work offline: the agent list (for the picker),
+/// which conversation is the direct thread with each agent (so "Ask" can queue a message without
+/// a round trip), and the decisions and tasks Siri and Spotlight can name.
 public struct IntentsMemory: Codable, Sendable, Equatable {
 	public var agents: [IntentAgent] = []
 	/// agent id to the direct conversation with that agent.
 	public var threads: [String: String] = [:]
-	public init(agents: [IntentAgent] = [], threads: [String: String] = [:]) {
+	public var decisions: [IntentItem] = []
+	public var tasks: [IntentItem] = []
+	public init(
+		agents: [IntentAgent] = [], threads: [String: String] = [:], decisions: [IntentItem] = [],
+		tasks: [IntentItem] = []
+	) {
 		self.agents = agents
 		self.threads = threads
+		self.decisions = decisions
+		self.tasks = tasks
 	}
+
+	// Hand-written so a file saved before decisions and tasks existed still decodes.
+	public init(from decoder: any Decoder) throws {
+		let c = try decoder.container(keyedBy: CodingKeys.self)
+		agents = try c.decodeIfPresent([IntentAgent].self, forKey: .agents) ?? []
+		threads = try c.decodeIfPresent([String: String].self, forKey: .threads) ?? [:]
+		decisions = try c.decodeIfPresent([IntentItem].self, forKey: .decisions) ?? []
+		tasks = try c.decodeIfPresent([IntentItem].self, forKey: .tasks) ?? []
+	}
+
+	func items(_ kind: IntentItem.Kind) -> [IntentItem] { kind == .decision ? decisions : tasks }
 }
 
 public protocol IntentsMemoryStoring: Sendable {
@@ -61,6 +98,10 @@ public protocol IntentsBackend: Sendable {
 		agentID: String, title: String, message: String, idempotencyKey: String
 	) async throws -> ConversationSummary
 	func run(agentID: String, prompt: String?, idempotencyKey: String) async throws
+	/// Every decision waiting on the reader, most urgent first (the For You "needs you" rule).
+	func decisions() async throws -> [IntentItem]
+	/// The workspace's open tasks, most recently updated first.
+	func tasks() async throws -> [IntentItem]
 }
 
 /// Puts a message in the durable send queue (the same outbox the Chats screen uses).
@@ -68,9 +109,11 @@ public protocol IntentsMessageQueueing: Sendable {
 	func enqueue(conversationID: String, content: String) async throws
 }
 
-/// Tells Spotlight about the agents. A no-op where CoreSpotlight is unavailable.
+/// Tells Spotlight about the agents, decisions and tasks. A no-op where CoreSpotlight is unavailable.
 public protocol IntentsIndexing: Sendable {
 	func replaceAll(with agents: [IntentAgent], workspaceId: String) async
+	/// Replaces every indexed decision and task with `items`.
+	func replaceItems(with items: [IntentItem]) async
 	func removeAll() async
 }
 
@@ -196,6 +239,68 @@ public struct IntentsService: Sendable {
 		let all = await agents()
 		guard !needle.isEmpty else { return all }
 		return all.filter { $0.name.localizedCaseInsensitiveContains(needle) }
+	}
+
+	// MARK: Decisions and tasks
+
+	/// Cached decisions or tasks first; the network refreshes the cache and the Spotlight index
+	/// when it answers. Signed out: nothing, and the cache and index are wiped.
+	public func items(_ kind: IntentItem.Kind, refresh: Bool = true) async -> [IntentItem] {
+		guard let session = signedIn() else {
+			memory.clear()
+			await index.removeAll()
+			return []
+		}
+		let scope = scope(of: session)
+		let stored = memory.load(scope)
+		if refresh || stored.items(kind).isEmpty {
+			return await refreshItems(stored, session: session, scope: scope).items(kind)
+		}
+		return stored.items(kind)
+	}
+
+	/// The items whose id is in `ids`, in the order asked. Cache first, so a saved Shortcut
+	/// resolves offline; an id the cache does not know (a card that arrived since) triggers one refresh.
+	public func items(_ kind: IntentItem.Kind, ids: [String]) async -> [IntentItem] {
+		var all = await items(kind, refresh: false)
+		if ids.contains(where: { id in !all.contains { $0.id == id } }) { all = await items(kind) }
+		return ids.compactMap { id in all.first { $0.id == id } }
+	}
+
+	public func items(_ kind: IntentItem.Kind, matching query: String) async -> [IntentItem] {
+		let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+		let all = await items(kind)
+		guard !needle.isEmpty else { return all }
+		return all.filter {
+			$0.title.localizedCaseInsensitiveContains(needle)
+				|| ($0.subtitle?.localizedCaseInsensitiveContains(needle) ?? false)
+		}
+	}
+
+	/// Where opening a decision or task goes: its object page. `nil` when signed out.
+	public func objectLink(id: String) -> DeepLink? {
+		guard let session = signedIn(), let workspace = session.workspaceId, DeepLink.isSafeID(id) else {
+			return nil
+		}
+		return .object(workspaceId: workspace, id: id)
+	}
+
+	/// Fetches both lists. One that fails keeps what was cached, so a flaky network never empties
+	/// the picker or the index.
+	private func refreshItems(
+		_ stored: IntentsMemory, session: StoredSession, scope: IntentScope
+	) async -> IntentsMemory {
+		let backend = backend(session)
+		async let decisions = try? backend.decisions()
+		async let tasks = try? backend.tasks()
+		var updated = stored
+		let (freshDecisions, freshTasks) = await (decisions, tasks)
+		if let freshDecisions { updated.decisions = freshDecisions }
+		if let freshTasks { updated.tasks = freshTasks }
+		guard freshDecisions != nil || freshTasks != nil else { return stored }
+		memory.save(updated, for: scope)
+		await index.replaceItems(with: updated.decisions + updated.tasks)
+		return updated
 	}
 
 	// MARK: Ask

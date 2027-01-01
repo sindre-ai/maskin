@@ -7,6 +7,12 @@ import SwiftUI
 struct TagFlowLayout: Layout {
 	var spacing: CGFloat
 
+	/// A chip is offered at most the row's width, so a long tag is cut short with an ellipsis
+	/// (its text has a one line limit) instead of running past the edge of the screen.
+	private static func proposal(width: CGFloat) -> ProposedViewSize {
+		width.isFinite ? ProposedViewSize(width: width, height: nil) : .unspecified
+	}
+
 	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
 		let limit = proposal.width ?? .infinity
 		var x: CGFloat = 0
@@ -14,7 +20,7 @@ struct TagFlowLayout: Layout {
 		var rowHeight: CGFloat = 0
 		var widest: CGFloat = 0
 		for subview in subviews {
-			let size = subview.sizeThatFits(.unspecified)
+			let size = subview.sizeThatFits(Self.proposal(width: limit))
 			if x > 0, x + size.width > limit {
 				y += rowHeight + spacing
 				x = 0
@@ -32,7 +38,7 @@ struct TagFlowLayout: Layout {
 		var y = bounds.minY
 		var rowHeight: CGFloat = 0
 		for subview in subviews {
-			let size = subview.sizeThatFits(.unspecified)
+			let size = subview.sizeThatFits(Self.proposal(width: bounds.width))
 			if x > bounds.minX, x + size.width > bounds.maxX {
 				y += rowHeight + spacing
 				x = bounds.minX

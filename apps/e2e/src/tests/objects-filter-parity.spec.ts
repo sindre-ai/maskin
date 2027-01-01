@@ -42,13 +42,20 @@ test.describe('Objects filter parity (List -> Board)', () => {
 			await expect(page.getByText('Parity EMEA Bet')).toBeVisible({ timeout: 10_000 })
 			await expect(page.getByText('Parity APAC Bet')).toBeVisible()
 
-			// Set the metadata filter in the List view via the Display panel.
+			// Set the metadata filter in the List view from the Filter menu.
 			// The control must be reachable and interactive at every viewport.
-			await page.getByRole('button', { name: /display/i }).click()
+			await page.getByRole('button', { name: 'Filter', exact: true }).click()
+			await page.getByRole('combobox').fill('region')
+			await page.keyboard.press('Enter')
 			const regionFilter = page.getByPlaceholder('Any')
 			await expect(regionFilter).toBeVisible()
 			await regionFilter.fill('emea')
-			await page.keyboard.press('Escape')
+			if (vp.width < 768) {
+				await page.getByRole('button', { name: 'Done' }).click()
+			} else {
+				await page.keyboard.press('Escape')
+				await page.keyboard.press('Escape')
+			}
 
 			// List narrows to the matching bet, and the filter is in the URL.
 			await expect(page.getByText('Parity EMEA Bet')).toBeVisible()

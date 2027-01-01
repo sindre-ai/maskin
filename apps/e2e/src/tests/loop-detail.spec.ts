@@ -60,7 +60,8 @@ test.describe('Loop detail page', () => {
 			await expect(stats.getByText('Closed this month')).toBeVisible()
 			await expect(stats.getByText('Median cycle time')).toBeVisible()
 			await expect(stats.getByText('Asks waiting')).toBeVisible()
-			await expect(stats.getByText('Next fire')).toBeVisible()
+			// Nothing is scheduled (the only trigger is an event), so there is no Next fire tile.
+			await expect(stats.getByText('Next fire')).toHaveCount(0)
 			await expect(page.getByRole('heading', { name: 'How it runs' })).toBeVisible()
 			// AC5 — the utterance input is present on loop detail.
 			await expect(

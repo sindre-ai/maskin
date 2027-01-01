@@ -86,15 +86,16 @@ describe('LinkedObjectCard, page look', () => {
 		expect(container.querySelector('[data-linked-card]')?.className).toContain('border-border')
 	})
 
-	it('says the driver once, in a quiet line above the title, with the type chip in the header row', () => {
+	it('says the owner once, by name alone, in a quiet line above the title, with the type in the header row', () => {
 		useObject.mockReturnValue({ data: insight({ active_session_state: 'running' }) })
 		const { container } = renderCard()
 		const line = container.querySelector('[data-card-properties]') as HTMLElement
-		expect(line).toHaveTextContent('Driver Developer')
-		expect(line).toHaveTextContent('Working now')
+		expect(line).toHaveTextContent('Developer')
+		expect(line).not.toHaveTextContent('Driver')
+		expect(line).toHaveTextContent('Working')
+		expect(line).not.toHaveTextContent('Working now')
 		const title = screen.getByText('File preview looks flat')
 		expect(line.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-		expect(screen.queryAllByText('Developer')).toHaveLength(0)
 		expect(screen.getByText('insight')).toBeInTheDocument()
 	})
 

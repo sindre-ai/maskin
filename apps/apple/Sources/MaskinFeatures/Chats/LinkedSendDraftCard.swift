@@ -141,7 +141,7 @@ struct LinkedSendDraftCard: View {
 	private var head: some View {
 		HStack(alignment: .top, spacing: MaskinSpace.s3) {
 			VStack(alignment: .leading, spacing: MaskinSpace.s3) {
-				LinkedKindChip(text: preview.label)
+				LinkedEyebrow(text: preview.label)
 				VStack(alignment: .leading, spacing: MaskinSpace.s2) {
 					Text(question)
 						.maskinText(.subhead).fontWeight(.semibold)

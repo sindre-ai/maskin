@@ -17,11 +17,14 @@ type StatusBadgeProps = {
 			onClick?: never
 			// Pixel size of the ring (16 in rows, 14 in dense meta).
 			size?: number
+			// Drawn beside the word or inside a name that already says it (a chip): no title, hidden from assistive tech.
+			decorative?: boolean
 	  }
 	| {
 			variant?: Exclude<StatusBadgeVariant, 'ring'>
 			onClick?: () => void
 			size?: never
+			decorative?: never
 	  }
 )
 
@@ -31,6 +34,7 @@ export function StatusBadge({
 	className,
 	variant = 'default',
 	size = 16,
+	decorative = false,
 }: StatusBadgeProps) {
 	// `defaultStatusColor` rather than a literal: statuses are workspace-
 	// configurable, and the old fallback was light text sized for a dark pill.
@@ -49,13 +53,15 @@ export function StatusBadge({
 		const filled =
 			stage === 'define' || stage === 'progress' || stage === 'review' || stage === 'done'
 		return (
+			// biome-ignore lint/a11y/noSvgWithoutTitle: the decorative ring is aria-hidden; otherwise the title is drawn below
 			<svg
 				width={size}
 				height={size}
 				viewBox="0 0 18 18"
 				fill="none"
-				role="img"
-				aria-label={t('shared.status.label', { status: label })}
+				{...(decorative
+					? { 'aria-hidden': true }
+					: { role: 'img', 'aria-label': t('shared.status.label', { status: label }) })}
 				className={cn(
 					'shrink-0',
 					stage === 'blocked'
@@ -66,7 +72,7 @@ export function StatusBadge({
 					className,
 				)}
 			>
-				<title>{statusTitle(status)}</title>
+				{decorative ? null : <title>{statusTitle(status)}</title>}
 				<circle
 					cx="9"
 					cy="9"
@@ -208,6 +214,30 @@ function statusTitle(status: string): string {
 	return i18n.exists(key, { ns: 'shared' })
 		? i18n.t(key, { ns: 'shared' })
 		: capitalize(statusWord(status))
+}
+
+/**
+ * The ring beside its word in plain ink, for a card header: the status is the picture and the
+ * word together, never the colour alone. No pill, no tone.
+ */
+export function StatusRingWord({
+	status,
+	word,
+	className,
+}: {
+	status: string
+	/** A word of its own (a GitHub state) in place of the status label. */
+	word?: string
+	className?: string
+}) {
+	return (
+		<span
+			className={cn('inline-flex shrink-0 items-center gap-1.5 text-xs font-medium', className)}
+		>
+			<StatusBadge status={status} variant="ring" size={14} />
+			<span className="whitespace-nowrap text-foreground">{word ?? statusTitle(status)}</span>
+		</span>
+	)
 }
 
 // Status words are sentence-cased at the point of display ("In review",

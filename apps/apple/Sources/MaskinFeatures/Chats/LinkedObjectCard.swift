@@ -36,7 +36,6 @@ struct LinkedObjectCard: View {
 		_folded = State(initialValue: (defaultFolded && !preview) || (editing && !object.startsOpen))
 	}
 
-	private var colors: MaskinColorPair { MaskinStatus.colors(for: object.status) }
 	private var statusLabel: String { MaskinStatus.sentenceLabel(for: object.status) }
 	private var stacked: Bool { typeSize.isAccessibilitySize }
 
@@ -151,11 +150,7 @@ struct LinkedObjectCard: View {
 	private var topRow: some View {
 		HStack(spacing: MaskinSpace.s5) {
 			tile
-			Text(object.kindLabel.uppercased())
-				.maskinText(.microLabel)
-				.tracking(ChatType.mono11Tracking)
-				.foregroundStyle(MaskinColor.ink4)
-				.lineLimit(1)
+			LinkedEyebrow(text: object.kindLabel)
 			Spacer(minLength: 0)
 			badge
 			// Room for the fold button, which sits above this corner.
@@ -181,69 +176,47 @@ struct LinkedObjectCard: View {
 		}
 	}
 
+	/// The owner row: initials avatar and name, no label, and the Working mark while an agent is on the item.
+	/// Priority and the update time are not on the face.
+	@ViewBuilder
 	private var bottomBlock: some View {
-		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			if let priority = object.priority { fact(label: L10n.tr("Priority"), value: priority) }
-			Rectangle().fill(MaskinSurface.line).frame(height: 1)
-			footer
-		}
-	}
-
-	private var tile: some View {
-		Image(systemName: MaskinObjectType.glyph(for: object.type))
-			.maskinSymbol(MaskinFontSize.t14, weight: .semibold)
-			.foregroundStyle(MaskinColor.ink)
-			.frame(width: MaskinSpace.s13, height: MaskinSpace.s13)
-			.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
-			.accessibilityHidden(true)
-	}
-
-	/// The status in words and a tone, never the tone alone.
-	private var badge: some View {
-		Text(statusLabel)
-			.maskinText(.caption).fontWeight(.semibold)
-			.foregroundStyle(colors.fg)
-			.lineLimit(1)
-			.padding(.horizontal, MaskinSpace.s4)
-			.padding(.vertical, MaskinSpace.s1)
-			.background(colors.bg, in: Capsule())
-	}
-
-	@ViewBuilder
-	private func fact(label: String, value: String) -> some View {
-		let labelText = Text(label).maskinText(.caption).foregroundStyle(MaskinColor.ink5)
-		let valueText = Text(value).maskinText(.caption).foregroundStyle(MaskinColor.ink2).lineLimit(1)
-		if stacked {
-			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				labelText
-				valueText
-			}
-		} else {
-			HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s0) {
-				labelText.frame(width: Self.factLabelWidth, alignment: .leading)
-				valueText
-				Spacer(minLength: 0)
-			}
-		}
-	}
-
-	/// The fixed column the facts' labels sit in.
-	private static let factLabelWidth: CGFloat = 90
-
-	@ViewBuilder
-	private var footer: some View {
 		if stacked {
 			VStack(alignment: .leading, spacing: MaskinSpace.s2) {
 				owner
-				updated
+				working
 			}
 		} else {
 			HStack(spacing: MaskinSpace.s4) {
 				owner
 				Spacer(minLength: 0)
-				updated
+				working
 			}
 		}
+	}
+
+	private var tile: some View {
+		// The type pair, as the web tile; a type with none keeps the neutral tile.
+		let pair = MaskinObjectType.typePair(for: object.type)
+		return Image(systemName: MaskinObjectType.glyph(for: object.type))
+			.maskinSymbol(MaskinFontSize.t14, weight: .semibold)
+			.foregroundStyle(pair?.fg ?? MaskinColor.ink)
+			.frame(width: MaskinSpace.s13, height: MaskinSpace.s13)
+			.background(pair?.bg ?? MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
+			.accessibilityHidden(true)
+	}
+
+	/// The status as the ring and its word in plain ink, never the picture alone.
+	private var badge: some View {
+		HStack(spacing: MaskinSpace.s2) {
+			StatusRing(object.status, size: 14)
+			Text(statusLabel)
+				.maskinText(.caption).fontWeight(.semibold)
+				.foregroundStyle(MaskinColor.ink)
+				.lineLimit(1)
+		}
+		.fixedSize(horizontal: true, vertical: false)
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel("Status \(MaskinStatus.label(for: object.status))")
 	}
 
 	private var owner: some View {
@@ -263,15 +236,10 @@ struct LinkedObjectCard: View {
 		return actorsKnown ? L10n.tr("Unknown") : ""
 	}
 
+	/// The one Working mark, while an agent has a session running on the item.
 	@ViewBuilder
-	private var updated: some View {
-		if let date = object.updatedAt {
-			HStack(spacing: MaskinSpace.s1) {
-				Text("Updated")
-				RelativeTime(date, style: .compact)
-			}
-			.maskinText(.caption).foregroundStyle(MaskinColor.ink5).lineLimit(1)
-		}
+	private var working: some View {
+		if object.isWorking { WorkingMark() }
 	}
 
 	private var foldButton: some View {
@@ -321,7 +289,7 @@ struct LinkedObjectCard: View {
 /// The card for an object that was deleted: dashed, with one line saying so. The lookup cannot tell
 /// deleted from private, and nothing is private inside a workspace, so it never says "private".
 struct LinkedDeletedCard: View {
-	var kind = "object"
+	var kind = "item"
 	var symbol = "trash"
 	/// Replaces "This {kind} was deleted", for a card that says something else (a chat you cannot see).
 	var text: String?

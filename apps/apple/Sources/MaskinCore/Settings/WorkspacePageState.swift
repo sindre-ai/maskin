@@ -7,11 +7,19 @@ public enum PageStateTone: Equatable, Sendable {
 }
 
 public struct PageState: Equatable, Sendable {
+	/// How the trailing word is drawn. A state is a quiet word, with a dot when it is a status; an
+	/// action (Connect) is a small bordered button, so the two never look alike.
+	public enum Style: Equatable, Sendable {
+		case text, status, action
+	}
+
 	public var text: String
 	public var tone: PageStateTone
-	public init(_ text: String, _ tone: PageStateTone) {
+	public var style: Style
+	public init(_ text: String, _ tone: PageStateTone, style: Style = .text) {
 		self.text = text
 		self.tone = tone
+		self.style = style
 	}
 }
 
@@ -23,13 +31,14 @@ public enum WorkspacePageState {
 
 	public static func integration(_ state: ConnectedIntegration.State) -> PageState {
 		switch state {
-		case .connected: PageState(L10n.tr("Connected"), .active)
-		case .needsReconnect, .disconnected: PageState(L10n.tr("Reconnect"), .notice)
-		case .incomplete: PageState(L10n.tr("Finish setup"), .notice)
+		case .connected: PageState(L10n.tr("Connected"), .active, style: .status)
+		// The fix (Reconnect, Finish setup) is a button in Needs attention, once. The row says the state.
+		case .needsReconnect, .disconnected: PageState(L10n.tr("Needs sign-in"), .notice, style: .status)
+		case .incomplete: PageState(L10n.tr("Setup not finished"), .notice, style: .status)
 		}
 	}
 
-	public static var integrationAvailable: PageState { PageState(L10n.tr("Connect"), .plain) }
+	public static var integrationAvailable: PageState { PageState(L10n.tr("Connect"), .plain, style: .action) }
 	public static var integrationConnecting: PageState { PageState(L10n.tr("Connecting"), .muted) }
 
 	/// The line under an integration's name: never a provider id, only a name or a sentence.

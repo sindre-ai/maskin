@@ -7,6 +7,7 @@ import { useActor, useUpdateActor, useUploadActorAvatar } from '@/hooks/use-acto
 import { useWebPush } from '@/hooks/use-web-push'
 import { type ActorResponse, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { ACTOR_DESCRIPTION_MAX_STORED_LENGTH } from '@maskin/shared'
 import { Camera, ChevronRight, Copy } from 'lucide-react'
 import { useRef, useState } from 'react'
@@ -186,8 +187,7 @@ function WorkingPreferences({ actor, workspaceId }: { actor: ActorResponse; work
 					setEditing(false)
 					toast.success(t('home.profile.work.updated'))
 				},
-				onError: (err) =>
-					toast.error(err instanceof ApiError ? err.message : t('home.profile.work.saveFailed')),
+				onError: (err) => toast.error(errorSentence(err, t('home.profile.work.saveFailed'))),
 			},
 		)
 	}

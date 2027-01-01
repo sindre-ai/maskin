@@ -21,6 +21,9 @@ export type DriverWakeReason =
 	| 'new_evidence'
 	| 'floor_reached'
 	| 'nothing_due'
+	// A heartbeat ran because its owner drives something still open (an active bet, a task in
+	// progress), although no person was active and nothing else was due.
+	| 'drives_open_work'
 
 /**
  * changed_something / changed_nothing: the woken run ended and did (not) act on the object.
@@ -43,6 +46,7 @@ export type DriverWakeDropReason =
 	| 'run_already_started'
 	| 'rate_limited'
 	| 'not_admitted'
+	| 'plan_cap'
 	| 'paused'
 	| 'flag_off'
 
@@ -53,6 +57,12 @@ export interface DriverWokenProps {
 	reason: DriverWakeReason
 	outcome: DriverWakeOutcome
 	dropReason?: DriverWakeDropReason
+	/**
+	 * The one object the wake is about, so a wake on a bet can be told from a wake on a task. Left
+	 * out when the wake is about no single object: a heartbeat, or a queued run for many objects.
+	 */
+	objectType?: string | null
+	objectId?: string | null
 }
 
 /**
@@ -69,6 +79,8 @@ export async function trackDriverWoken(p: DriverWokenProps): Promise<void> {
 			reason: p.reason,
 			outcome: p.outcome,
 			drop_reason: p.dropReason ?? null,
+			object_type: p.objectType ?? null,
+			object_id: p.objectId ?? null,
 		})
 	} catch (err) {
 		logger.warn('Failed to emit driver_woken', { reason: p.reason, error: String(err) })

@@ -38,6 +38,7 @@ import {
 import type { MemberResponse, PendingInviteListItem } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { personMessageLink } from '@/lib/person-message-link'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -84,7 +85,7 @@ function MembersPage() {
 			await resendInvite.mutateAsync(invite.id)
 			toast.success(t('access.members.resent', { email: invite.email }))
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : t('access.members.resendFailed'))
+			toast.error(errorSentence(err, t('access.members.resendFailed')))
 		}
 	}
 

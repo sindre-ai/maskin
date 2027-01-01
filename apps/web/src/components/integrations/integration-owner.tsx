@@ -19,7 +19,7 @@ const NONE = 'no-owner'
 
 /**
  * The one agent that owns an integration, on its Settings card. Same edit rule as the access
- * editor: whoever connected it, or a workspace admin or owner. Behind integration-owner-card.
+ * editor: whoever connected it, or a workspace admin or owner.
  */
 export function IntegrationOwner({
 	integration,

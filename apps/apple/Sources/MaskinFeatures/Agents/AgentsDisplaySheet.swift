@@ -14,7 +14,7 @@ struct AgentsDisplaySheet: View {
 
 	var body: some View {
 		DisplaySheet(canReset: display.isCustomized, onReset: { display.reset() }) {
-			DisplaySection(title: L10n.tr("Ordering"), showsDivider: false) {
+			DisplaySection(showsDivider: false) {
 				DisplayChoice(
 					label: L10n.tr("Sort by"), options: AgentsSort.allCases.map { ($0, $0.title) }, selection: $display.sort)
 				DisplayChoice(
@@ -22,12 +22,12 @@ struct AgentsDisplaySheet: View {
 					options: [(false, Self.orderLabels(for: display.sort).natural), (true, Self.orderLabels(for: display.sort).reversed)],
 					selection: $display.reversed)
 			}
-			DisplaySection(title: L10n.tr("Grouping")) {
+			DisplaySection() {
 				DisplayChoice(
 					label: L10n.tr("Group by"), options: AgentsGrouping.allCases.map { ($0, $0.title) },
 					selection: $display.grouping)
 			}
-			DisplaySection(title: L10n.tr("Filters")) {
+			DisplaySection() {
 				DisplayChoice(
 					label: L10n.tr("Status"), options: Self.statusOptions, selection: $display.status)
 				let teams = store.teamChips()
@@ -38,7 +38,7 @@ struct AgentsDisplaySheet: View {
 						selection: $display.team)
 				}
 			}
-			DisplaySection(title: L10n.tr("Properties")) {
+			DisplaySection() {
 				DisplayToggles(
 					label: L10n.tr("Show"),
 					items: [

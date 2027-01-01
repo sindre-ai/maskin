@@ -85,19 +85,13 @@ struct ChatThreadView: View {
 	/// The thread open on top of this chat (a pushed screen).
 	@State private var threadRoute: ThreadRoute?
 	@State private var showingLinked = false
-	/// Threads for this chat: the list sheet, and the thread pushed inside it.
-	@State private var showingThreads = false
-	@State private var listThreadRoute: ThreadRoute?
 	@State private var selectingText: ChatMessage?
 	/// Tells a reply that arrived after the thread opened from the history it opened with.
 	@State private var handsFreeTracker = HandsFreeTracker()
 	/// A sent message waits out its Undo window here (undo send).
 	@State private var undoSend = UndoSendHold()
-	/// Threads in this chat with replies the person has not seen: the header button's dot.
-	private var unreadThreads: Int {
-		guard let conversations else { return 0 }
-		return ThreadStateText.unreadThreadCount(conversations.threads, conversationID: store.conversationID)
-	}
+	/// Keeps the reader's place when a GitHub chip above the screen turns into a taller card.
+	@State private var positionHolder = ChatPositionHolder()
 	private var failedCount: Int { store.messages.filter(\.isFailed).count }
 
 	private static let bottomID = "thread-bottom"
@@ -120,13 +114,8 @@ struct ChatThreadView: View {
 	private var isNearBottom: Bool { distanceFromBottom <= JumpToLatest.showAfterDistance }
 	private var flow: ChatFlowContext? { store.flowContext }
 	private var presences: [(agent: ChatParticipant, presence: ChatAgentPresence)] { store.presences() }
-	/// An agent is typing, streaming or working: the composer shows Stop.
+	/// An agent is typing, streaming or working: the composer's one trailing slot shows Stop (spec P).
 	private var busy: Bool { !presences.isEmpty }
-	/// Stop in the box. Stop sits on the one working row, so the box keeps it only for an agent that
-	/// is streaming its reply, which has no row.
-	private var composerBusy: Bool {
-		presences.contains { store.liveReplyDraft(for: $0.agent.id) != nil }
-	}
 
 	/// The other party of a direct chat; nil for a group.
 	private var counterpart: ChatParticipant? {
@@ -174,7 +163,7 @@ struct ChatThreadView: View {
 		guard store.awaitingReplySince == nil else { return [] }
 		return QuickReplyRules.suggestions(
 			latest: store.messages.last, currentActorID: store.currentActorID,
-			composerEmpty: composer.text.isEmpty && composer.attachments.isEmpty, somebodyTyping: busy)
+			composerEmpty: !composer.hasText && composer.attachments.isEmpty, somebodyTyping: busy)
 	}
 
 	/// A flow's conversation: the Team room. Its composer has Go live in place of the mic. Groups use
@@ -274,22 +263,6 @@ struct ChatThreadView: View {
 					}
 					.presentationDetents([.large])
 				}
-				.sheet(isPresented: $showingThreads) {
-					NavigationStack {
-						if let conversations {
-							ChatThreadsListScreen(
-								store: conversations, conversationID: store.conversationID, chatTitle: store.title
-							) { item in
-								if let rootID = item.root.serverID { listThreadRoute = ThreadRoute(rootID: rootID) }
-							}
-							.toolbar {
-								ToolbarItem(placement: .confirmationAction) { Button("Done") { showingThreads = false } }
-							}
-							.navigationDestination(item: $listThreadRoute) { route in threadDestination(route) }
-						}
-					}
-					.presentationDetents([.large])
-				}
 				.task { if let conversations { await conversations.refreshThreads() } }
 				.linkedItems(runtime)
 				.sheet(item: $caughtSecret) { caught in
@@ -330,54 +303,53 @@ struct ChatThreadView: View {
 		return nil
 	}
 
+	private var navTitleTap: ThreadNav.TitleTap {
+		ThreadNav.titleTap(
+			canOpenFlow: flow != nil && onOpenFlow != nil, counterpart: counterpart, canOpenAgent: runtime != nil)
+	}
+
+	private var navTitleAction: () -> Void {
+		switch navTitleTap {
+		case .openFlow, .openAgent: titleAction ?? {}
+		case .people: onShowParticipants
+		case .rename:
+			{
+				newTitle = store.title
+				renaming = true
+			}
+		}
+	}
+
+	private var navTitleHint: String {
+		switch navTitleTap {
+		case .openFlow: L10n.tr("Opens the flow")
+		case .openAgent: L10n.tr("Opens the agent page")
+		case .people: L10n.tr("Opens People")
+		case .rename: L10n.tr("Renames the chat")
+		}
+	}
+
 	@ToolbarContentBuilder
 	private var toolbarContent: some ToolbarContent {
 		ToolbarItem(placement: .principal) {
-			// The people's pictures sit beside the name, not in the button capsule on the right.
-			HStack(spacing: MaskinSpace.s5) {
-				if !memberStack.isEmpty {
-					if ThreadNav.showsMemberStack(participants: store.participants, flow: flow) {
-						Button(action: onShowParticipants) {
-							ThreadNavAvatars(participants: memberStack, leadID: flow?.leadID, limit: flow == nil ? 4 : 3)
-						}
-						.buttonStyle(.maskinPressed)
-						.accessibilityHint("Opens People")
-					} else {
-						ThreadNavAvatars(participants: Array(memberStack.prefix(1)), leadID: nil, limit: 1)
-					}
-				}
-				VStack(spacing: 0) {
-					ThreadNavTitle(
-						title: navTitle,
-						pinned: conversations?.conversation(id: store.conversationID)?.pinned ?? false,
-						onTap: titleAction ?? {
-							newTitle = store.title
-							renaming = true
-						},
-						hint: titleAction == nil ? L10n.tr("Renames the chat") : nil)
-					ThreadMetaLine(
-						people: ThreadNav.peopleLine(
-							participants: store.participants, currentActorID: store.currentActorID),
-						status: navStatus, onPeople: onShowParticipants)
-				}
+			// The title and the people line get the whole width: no pictures beside them. People opens
+			// from the people line and from the menu.
+			// The name is a 44pt target (text at the top); the people line sits over its lower part.
+			ZStack(alignment: .bottom) {
+				ThreadNavTitle(
+					title: navTitle,
+					pinned: conversations?.conversation(id: store.conversationID)?.pinned ?? false,
+					onTap: navTitleAction, hint: navTitleHint, tapHeight: MaskinSpace.touchMin)
+				ThreadMetaLine(
+					people: ThreadNav.peopleLine(
+						participants: store.participants, currentActorID: store.currentActorID),
+					status: navStatus, onPeople: onShowParticipants)
 			}
+			.frame(height: MaskinSpace.touchMin)
 		}
 		// One group so iOS keeps everything in the bar instead of folding into a "More" overflow.
 		ToolbarItemGroup(placement: .primaryAction) {
-			if conversations != nil {
-				Button { showingThreads = true } label: {
-					Image(systemName: "bubble.left.and.text.bubble.right")
-						.foregroundStyle(MaskinColor.ink)
-						// A dot, not a number, when any thread in this chat has replies you have not seen.
-						.overlay(alignment: .topTrailing) {
-							if unreadThreads > 0 {
-								Circle().fill(MaskinColor.sigInk).frame(width: MaskinSpace.s3, height: MaskinSpace.s3)
-									.offset(x: MaskinSpace.s2, y: -MaskinSpace.s2)
-							}
-						}
-				}
-				.accessibilityLabel(ThreadStateText.headerLabel(unreadThreads: unreadThreads))
-			}
+			// The workspace-wide Agents screen opens from the Chats list, not from inside a chat.
 			Menu {
 				// The bar holds only this menu and Live (v3); what used to sit beside them lives here.
 				Button { showingLinked = true } label: {
@@ -441,23 +413,6 @@ struct ChatThreadView: View {
 					}
 					.accessibilityValue(linkedEntries.isEmpty ? "" : L10n.tr("{{count}} linked items", ["count": String(linkedEntries.count)]))
 			}
-			// The iOS prototype keeps Live in the header; the composer keeps the mic for dictation.
-			if let lead = liveLead, !isRoom, call == nil {
-				Button {
-					liveMeeting.present(.thread(chat: store, lead: lead))
-				} label: {
-					// The primary action of the bar: a filled inverse disc, like the profile avatar.
-					Image(systemName: "waveform")
-						.maskinSymbol(16, weight: .semibold)
-						.foregroundStyle(MaskinSurface.onNavInk)
-						.frame(width: MaskinSpace.s14 + MaskinSpace.s2, height: MaskinSpace.s14 + MaskinSpace.s2)
-						.background(Circle().fill(MaskinSurface.navInk))
-						.frame(minWidth: MaskinSpace.touchMin, minHeight: MaskinSpace.touchMin)
-						.contentShape(Circle())
-						.accessibilityLabel("Live")
-				}
-				.buttonStyle(.plain)
-			}
 		}
 	}
 
@@ -515,13 +470,6 @@ struct ChatThreadView: View {
 		return DeepLink.chat(workspaceId: workspaceID, id: store.conversationID).universalURL()
 	}
 
-	/// Members for the nav stack: in a flow the lead first, then the rest; in a group, everyone else.
-	private var memberStack: [ChatParticipant] {
-		let others = store.participants.filter { $0.id != store.currentActorID }
-		guard let leadID = flow?.leadID, let lead = others.first(where: { $0.id == leadID }) else { return others }
-		return [lead] + others.filter { $0.id != leadID }
-	}
-
 	// MARK: Content
 
 	/// The thread plus its observers (kept apart so `body` type-checks quickly).
@@ -530,8 +478,9 @@ struct ChatThreadView: View {
 			.onChange(of: store.messages.count) { _, _ in buzzOnNewReplies() }
 			.onChange(of: store.messages.last?.id) { _, _ in buzzOnNewReplies() }
 			.onChange(of: store.phase) { _, _ in primeReplyTracker() }
-			// Typing means the reader is done listening.
-			.onChange(of: composer.text) { _, text in if !text.isEmpty { SpeechReader.shared.stop() } }
+			// Typing means the reader is done listening. A small view of its own reads the text, so a
+			// keystroke re-evaluates it and not the whole thread.
+			.background(TypingStopsSpeech(composer: composer))
 			// A message that could not be sent is worth a buzz: it is easy to miss otherwise.
 			.onChange(of: failedCount) { old, new in
 				if new > old { MaskinHaptics.play(.error) }
@@ -638,8 +587,10 @@ struct ChatThreadView: View {
 					// Readable measure on iPad and Mac; full width on iPhone.
 					.frame(maxWidth: Self.maxReadableWidth)
 					.frame(maxWidth: .infinity)
+					.environment(\.chatPositionHolder, positionHolder)
 			}
 			.defaultScrollAnchor(.bottom)
+			.holdingPosition(positionHolder)
 			.opacity(revealed ? 1 : 0)
 			.overlay {
 				if !revealed && slowOpen { ThreadSkeleton().allowsHitTesting(false).transition(.opacity) }
@@ -647,6 +598,7 @@ struct ChatThreadView: View {
 			.animation(.easeOut(duration: MaskinDuration.d180), value: revealed)
 			.onAppear {
 				viewportHeight = geometry.size.height
+				installPositionHold(proxy)
 				settleOpen(proxy)
 			}
 			.onChange(of: geometry.size.height) { _, height in viewportHeight = height }
@@ -857,7 +809,9 @@ struct ChatThreadView: View {
 			model: composer,
 			config: MaskinComposerConfig(
 				variant: .floating, placeholder: placeholder, showsMic: !isRoom,
-				goLive: isRoom ? liveLead.map { lead in { liveMeeting.present(.thread(chat: store, lead: lead)) } } : nil,
+				// Live is a black disc beside dictation in a chat with an agent to call (none while a call runs).
+				// A flow room has no dictation and keeps Live as the + menu's "Live conversation" row.
+				goLive: (isRoom || call == nil) ? liveLead.map { lead in { liveMeeting.present(.thread(chat: store, lead: lead)) } } : nil,
 				suggestions: { query in
 					MentionTrigger.candidates(
 						query: query, participants: store.participants, workspace: store.workspaceActors,
@@ -866,26 +820,14 @@ struct ChatThreadView: View {
 				inConversation: Set(store.participants.map(\.id)),
 				roster: runtime?.mentionRoster()?.roster,
 				onFocusChange: { focused in if focused { quickRepliesHidden = false } },
-				slash: slashSource, replyLine: replyLine, offersExpand: true),
-			busy: composerBusy,
+				slash: slashSource, offersExpand: true, liveAsDisc: !isRoom),
+			busy: busy,
 			onStop: {
 				trackStop()
 				Task { await store.stopLiveSessions() }
 			},
 			onSend: send
 		)
-	}
-
-	/// The line under the box that says who will reply: the server's wake rule, read from the
-	/// loaded chat. Nil while older pages that could change the answer are not loaded.
-	private var replyLine: String? {
-		let real = store.messages.filter { $0.kind == "message" }
-		let lastOther = real.last { $0.actorID != store.currentActorID }
-		return ReplyCue.line(
-			selfID: store.currentActorID, participants: store.participants, tagged: composer.mentions,
-			lastOther: lastOther.map { ReplyCue.Speaker(id: $0.actorID, kind: $0.author) },
-			isFirstMessage: real.isEmpty && !store.hasEarlier,
-			historyComplete: lastOther != nil || !store.hasEarlier)
 	}
 
 	/// Stop was pressed: one `chat_stop_clicked` per run that is about to be stopped, carrying whether
@@ -1086,6 +1028,21 @@ struct ChatThreadView: View {
 	/// Live steps across running sessions: changes whenever the activity card gains a line.
 	private var liveStepCount: Int {
 		store.liveSessions().reduce(0) { $0 + (store.trace?.liveTurn(sessionID: $1.id)?.steps.count ?? 0) }
+	}
+
+	/// Tells the position holder where the reader is and how to keep them there. The closures read live state, so
+	/// they are installed once.
+	private func installPositionHold(_ proxy: ScrollViewProxy) {
+		positionHolder.isPinnedToBottom = { distanceFromBottom < MaskinSpace.touchMin }
+		// Until the opening position is chosen the thread scrolls itself.
+		positionHolder.isOpening = { !revealed }
+		positionHolder.keepAtBottom = {
+			// Next turn, once the row has its new height; not animated, so nothing is seen to move.
+			Task { @MainActor in
+				await Task.yield()
+				proxy.scrollTo(Self.bottomID, anchor: .bottom)
+			}
+		}
 	}
 
 	private func scrollToBottom(_ proxy: ScrollViewProxy) {
@@ -1297,7 +1254,7 @@ struct ThreadTranscript: View {
 	/// the same way the inline card was.
 	private func waitingCard(_ asked: WaitingAsk) -> some View {
 		WaitingForYouCard(
-			agent: asked.agent, question: asked.question,
+			agent: asked.agent, question: asked.question, status: store.cardStatus(for: asked.question.serverID),
 			onAnswer: { picks in answerQuestion(asked.question, picks) },
 			onDismiss: { _ = store.dismiss(question: asked.question) })
 	}
@@ -1408,7 +1365,7 @@ struct ThreadTranscript: View {
 	) -> some View {
 		switch item {
 		case .daySeparator(let day):
-			ThreadDivider(label: ThreadLayout.dayLabel(day, now: now).uppercased())
+			ThreadDivider(label: ThreadLayout.dayLabel(day, now: now))
 		case .system(let message):
 			SystemLine(message: message)
 		case .unreadDivider(let count):
@@ -1438,6 +1395,7 @@ struct ThreadTranscript: View {
 				},
 				questionAnswers: message.serverID.flatMap { answers[$0] },
 				questionNote: message.serverID.flatMap { store.questionNoteIndex[$0] },
+				questionStatus: message.questions.isEmpty ? .none : store.cardStatus(for: message.serverID),
 				questionOnCard: message.serverID.map { questionsOnCard.contains($0) } ?? false,
 				sendStatus: statusIDs.contains(message.id) ? MessageSendStatus.of(message, readBy: store.readBy(message)) : nil,
 				messageOverride: store.override(for: message.id), isPinned: store.isPinned(message),
@@ -1641,5 +1599,16 @@ extension View {
 		} else {
 			simultaneousGesture(DragGesture(minimumDistance: MaskinSpace.s4).onChanged { _ in action() })
 		}
+	}
+}
+
+/// Stops read-aloud when the composer gets text. Reads `composer.text` here, in a view of its own,
+/// so typing does not invalidate `ChatThreadView`.
+private struct TypingStopsSpeech: View {
+	let composer: ChatComposerModel
+
+	var body: some View {
+		Color.clear
+			.onChange(of: composer.text) { _, text in if !text.isEmpty { SpeechReader.shared.stop() } }
 	}
 }

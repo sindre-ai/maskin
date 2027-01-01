@@ -13,30 +13,6 @@ public enum SettingsRowRules {
 		return availability != .unavailable || isEnabled
 	}
 
-	/// Footer under the App lock switch: how it unlocks and when it locks.
-	public static func appLockFooter(_ availability: AppLockAvailability, delay: AppLockDelay = .default)
-		-> String
-	{
-		switch availability {
-		case .biometric(let name):
-			let slots = ["name": name, "delay": delay.label]
-			return delay == .immediately
-				? L10n.tr(
-					"Unlock with {{name}} or your device passcode. Maskin locks when you open it, and as soon as you leave it.",
-					slots)
-				: L10n.tr(
-					"Unlock with {{name}} or your device passcode. Maskin locks when you open it, and after {{delay}} in the background.",
-					slots)
-		case .passcodeOnly, .unavailable:
-			return delay == .immediately
-				? L10n.tr(
-					"Unlock with your device passcode. Maskin locks when you open it, and as soon as you leave it.")
-				: L10n.tr(
-					"Unlock with your device passcode. Maskin locks when you open it, and after {{delay}} in the background.",
-					["delay": delay.label])
-		}
-	}
-
 	/// The figure or word beside a hub row. Nil shows nothing: a figure appears only when it is known.
 	@MainActor
 	public static func hubDetail(
@@ -49,7 +25,6 @@ public enum SettingsRowRules {
 		case .members: SettingsCountsStore.detail(counts?.members)
 		case .integrations: counts?.integrationsDetail
 		case .triggers: SettingsCountsStore.detail(counts?.triggers)
-		case .files: SettingsCountsStore.detail(counts?.files)
 		case .skills: SettingsCountsStore.detail(counts?.skills)
 		case .objectTypes: SettingsCountsStore.detail(counts?.itemTypes)
 		default: nil
@@ -76,10 +51,9 @@ public enum SettingsRowRules {
 	/// The footnote under the Members rows.
 	public static func membersFootnote(canAdd: Bool) -> String {
 		if canAdd {
-			return L10n.tr(
-				"Tap an agent to see what it is doing or pause it. To add someone, ask them for the ID on their profile.")
+			return L10n.tr("To add someone, ask them for the ID on their profile.")
 		}
-		return L10n.tr("Tap an agent to see what it is doing. Only owners and admins can add people.")
+		return L10n.tr("Only owners and admins can add people.")
 	}
 
 	/// Add someone by ID is the main button unless Invite people is on the page, which then leads.

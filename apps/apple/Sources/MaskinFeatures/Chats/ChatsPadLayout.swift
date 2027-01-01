@@ -41,6 +41,9 @@ struct ChatsListHeader: View {
 	let displayActive: Bool
 	let onDisplay: () -> Void
 	let onNew: () -> Void
+	/// The new-chat button says "New chat" beside its plus while the list is wide enough for it (landscape);
+	/// the narrower portrait list keeps the plus alone.
+	var labelledNew = false
 
 	var body: some View {
 		HStack(spacing: MaskinSpace.s5) {
@@ -79,7 +82,22 @@ struct ChatsListHeader: View {
 			.frame(height: MaskinSpace.touchMin)
 			.maskinGlassCapsule(interactive: true)
 			Button(action: onNew) {
-				ShellInkCircle(symbol: "plus", label: L10n.tr("New conversation"), filled: true)
+				if labelledNew {
+					HStack(spacing: MaskinSpace.s3) {
+						Image(systemName: "plus").maskinSymbol(MaskinFontSize.t16, weight: .semibold)
+						Text("New chat")
+							.font(MaskinTypeface.sans(MaskinFontSize.t15, weight: .semibold, relativeTo: .subheadline))
+							.lineLimit(1)
+					}
+					.foregroundStyle(MaskinSurface.onInverse)
+					.padding(.horizontal, MaskinSpace.s8)
+					.frame(height: MaskinSpace.touchMin)
+					.background(MaskinSurface.inverse, in: Capsule())
+					.contentShape(Capsule())
+					.accessibilityLabel("New chat")
+				} else {
+					ShellInkCircle(symbol: "plus", label: L10n.tr("New chat"), filled: true)
+				}
 			}
 			.buttonStyle(.plain)
 		}

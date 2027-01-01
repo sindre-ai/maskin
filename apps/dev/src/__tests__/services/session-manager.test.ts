@@ -156,6 +156,8 @@ vi.mock('../../lib/integrations/providers/github/auth', () => ({
 vi.mock('../../services/chat-drives', () => ({
 	buildChatDrivesBlock: vi.fn().mockResolvedValue(''),
 	saveChatDrives: vi.fn().mockResolvedValue(undefined),
+	buildRunDrivesBlock: vi.fn().mockResolvedValue(''),
+	saveRunDrives: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('../../services/workspace-briefing', () => ({
@@ -214,6 +216,7 @@ vi.mock('../../lib/session-made-change', () => ({
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { StorageProvider } from '@maskin/storage'
+import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { listAgentAccess } from '../../lib/integrations/agent-access'
 import { getProvider } from '../../lib/integrations/registry'
 import {
@@ -1531,6 +1534,173 @@ describe('SessionManager', () => {
 			expect(spec.env).not.toHaveProperty('MASKIN_TRIGGERING_EVENT_ID')
 			const stamped = JSON.parse(spec.env.AGENT_MCP_JSON as string)
 			expect(stamped.mcpServers.maskin.headers).not.toHaveProperty('X-Maskin-Triggering-Event-Id')
+		})
+
+		it('puts WORK_ITEM_ID in the container env when the session carries an attempt, and leaves it out otherwise', async () => {
+			const withItem = buildSession({
+				status: 'pending',
+				interactive: false,
+				config: {},
+				workItemId: '11111111-1111-4111-8111-111111111111',
+			})
+			mockResults.selectQueue = [
+				[buildTestAgent(withItem.actorId)],
+				[buildTestWorkspace(withItem.workspaceId)],
+				[],
+			]
+			const specWith = await manager.buildLaunchSpec(
+				withItem as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+			)
+			expect(specWith.env.WORK_ITEM_ID).toBe('11111111-1111-4111-8111-111111111111')
+
+			const without = buildSession({ status: 'pending', interactive: false, config: {} })
+			mockResults.selectQueue = [
+				[buildTestAgent(without.actorId)],
+				[buildTestWorkspace(without.workspaceId)],
+				[],
+			]
+			const specWithout = await manager.buildLaunchSpec(
+				without as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+			)
+			expect(specWithout.env).not.toHaveProperty('WORK_ITEM_ID')
+		})
+	})
+
+	describe('buildLaunchSpec() — hidden saved keys', () => {
+		// Fake values only, built at runtime so no token-shaped literal sits in the repo.
+		const KEY_NAME = 'KEYCHAIN_BYO_APIKEY_FAKE'
+		const NO_SITES_NAME = 'KEYCHAIN_BYO_APIKEY_NOSITES'
+		const REAL = `fake-real-${'k'.repeat(24)}`
+		const REAL_NO_SITES = `fake-nosites-${'n'.repeat(24)}`
+		const agentToolsMcp = {
+			vendor: {
+				type: 'http',
+				url: 'https://mcp.vendor.example.com/mcp',
+				headers: { Authorization: `Bearer \${${KEY_NAME}}` },
+			},
+		}
+
+		function stubKeychain() {
+			vi.spyOn(
+				manager as unknown as { buildKeychainEnv: (...a: unknown[]) => Promise<unknown> },
+				'buildKeychainEnv',
+			).mockImplementation(async (_session, meta) => {
+				const m = meta as Map<string, unknown>
+				m.set(KEY_NAME, {
+					provider: 'custom',
+					config: { allowed_sites: ['api.vendor.example.com'] },
+				})
+				m.set(NO_SITES_NAME, { provider: 'custom', config: {} })
+				return { [KEY_NAME]: REAL, [NO_SITES_NAME]: REAL_NO_SITES }
+			})
+		}
+
+		async function launch(existing?: ReturnType<typeof buildSession>) {
+			const session =
+				existing ?? buildSession({ status: 'pending', interactive: false, config: {} })
+			mockResults.selectQueue = [
+				[
+					{
+						id: session.actorId,
+						type: 'agent' as const,
+						systemPrompt: 'You are a helpful AI agent.',
+						llmProvider: null,
+						llmConfig: null,
+						apiKey: 'ank_test_agent_key',
+						tools: { mcpServers: agentToolsMcp },
+					},
+				],
+				[
+					{
+						id: session.workspaceId,
+						enterpriseGranted: true,
+						settings: LAUNCHABLE_WS_SETTINGS,
+					},
+				],
+				[],
+			]
+			return {
+				session,
+				spec: await manager.buildLaunchSpec(
+					session as unknown as Parameters<typeof manager.buildLaunchSpec>[0],
+				),
+			}
+		}
+
+		afterEach(() => {
+			// biome-ignore lint/performance/noDelete: assigning undefined coerces to the string "undefined" in Node.js
+			delete process.env.FF_WORKSPACE_FEATURES
+			_resetFeatureFlagConfig()
+		})
+
+		it('with the switch off, a launch is exactly as before: real keys in the env, no secrets', async () => {
+			_resetFeatureFlagConfig()
+			stubKeychain()
+			const { spec } = await launch()
+			expect(spec.secrets).toEqual([])
+			expect(spec.env[KEY_NAME]).toBe(REAL)
+			expect(spec.env[NO_SITES_NAME]).toBe(REAL_NO_SITES)
+			// The tool server still names the key by its variable, which envsubst fills in the box.
+			expect(spec.env.AGENT_MCP_JSON).toContain(`\${${KEY_NAME}}`)
+		})
+
+		it('with the switch on, a key with sites is a secret and no real value is left in the env', async () => {
+			stubKeychain()
+			_resetFeatureFlagConfig()
+			const { session, spec: off } = await launch()
+			// The switch is per workspace: turn it on for this session's workspace and launch again.
+			process.env.FF_WORKSPACE_FEATURES = `${session.workspaceId}:hidden-saved-keys`
+			_resetFeatureFlagConfig()
+			const { spec: on } = await launch(session)
+			expect(off.secrets).toEqual([])
+			expect(on.secrets).toEqual([
+				{ name: KEY_NAME, value: REAL, hosts: ['api.vendor.example.com'] },
+			])
+			expect(on.env).not.toHaveProperty(KEY_NAME)
+			// Not in any env value either, the tool server config included.
+			expect(JSON.stringify(on.env)).not.toContain(REAL)
+			// A key with no sites keeps working as before.
+			expect(on.env[NO_SITES_NAME]).toBe(REAL_NO_SITES)
+			// The tool server config is unchanged: envsubst puts the stand-in in the file.
+			expect(on.env.AGENT_MCP_JSON).toBe(off.env.AGENT_MCP_JSON)
+		})
+
+		it('with the switch on and an https Maskin address, the session key is a secret for that host only', async () => {
+			stubKeychain()
+			vi.stubEnv('MASKIN_BACKEND_URL', 'https://api.maskin.example.com')
+			_resetFeatureFlagConfig()
+			const { session, spec: off } = await launch()
+			const realKey = off.env.MASKIN_API_KEY
+			expect(realKey).toBeTruthy()
+			process.env.FF_WORKSPACE_FEATURES = `${session.workspaceId}:hidden-saved-keys`
+			_resetFeatureFlagConfig()
+			const { spec: on } = await launch(session)
+			try {
+				const maskin = on.secrets?.find((x) => x.name === 'MASKIN_API_KEY')
+				expect(maskin?.hosts).toEqual(['api.maskin.example.com'])
+				expect(on.env).not.toHaveProperty('MASKIN_API_KEY')
+				// The tool server config still names it by variable: envsubst writes the stand-in.
+				expect(on.env.AGENT_MCP_JSON).toBe(off.env.AGENT_MCP_JSON)
+				expect(JSON.stringify(on.env)).not.toContain(maskin?.value as string)
+			} finally {
+				vi.unstubAllEnvs()
+			}
+		})
+
+		it('with the switch on and a plain-http Maskin address, the session key stays as it is today', async () => {
+			stubKeychain()
+			vi.stubEnv('MASKIN_BACKEND_URL', 'http://host.docker.internal:3000')
+			_resetFeatureFlagConfig()
+			const { session } = await launch()
+			process.env.FF_WORKSPACE_FEATURES = `${session.workspaceId}:hidden-saved-keys`
+			_resetFeatureFlagConfig()
+			try {
+				const { spec: on } = await launch(session)
+				expect(on.env.MASKIN_API_KEY).toBeTruthy()
+				expect(on.secrets?.map((x) => x.name)).not.toContain('MASKIN_API_KEY')
+			} finally {
+				vi.unstubAllEnvs()
+			}
 		})
 	})
 

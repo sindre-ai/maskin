@@ -108,14 +108,18 @@ public struct ActorAvatar: View {
 	private let size: CGFloat
 	private let seed: String
 	private let mood: AgentMood
+	private let shapeOverride: AgentShape?
 
 	/// - Parameters:
+	///   - shape: the plate's shape. Leave it out for the rounded square every actor has; the chat list
+	///     passes a circle for people so they read apart from agents.
 	///   - seed: stable id for colour selection (defaults to the name).
 	///   - working: show the Patina "agent is running" ring.
 	public init(
 		name: String, kind: Kind = .human, size: CGFloat = MaskinSpace.s12 + MaskinSpace.s3 + MaskinSpace.s3,
-		seed: String? = nil, working: Bool = false, mood: AgentMood? = nil
+		seed: String? = nil, working: Bool = false, mood: AgentMood? = nil, shape: AgentShape? = nil
 	) {
+		self.shapeOverride = shape
 		self.name = name
 		self.kind = kind
 		self.size = size
@@ -133,14 +137,11 @@ public struct ActorAvatar: View {
 		}
 	}
 
-	/// Every actor is a rounded square in v3. (`ActorIdentity.agentShape` stays for callers that want
-	/// the old per-agent geometry.)
-	private var shape: AgentShape { .roundedSquare }
+	/// Every actor is a rounded square in v3, unless the caller asks for another shape.
+	/// (`ActorIdentity.agentShape` stays for callers that want the old per-agent geometry.)
+	private var shape: AgentShape { shapeOverride ?? .roundedSquare }
 	private var working: Bool { mood == .working }
-	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@Environment(\.actorPictures) private var pictures
-	@State private var bobbing = false
-	@State private var swaying = false
 
 	public var body: some View {
 		let shape = shape
@@ -157,19 +158,7 @@ public struct ActorAvatar: View {
 						.offset(x: size * 0.04, y: -size * 0.04)
 				}
 			}
-			// A working agent is busy: it hops and sways a little, on two out-of-step rhythms so the
-			// motion never looks mechanical.
-			.offset(y: working && bobbing && !reduceMotion ? -size * 0.07 : 0)
-			.rotationEffect(.degrees(working && swaying && !reduceMotion ? 5 : (working && !reduceMotion ? -5 : 0)))
-			.onChange(of: working, initial: true) { _, isWorking in
-				guard isWorking, !reduceMotion else {
-					bobbing = false
-					swaying = false
-					return
-				}
-				withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { bobbing = true }
-				withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) { swaying = true }
-			}
+			// A working agent's avatar stays still: the ring is the working signal.
 			.accessibilityElement(children: .ignore)
 			.accessibilityLabel(accessibilityName)
 	}

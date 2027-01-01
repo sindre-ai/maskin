@@ -271,7 +271,7 @@
 	"entry.tv.signInFailed": "Kunne ikke logge ind",
 	"entry.tv.signInFirst": "Log først ind på Maskin her, og godkend derefter din enhed.",
 	"entry.tv.signingIn": "Logger ind…",
-	"entry.tv.title": "Log en enhed ind",
+	"entry.tv.title": "Log ind på Apple TV",
 	"entry.tv.tooMany": "For mange forsøg. Vent et øjeblik, og prøv igen.",
 	"entry.tv.typeCode": "Skriv koden, der vises på din Apple TV eller Mac. Du er logget ind som <who>{{who}}</who>.",
 	"entry.tv.usesAccount": "Den bruger din konto, <who>{{who}}</who>.",

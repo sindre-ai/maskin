@@ -8,16 +8,19 @@
 //   - a send that the server refuses when the text says REJECT, which leaves an unsent message (MK-15c)
 // plus the Threads list (MK-11) and one integration that connects with a pasted key (MK-17).
 
+import { CHIEF_ID, OUTREACH_ID } from './actor-ids.mjs'
+
 // The same ids as fixtures.mjs.
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const ME = { id: uuid(2), name: 'Sindre Aasen' }
-const CHIEF = { id: uuid(3), name: 'Chief of Staff', type: 'agent' }
+const CHIEF = { id: CHIEF_ID, name: 'Chief of Staff', type: 'agent' }
 const DAY = 24 * 60
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
 
 export const CONTOSO_ROOM = {
 	n: 304,
 	title: 'Contoso renewal',
+	topical: true,
 	with: [CHIEF.id],
 	unread: 0,
 	snippet: 'Draft the counter offer for Contoso.',
@@ -25,6 +28,33 @@ export const CONTOSO_ROOM = {
 	// Old enough to sort below the other chats, so the Chats list the other rows read keeps its order.
 	at: 2 * DAY + 30,
 }
+
+// Two chats for the Chats list gestures (MK-23 to MK-25). Topical chats with two agents each, so the row leads with
+// the subject and the agent names sit under it; the tests find the row by its subject (a row has no preview line). Old enough to sort below the other chats.
+// The second one stopped, as the real list sends it (`error` with a reason and the person's last message id), which offers the Retry swipe.
+export const GESTURE_ROOMS = [
+	{
+		n: 305,
+		title: 'Gesture check',
+		topical: true,
+		with: [OUTREACH_ID, CHIEF_ID],
+		unread: 1,
+		snippet: 'Nothing to do here, swipe me.',
+		by: 'Outreach',
+		at: 3 * DAY,
+	},
+	{
+		n: 306,
+		title: 'Stalled run',
+		topical: true,
+		with: [OUTREACH_ID, CHIEF_ID],
+		unread: 0,
+		snippet: 'Working on the Contoso counter offer.',
+		by: 'Outreach',
+		at: 3 * DAY + 10,
+		error: { reason: 'usage_limit', last_person_message_id: 1 },
+	},
+]
 
 const ROOM_ID = uuid(CONTOSO_ROOM.n)
 const ROOT_ID = 2

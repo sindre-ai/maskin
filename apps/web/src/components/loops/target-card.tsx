@@ -1,9 +1,10 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { cn } from '@/lib/cn'
+import { type PeriodId, periodMatchesUnit } from '@/lib/flow-period'
 import { formatFigure } from '@/lib/format-number'
 import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
-import type { ActorListItem, LoopSummary } from '@maskin/shared'
+import { type ActorListItem, type LoopSummary, targetPeriodUnit } from '@maskin/shared'
 import { useTranslation } from 'react-i18next'
 
 /**
@@ -93,16 +94,28 @@ export interface TargetCardProps {
 	 *  renders with the actor's real name and identity color; missing owners
 	 *  render nothing (the card still shows the pace pill + numbers). */
 	owner?: ActorListItem | null
+	/** The period the page is showing. With it, a count taken over a different span than the target's own reads as a plain number. */
+	period?: PeriodId
+}
+
+/**
+ * True when this card shows a count for a period that is not the span the target is set for (7 calls
+ * today against a target of 40 per week). Only a number counted over the period can mismatch: a
+ * hand-typed or checked number ignores the picker. Such a number is not on or behind pace, and
+ * scaling the target down would be a guess, so the card shows the count and the target as it is.
+ */
+export function periodMismatch(target: LoopTarget, period: PeriodId | undefined): boolean {
+	return Boolean(period && target.windowed && !periodMatchesUnit(period, targetPeriodUnit(target)))
 }
 
 /**
  * The line an agent or person wrote as the source, e.g. "Week of 23 Nov: 2 of 26 kept", so a
- * reader can see when the number was read. Keys like `metric:` and `event:` are not for people
+ * reader can see when the number was read. Keys like `metric:`, `event:` and `query:` are not for people
  * and show nothing.
  */
 export function targetBasis(target: LoopTarget): string | null {
 	const text = target.source.trim()
-	if (!text || /^(metric|event):/i.test(text)) return null
+	if (!text || /^(metric|event|query):/i.test(text)) return null
 	return text
 }
 
@@ -128,10 +141,16 @@ export function targetReadDate(
 	}
 }
 
-export function TargetCard({ target, owner }: TargetCardProps) {
+export function TargetCard({ target, owner, period }: TargetCardProps) {
 	const { t } = useTranslation('agents')
 	const verdict = paceVerdict(target)
-	const basis = targetBasis(target)
+	const mismatch = periodMismatch(target, period)
+	const basis = mismatch
+		? t('flow.target.perUnit', {
+				target: formatFigure(target.target),
+				unit: t(`flow.target.unit.${targetPeriodUnit(target)}`),
+			})
+		: targetBasis(target)
 	const readDate = targetReadDate(target)
 	const percent =
 		target.target > 0 ? Math.min(100, Math.max(0, (target.actual / target.target) * 100)) : 0
@@ -150,23 +169,27 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 				</span>
 				<span className="flex shrink-0 items-center gap-2">
 					{owner && <ActorAvatar id={owner.id} name={owner.name} type={owner.type} size="sm" />}
-					<span
-						aria-label={verdict.description}
-						className={cn(
-							'inline-flex h-[22px] w-fit items-center rounded-full px-2.5',
-							'text-[11.5px] font-bold',
-							verdict.pillClass,
-						)}
-					>
-						{verdict.text}
-					</span>
+					{!mismatch && (
+						<span
+							aria-label={verdict.description}
+							className={cn(
+								'inline-flex h-[22px] w-fit items-center rounded-full px-2.5',
+								'text-[11.5px] font-bold',
+								verdict.pillClass,
+							)}
+						>
+							{verdict.text}
+						</span>
+					)}
 				</span>
 			</div>
 			<p className="text-[26px] font-bold leading-[1.05] tracking-tight text-foreground">
-				{t('flow.figures', {
-					actual: formatFigure(target.actual),
-					total: formatFigure(target.target),
-				})}
+				{mismatch
+					? formatFigure(target.actual)
+					: t('flow.figures', {
+							actual: formatFigure(target.actual),
+							total: formatFigure(target.target),
+						})}
 				{target.manual && !readDate && (
 					<span
 						title={t('flow.target.manualTitle')}
@@ -176,7 +199,7 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 					</span>
 				)}
 			</p>
-			{(basis || readDate) && (
+			{(basis || (!mismatch && readDate)) && (
 				<p className="flex items-baseline gap-1 text-[12px] leading-snug text-muted-foreground">
 					{basis && (
 						<span data-testid="target-basis" title={basis} className="line-clamp-2 min-w-0">
@@ -194,20 +217,22 @@ export function TargetCard({ target, owner }: TargetCardProps) {
 					)}
 				</p>
 			)}
-			<div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-border">
-				<div
-					className={cn(
-						'h-full rounded-full',
-						verdict.label === 'Missed'
-							? 'bg-destructive'
-							: verdict.label === 'Behind pace'
-								? 'bg-brand'
-								: 'bg-success',
-					)}
-					// Data-driven width: the one value a Tailwind class cannot carry.
-					style={{ width: `${percent}%` }}
-				/>
-			</div>
+			{!mismatch && (
+				<div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-border">
+					<div
+						className={cn(
+							'h-full rounded-full',
+							verdict.label === 'Missed'
+								? 'bg-destructive'
+								: verdict.label === 'Behind pace'
+									? 'bg-brand'
+									: 'bg-success',
+						)}
+						// Data-driven width: the one value a Tailwind class cannot carry.
+						style={{ width: `${percent}%` }}
+					/>
+				</div>
+			)}
 		</div>
 	)
 }

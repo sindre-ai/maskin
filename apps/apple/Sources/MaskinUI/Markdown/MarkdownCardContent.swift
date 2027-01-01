@@ -4,12 +4,13 @@ import SwiftUI
 /// Markdown in the card look of a file's page, for the body of a card in chat: a 20pt bold title,
 /// bold section titles, 13.5pt reading-grey paragraphs and a left aligned ruled table that scrolls
 /// sideways. It is `MarkdownContent` with the same link rules (only http(s), mailto and tel survive,
-/// an http(s) link asks first), drawn at a smaller scale than `.chat` and `.document`.
+/// an http(s) link in plain words asks first, a chip opens at once), drawn at a smaller scale than `.chat` and `.document`.
 public struct MarkdownCardContent: View {
 	private let blocks: [MarkdownBlock]
 	@Environment(\.openURL) private var openURL
 	@Environment(\.markdownInternalLinkHandler) private var internalLinkHandler
 	@Environment(\.markdownChipPreview) private var chipPreview
+	@Environment(\.markdownInternalLinkInfo) private var linkInfo
 	@Environment(\.canPlaceCalls) private var canPlaceCalls
 	@Environment(\.showToast) private var showToast
 	@State private var pending: URL?
@@ -34,7 +35,7 @@ public struct MarkdownCardContent: View {
 						return .handled
 					}
 					if internalLinkHandler?(url) == true { return .handled }
-					switch MarkdownLinkPolicy.decision(for: url) {
+					switch MarkdownLinkPolicy.decision(for: url, isChip: linkInfo?(url)?.leavesApp == true) {
 					case .open:
 						if url.scheme?.lowercased() == "tel", !canPlaceCalls {
 							MarkdownClipboard.copy(PhoneNumberLink.dialString(of: url))
@@ -47,7 +48,9 @@ public struct MarkdownCardContent: View {
 					}
 				}
 			)
-			.sheet(item: $preview) { $0.content }
+			.sheet(item: $preview) { shown in
+				shown.content.environment(\.markdownOpenOutside, { @MainActor url in pending = url })
+			}
 			.confirmationDialog(
 				"Open this link?", isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
 				titleVisibility: .visible, presenting: pending

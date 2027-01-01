@@ -1,6 +1,7 @@
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Button } from '@/components/ui/button'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { emailAnswerHint } from '@/lib/analytics'
 import i18n from '@/lib/i18n'
 import { Fragment } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -77,6 +78,12 @@ export function DecisionOptions({
 	const line = variant === 'card' ? suggestedLine(options) : null
 	const label = (option: DecisionOption) =>
 		pendingId === option.id ? `${option.label}…` : option.label
+	// A button in the daily mail names the answer it stands for. The card marks it and nothing more:
+	// the person taps it to confirm, so nothing is ever answered from the mail alone.
+	const hintId = emailAnswerHint()
+	const hinted = options.find((option) => option.id === hintId)
+	const hintRing = (option: DecisionOption) =>
+		hinted?.id === option.id ? ' ring-2 ring-primary ring-offset-2' : ''
 
 	return (
 		<ViewerTooltip className="flex flex-col gap-2">
@@ -86,11 +93,12 @@ export function DecisionOptions({
 						<Button
 							type="button"
 							data-action-id={option.id}
+							data-from-email={hinted?.id === option.id ? 'true' : undefined}
 							disabled={
 								pendingId !== null || !canWrite || Boolean(disabledIds?.includes(option.id))
 							}
 							onClick={() => onChoose(option)}
-							className="h-auto min-h-12 w-full justify-between whitespace-normal rounded-xl px-4 py-3 text-left text-[14px] font-bold"
+							className={`h-auto min-h-12 w-full justify-between whitespace-normal rounded-xl px-4 py-3 text-left text-[14px] font-bold${hintRing(option)}`}
 						>
 							<span className="min-w-0">{label(option)}</span>
 							{/* Out of the accessible name on purpose: the button is its label. */}
@@ -115,16 +123,25 @@ export function DecisionOptions({
 								type="button"
 								variant="secondary"
 								data-action-id={option.id}
+								data-from-email={hinted?.id === option.id ? 'true' : undefined}
 								disabled={
 									pendingId !== null || !canWrite || Boolean(disabledIds?.includes(option.id))
 								}
 								onClick={() => onChoose(option)}
-								className="h-auto min-h-11 min-w-[8rem] flex-1 whitespace-normal rounded-xl px-3 py-2.5 text-center text-[13px] font-semibold"
+								className={`h-auto min-h-11 min-w-[8rem] flex-1 whitespace-normal rounded-xl px-3 py-2.5 text-center text-[13px] font-semibold${hintRing(option)}`}
 							>
 								{label(option)}
 							</Button>
 						))}
 					</div>
+				)}
+				{hinted && (
+					<p
+						data-testid="decision-email-hint"
+						className="text-[12px] leading-[1.45] text-muted-foreground"
+					>
+						You picked “{hinted.label}” in your email. Tap it to confirm.
+					</p>
 				)}
 				{line && <p className="text-[12px] leading-[1.45] text-muted-foreground">{line}</p>}
 				{defaultLine && (

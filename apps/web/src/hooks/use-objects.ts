@@ -26,6 +26,7 @@ import type {
 	ObjectResponse,
 } from '../lib/api'
 import { api } from '../lib/api'
+import { errorSentence } from '../lib/error-sentence'
 import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 
@@ -701,8 +702,8 @@ export function useDeleteObject(workspaceId: string) {
 				})
 			}
 		},
-		onError: () => {
-			toast.error(i18n.t('leftovers:sweep.toast.itemDeleteFailed'))
+		onError: (err) => {
+			toast.error(errorSentence(err, i18n.t('leftovers:sweep.toast.itemDeleteFailed')))
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.objects.all(workspaceId) })

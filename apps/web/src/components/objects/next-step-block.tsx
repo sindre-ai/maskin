@@ -4,7 +4,9 @@ import { useObject } from '@/hooks/use-objects'
 import type { NextStep } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { COPENHAGEN_TIME_ZONE } from '@/lib/cron'
+import i18n from '@/lib/i18n'
 import { uiLocale } from '@/lib/ui-language'
+import type { ContinuationStopReason, NextStepContinuation } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
 import { TriangleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -13,6 +15,40 @@ import { Trans, useTranslation } from 'react-i18next'
 /** True when an open step is past its due time. A blocked step waits on something named. */
 export function isNextStepOverdue(step: Pick<NextStep, 'status' | 'due_at'>, now = Date.now()) {
 	return step.status === 'open' && new Date(step.due_at).getTime() < now
+}
+
+const STOP_PHRASES: Record<ContinuationStopReason, (detail: string | null) => string | null> = {
+	done: () => i18n.t('objects:detail.nextStep.stop.done'),
+	blocked_on_person: (d) =>
+		i18n.t('objects:detail.nextStep.stop.blockedOnPerson', {
+			who: d ?? i18n.t('objects:detail.nextStep.stop.aPerson'),
+		}),
+	blocked_on_object: (d) =>
+		i18n.t('objects:detail.nextStep.stop.blockedOnObject', {
+			what: d ?? i18n.t('objects:detail.nextStep.stop.anotherItem'),
+		}),
+	waiting_with_reason: (d) =>
+		d
+			? i18n.t('objects:detail.nextStep.stop.waitingFor', { reason: d })
+			: i18n.t('objects:detail.nextStep.stop.waiting'),
+	cap_in_a_row: () => i18n.t('objects:detail.nextStep.stop.capInARow'),
+	cap_per_day: () => i18n.t('objects:detail.nextStep.stop.capPerDay'),
+	cap_cost: () => i18n.t('objects:detail.nextStep.stop.capCost'),
+	nothing_changed: () => i18n.t('objects:detail.nextStep.stop.nothingChanged'),
+	paused: () => i18n.t('objects:detail.nextStep.stop.paused'),
+	not_applicable: () => null,
+}
+
+/** The one line under the next step: how often the platform started the agent today, and why it last stopped. */
+export function continuationLine(c: NextStepContinuation | null | undefined): string | null {
+	if (!c) return null
+	const parts: string[] = []
+	if (c.sessions_today > 0) {
+		parts.push(i18n.t('objects:detail.nextStep.ranToday', { count: c.sessions_today }))
+	}
+	const phrase = c.last_stop_reason ? STOP_PHRASES[c.last_stop_reason](c.last_stop_detail) : null
+	if (phrase) parts.push(i18n.t('objects:detail.nextStep.lastStopped', { phrase }))
+	return parts.length > 0 ? parts.join(' ') : null
 }
 
 function formatDue(iso: string): string {
@@ -35,14 +71,23 @@ function formatDue(iso: string): string {
  */
 export function NextStepBlock({
 	step,
+	continuation,
 	workspaceId,
 }: {
 	step: NextStep | null | undefined
+	continuation?: NextStepContinuation | null
 	workspaceId: string
 }) {
 	const { t } = useTranslation('objects')
 	const { data: actors } = useActors(workspaceId, { enabled: !!step })
-	if (!step) return null
+	const line = continuationLine(continuation)
+	if (!step) {
+		return line ? (
+			<p data-continuation className="mt-3 text-[11.5px] leading-[1.45] text-muted-foreground">
+				{line}
+			</p>
+		) : null
+	}
 
 	const owner = actors?.find((a) => a.id === step.owner_id)
 	const overdue = isNextStepOverdue(step)
@@ -81,6 +126,11 @@ export function NextStepBlock({
 				</span>
 			</div>
 			{step.status === 'blocked' && <BlockedOn step={step} workspaceId={workspaceId} />}
+			{line && (
+				<p data-continuation className="mt-1.5 text-[11.5px] leading-[1.45] text-muted-foreground">
+					{line}
+				</p>
+			)}
 		</section>
 	)
 }

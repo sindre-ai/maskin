@@ -67,3 +67,66 @@ export function formatDeadline(
 		.format(at)
 		.replace(',', '')
 }
+
+function dateParts(
+	language: UiLanguage,
+	at: Date,
+	timezone: string | null | undefined,
+	options: Intl.DateTimeFormatOptions,
+): Record<string, string> {
+	return Object.fromEntries(
+		new Intl.DateTimeFormat(localeOf(language, 'en-GB'), {
+			...options,
+			hourCycle: 'h23',
+			timeZone: safeZone(timezone),
+		})
+			.formatToParts(at)
+			.map((p) => [p.type, p.value]),
+	) as Record<string, string>
+}
+
+/** "22 Dec" / "22. dec.": the day and short month in the person's timezone. */
+export function formatDayMonth(
+	language: UiLanguage,
+	at: Date,
+	timezone: string | null | undefined,
+): string {
+	const p = dateParts(language, at, timezone, { day: 'numeric', month: 'short' })
+	return language === 'da' ? `${p.day}. ${p.month}` : `${p.day} ${p.month}`
+}
+
+/** "22 Dec 17:03" / "22. dec. 17.03": the day, short month and 24 hour clock. */
+export function formatDayMonthTime(
+	language: UiLanguage,
+	at: Date,
+	timezone: string | null | undefined,
+): string {
+	const p = dateParts(language, at, timezone, {
+		day: 'numeric',
+		month: 'short',
+		hour: '2-digit',
+		minute: '2-digit',
+	})
+	return language === 'da'
+		? `${p.day}. ${p.month} ${p.hour}.${p.minute}`
+		: `${p.day} ${p.month} ${p.hour}:${p.minute}`
+}
+
+/** "Thu 24 Dec" / "tor. 24. dec.": the short weekday with the day and month. */
+export function formatWeekdayDayMonth(
+	language: UiLanguage,
+	at: Date,
+	timezone: string | null | undefined,
+): string {
+	const p = dateParts(language, at, timezone, { weekday: 'short', day: 'numeric', month: 'short' })
+	return language === 'da'
+		? `${p.weekday} ${p.day}. ${p.month}`
+		: `${p.weekday} ${p.day} ${p.month}`
+}
+
+/** A number with the language's own separators: 1,234.5 / 1.234,5. */
+export function formatNumber(language: UiLanguage, value: number, maxFractionDigits = 1): string {
+	return new Intl.NumberFormat(localeOf(language, 'en-US'), {
+		maximumFractionDigits: maxFractionDigits,
+	}).format(value)
+}

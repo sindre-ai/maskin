@@ -150,6 +150,41 @@ describe('TriggerRunner', () => {
 			expect(sessionManager.createSession).toHaveBeenCalled()
 		})
 
+		it("reads a workspace's event triggers once, until a trigger event clears them", async () => {
+			;(runner as unknown as { eventTriggerCacheTtlMs: number }).eventTriggerCacheTtlMs = 60_000
+			const trigger = buildTrigger({
+				workspaceId: 'ws-1',
+				type: 'event',
+				config: { entity_type: 'task', action: 'created' },
+			})
+			mockResults.select = [trigger]
+			mockResults.insert = [{ triggerId: 't1' }]
+			const create = sessionManager.createSession as ReturnType<typeof vi.fn>
+
+			bridge.emit('event', baseEvent)
+			await vi.advanceTimersByTimeAsync(0)
+			expect(create).toHaveBeenCalledTimes(1)
+
+			// The rows are gone from the database, but the second event still sees the cached trigger.
+			mockResults.select = []
+			bridge.emit('event', { ...baseEvent, event_id: 'evt-2' })
+			await vi.advanceTimersByTimeAsync(0)
+			expect(create).toHaveBeenCalledTimes(2)
+
+			// A trigger event for the workspace clears the cache, so the next event re-reads.
+			bridge.emit('event', {
+				...baseEvent,
+				entity_type: 'trigger',
+				entity_id: trigger.id,
+				action: 'updated',
+				event_id: 'evt-3',
+			})
+			await vi.advanceTimersByTimeAsync(0)
+			bridge.emit('event', { ...baseEvent, event_id: 'evt-4' })
+			await vi.advanceTimersByTimeAsync(0)
+			expect(create).toHaveBeenCalledTimes(2)
+		})
+
 		it("hands the trigger's model to the session it starts, and nothing when it names none", async () => {
 			const withModel = buildTrigger({
 				workspaceId: 'ws-1',

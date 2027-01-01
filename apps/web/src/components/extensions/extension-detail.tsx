@@ -37,6 +37,7 @@ import {
 	useVendorRecipes,
 } from '@/hooks/use-extensions'
 import type { ExtensionResponse } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
@@ -133,7 +134,7 @@ function ExtensionDetailBody({
 				toast.success(t('extensions.detail.webhookSaved'))
 			}
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : t('extensions.detail.saveFailed'))
+			toast.error(errorSentence(err, t('extensions.detail.saveFailed')))
 		}
 	}
 
@@ -144,7 +145,7 @@ function ExtensionDetailBody({
 			setConfirmRegenerate(false)
 			if (updated.webhookUrl) setReveal({ webhookUrl: updated.webhookUrl })
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : t('extensions.detail.regenerateFailed'))
+			toast.error(errorSentence(err, t('extensions.detail.regenerateFailed')))
 		}
 	}
 

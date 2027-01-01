@@ -15,6 +15,7 @@ import {
 } from '@/hooks/use-extensions'
 import type { ActorListItem, ExtensionResponse, ExtensionToolEffect } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import {
 	allowedToolNames,
 	blockedAttempts,
@@ -55,7 +56,7 @@ export function AgentAccessSection({
 			setGrantFor(null)
 			toast.success(t('extensions.access.granted', { agent: agent.name, extension: ext.name }))
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : t('extensions.access.saveFailed'))
+			toast.error(errorSentence(err, t('extensions.access.saveFailed')))
 		}
 	}
 
@@ -64,7 +65,7 @@ export function AgentAccessSection({
 		try {
 			await revoke.mutateAsync(agent.id)
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : t('extensions.access.removeFailed'))
+			toast.error(errorSentence(err, t('extensions.access.removeFailed')))
 		}
 	}
 

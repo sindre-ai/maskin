@@ -4,7 +4,9 @@ import {
 	type PortraitStatus,
 	agentAvatarStatus,
 } from '@/components/agents/agent-portrait-card'
+import { AgentTags } from '@/components/agents/agent-tags'
 import { ActorAvatar, getActorInitials } from '@/components/shared/actor-avatar'
+import { EditLockToggle } from '@/components/shared/edit-lock-toggle'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
@@ -14,6 +16,7 @@ import { useLoops } from '@/hooks/use-loops'
 import { useWorkspaceMembers } from '@/hooks/use-workspaces'
 import type { ActorResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { ACTOR_DESCRIPTION_MAX_LENGTH, ACTOR_INITIALS_MAX_LENGTH } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
@@ -25,34 +28,30 @@ import { toast } from 'sonner'
 export function AgentDetailHeader({
 	agent,
 	portrait,
+	setupLine,
 }: {
 	agent: ActorResponse
 	/** Derived once by the detail view, which also owns the run/pause action it
 	 *  publishes to the nav row (mockup 2351). */
 	portrait: PortraitStatus
+	/** The simpler page's muted "skills, tools, Prompt" line under the name. It also leaves out
+	 *  "Works in", which moves to Setup. */
+	setupLine?: React.ReactNode
 }) {
 	const { t } = useTranslation('agents')
 	const { workspaceId } = useWorkspace()
 	const updateActor = useUpdateActor(workspaceId)
 	const { data: members } = useWorkspaceMembers(workspaceId)
-	const { data: loops } = useLoops(workspaceId)
 	const canChangeAvatar = isCurrentActorAdmin(members)
 	// A loop-managed agent's identity is owned by its loop — fork to edit.
 	const isManaged = !!agent.installedLoopId
 
-	const outcome = agent.description?.trim() || t('agentDetail.noOutcome')
-
-	// "Works in": the flows this agent runs, A to Z. A row with none is not drawn.
-	const flows = useMemo(
-		() =>
-			(loops ?? [])
-				.filter((loop) => loop.agentIds.includes(agent.id))
-				.map((loop) => ({ id: loop.id, name: loop.name?.trim() || t('agentDetail.untitledFlow') }))
-				.sort((a, b) =>
-					a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }),
-				),
-		[loops, agent.id, t],
-	)
+	const canWrite = useCanWrite()
+	const outcome = agent.description?.trim() ?? ''
+	// Nothing owned yet: viewers (and loop-managed agents, which only the flow edits) see no row at
+	// all; editors get one tappable "Add what this agent owns" line instead of a dashed placeholder.
+	const canEditOwns = canWrite && !isManaged
+	const showOwns = !!outcome || canEditOwns
 
 	const save = (
 		data: { name?: string; description?: string; initials?: string },
@@ -61,7 +60,10 @@ export function AgentDetailHeader({
 		updateActor.mutate(
 			{ id: agent.id, data },
 			{
-				onError: () => toast.error(t(`agentDetail.saveFailed.${field}`, { name: agent.name })),
+				onError: (err) =>
+					toast.error(
+						errorSentence(err, t(`agentDetail.saveFailed.${field}`, { name: agent.name })),
+					),
 			},
 		)
 
@@ -103,25 +105,43 @@ export function AgentDetailHeader({
 					<span className="text-[13px]">
 						<AgentStatusPill status={portrait} pulse />
 					</span>
-				</div>
-				<p className="flex items-baseline gap-1.5 text-[15px] text-muted-foreground">
-					<span className="shrink-0 text-muted-foreground">{t('agentDetail.owns')}</span>
-					<EditableField
-						value={agent.description ?? ''}
-						displayValue={outcome}
-						label={t('agentDetail.fieldOutcome')}
-						readOnly={isManaged}
-						maxLength={ACTOR_DESCRIPTION_MAX_LENGTH}
-						placeholder={t('agentDetail.outcomePlaceholder')}
-						onSave={(next) => save({ description: next }, 'outcome')}
-						fill
-						className={cn(
-							'w-full rounded-none border-b border-dashed border-border text-[15px]',
-							agent.description?.trim() ? 'text-foreground' : 'text-muted-foreground',
-						)}
-						inputClassName="text-[15px]"
+					<EditLockToggle
+						itemLabel="agent"
+						locked={agent.edit_locked === true}
+						pending={updateActor.isPending}
+						onChange={(next) =>
+							updateActor.mutate(
+								{ id: agent.id, data: { edit_locked: next } },
+								{
+									onError: () => toast.error(t('agentDetail.lockFailed', { name: agent.name })),
+								},
+							)
+						}
 					/>
-				</p>
+				</div>
+				{showOwns && (
+					<p className="flex items-baseline gap-1.5 text-[15px] text-muted-foreground">
+						{outcome && (
+							<span className="shrink-0 text-muted-foreground">{t('agentDetail.owns')}</span>
+						)}
+						<EditableField
+							value={agent.description ?? ''}
+							displayValue={outcome || t('agentDetail.addOwns')}
+							label={t('agentDetail.fieldOutcome')}
+							readOnly={isManaged}
+							maxLength={ACTOR_DESCRIPTION_MAX_LENGTH}
+							placeholder={t('agentDetail.outcomePlaceholder')}
+							onSave={(next) => save({ description: next }, 'outcome')}
+							fill
+							className={cn(
+								'w-full rounded-none text-[15px]',
+								outcome ? 'text-foreground' : 'text-muted-foreground',
+								outcome && canEditOwns && 'border-b border-dashed border-border',
+							)}
+							inputClassName="text-[15px]"
+						/>
+					</p>
+				)}
 				{canChangeAvatar && !isManaged && (
 					<p className="flex items-baseline gap-1.5 text-[13px] text-muted-foreground">
 						<span className="shrink-0">{t('agentDetail.fieldInitials')}</span>
@@ -140,23 +160,44 @@ export function AgentDetailHeader({
 						/>
 					</p>
 				)}
-				{flows.length > 0 && (
-					<div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
-						<span>{t('agentDetail.worksIn')}</span>
-						{flows.map((flow) => (
-							<Link
-								key={flow.id}
-								to="/$workspaceId/loops/$loopId"
-								params={{ workspaceId, loopId: flow.id }}
-								className="rounded-full border border-border px-3 py-0.5 text-[13px] font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-							>
-								{flow.name}
-							</Link>
-						))}
-					</div>
-				)}
+				{agent.type === 'agent' && <AgentTags agent={agent} />}
+				{setupLine}
+				{!setupLine && <AgentWorksIn agent={agent} />}
 			</div>
 		</header>
+	)
+}
+
+/** "Works in": the flows this agent runs, A to Z. Nothing is drawn when it runs in none. */
+export function AgentWorksIn({ agent }: { agent: ActorResponse }) {
+	const { t } = useTranslation('agents')
+	const { workspaceId } = useWorkspace()
+	const { data: loops } = useLoops(workspaceId)
+	const flows = useMemo(
+		() =>
+			(loops ?? [])
+				.filter((loop) => loop.agentIds.includes(agent.id))
+				.map((loop) => ({ id: loop.id, name: loop.name?.trim() || t('agentDetail.untitledFlow') }))
+				.sort((a, b) =>
+					a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }),
+				),
+		[loops, agent.id, t],
+	)
+	if (flows.length === 0) return null
+	return (
+		<div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
+			<span>{t('agentDetail.worksIn')}</span>
+			{flows.map((flow) => (
+				<Link
+					key={flow.id}
+					to="/$workspaceId/loops/$loopId"
+					params={{ workspaceId, loopId: flow.id }}
+					className="rounded-full border border-border px-3 py-0.5 text-[13px] font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					{flow.name}
+				</Link>
+			))}
+		</div>
 	)
 }
 

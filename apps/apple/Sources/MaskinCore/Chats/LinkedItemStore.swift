@@ -254,6 +254,8 @@ public final class LinkedItemStore {
 	public func workspaceName(for id: String) -> String? { memberWorkspaceName(id) }
 
 	/// The name of the workspace being read, for the line under a Slack draft.
+	/// The workspace the app is in now, for the web address of a link.
+	public var currentWorkspaceID: String? { workspaceID() }
 	public var currentWorkspaceName: String? { workspaceID().flatMap { memberWorkspaceName($0) } }
 
 	/// Where a link into another workspace goes; nil for a link into the workspace being read.
@@ -486,7 +488,7 @@ public final class LinkedItemStore {
 	/// "bet" becomes "Bet", "customer_note" "Customer note".
 	static func label(forType type: String) -> String {
 		let words = type.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-		let label: String = words.isEmpty ? "Object" : words.prefix(1).uppercased() + words.dropFirst()
+		let label: String = words.isEmpty ? "Item" : words.prefix(1).uppercased() + words.dropFirst()
 		return L10n.tr(label)
 	}
 

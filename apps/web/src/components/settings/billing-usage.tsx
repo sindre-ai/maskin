@@ -2,15 +2,17 @@ import { PlanMeter } from '@/components/billing/plan-meter'
 import { usePlanPercentEnabled } from '@/components/billing/plan-percent-context'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { Skeleton } from '@/components/shared/loading-skeleton'
+import { useBillingUsageBreakdown } from '@/hooks/use-billing'
 import { usePlanUsage } from '@/hooks/use-plan-usage'
 import {
 	type WorkspaceModelUsage,
 	type WorkspaceUsageRow,
 	useWorkspaceModelUsage,
 } from '@/hooks/use-workspace-model-usage'
+import { cn } from '@/lib/cn'
 import { formatMoney } from '@/lib/format-number'
 import i18n from '@/lib/i18n'
-import { costPercentOfPlan, formatPlanPercent, periodEndLabel } from '@/lib/plan-usage'
+import { agentPercentOfHeadline, formatPlanPercent, periodEndLabel } from '@/lib/plan-usage'
 import { uiLocale } from '@/lib/ui-language'
 import { useTranslation } from 'react-i18next'
 
@@ -122,19 +124,33 @@ function PlanPercentSummary({ workspaceId }: { workspaceId: string }) {
 	)
 }
 
-/** "N% of plan used" for the footer of the usage details. Nothing when no figure is known. */
-function PlanPercentTotal({ workspaceId }: { workspaceId: string }) {
-	const { t } = useTranslation('area')
-	const { state } = usePlanUsage(workspaceId)
-	return state ? <>{t('billing.plan.percentUsed', { percent: state.percent })}</> : null
-}
-
 /** "since 1 Oct · resets 1 Nov" — the billing period the usage figures cover. */
 export function billingPeriodLabel(usage: WorkspaceModelUsage): string {
 	return i18n.t('area:billing.usage.period', {
 		from: dayFormat(usage.periodStart),
 		to: dayFormat(usage.resetsAt),
 	})
+}
+
+/** The "Usage details" frame: heading, the By agent chip, a one-line summary and the body. */
+function UsageDetailsShell({ summary, children }: { summary: string; children: React.ReactNode }) {
+	const { t } = useTranslation('area')
+	return (
+		<section aria-labelledby="billing-usage-heading" className="border-t border-border pt-4">
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+				<h2 id="billing-usage-heading" className="text-[13px] font-semibold text-foreground">
+					{t('billing.usage.details')}
+				</h2>
+				{/* The split is by agent only: usage is recorded per actor, so there is no
+				    per-model or per-flow breakdown to show yet. */}
+				<span className="rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground">
+					{t('billing.usage.byAgent')}
+				</span>
+				<span className="text-xs text-muted-foreground">{summary}</span>
+			</div>
+			<div className="pt-4">{children}</div>
+		</section>
+	)
 }
 
 /**
@@ -149,6 +165,8 @@ export function BillingUsageDetails({
 }: { usage: WorkspaceModelUsage; workspaceId: string }) {
 	const { t } = useTranslation('area')
 	const percentOn = usePlanPercentEnabled()
+	if (percentOn) return <PlanPercentDetails workspaceId={workspaceId} />
+
 	const summary = usage.isLoading
 		? t('billing.usage.summaryLoading')
 		: usage.isError
@@ -158,74 +176,112 @@ export function BillingUsageDetails({
 				: t('billing.usage.summaryNone')
 
 	return (
-		<section aria-labelledby="billing-usage-heading" className="border-t border-border pt-4">
-			<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-				<h2 id="billing-usage-heading" className="text-[13px] font-semibold text-foreground">
-					{t('billing.usage.details')}
-				</h2>
-				{/* The split is by agent only: usage is recorded per actor, so there is no
-				    per-model or per-flow breakdown to show yet. */}
-				<span className="rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground">
-					{t('billing.usage.byAgent')}
-				</span>
-				<span className="text-xs text-muted-foreground">{summary}</span>
+		<UsageDetailsShell summary={summary}>
+			<div className="pb-3 empty:hidden">
+				<IncompleteUsageNotice usage={usage} />
 			</div>
-			<div className="pt-4">
-				<div className="pb-3 empty:hidden">
-					<IncompleteUsageNotice usage={usage} />
-				</div>
-				{usage.hasUsage ? (
-					<div className="rounded-xl border border-border px-4">
-						{percentOn ? (
-							<PlanPercentRows usage={usage} workspaceId={workspaceId} />
-						) : (
-							usage.rows.map((row) => (
-								<UsageRow
-									key={row.id}
-									row={row}
-									total={usage.totalCostUsd}
-									planPercent={undefined}
-								/>
-							))
-						)}
-						<div className="flex items-center gap-3 py-3">
-							<span className="min-w-0 flex-1 text-xs text-muted-foreground">
-								{percentOn ? t('billing.usage.footerPercent') : t('billing.usage.footerCost')}
-							</span>
-							<span className="shrink-0 text-[12.5px] font-bold tabular-nums text-foreground">
-								{percentOn ? (
-									<PlanPercentTotal workspaceId={workspaceId} />
-								) : (
-									formatUsd(usage.totalCostUsd)
-								)}
-							</span>
-						</div>
+			{usage.hasUsage ? (
+				<div className="rounded-xl border border-border px-4">
+					{usage.rows.map((row) => (
+						<UsageRow key={row.id} row={row} total={usage.totalCostUsd} planPercent={undefined} />
+					))}
+					<div className="flex items-center gap-3 py-3">
+						<span className="min-w-0 flex-1 text-xs text-muted-foreground">
+							{t('billing.usage.footerCost')}
+						</span>
+						<span className="shrink-0 text-[12.5px] font-bold tabular-nums text-foreground">
+							{formatUsd(usage.totalCostUsd)}
+						</span>
 					</div>
-				) : (
-					<p className="rounded-xl border border-border bg-muted/30 px-4 py-4 text-xs text-muted-foreground">
-						{usage.isError ? t('billing.usage.breakdownFailed') : t('billing.usage.breakdownEmpty')}
-					</p>
-				)}
-			</div>
-		</section>
+				</div>
+			) : (
+				<p className="rounded-xl border border-border bg-muted/30 px-4 py-4 text-xs text-muted-foreground">
+					{usage.isError ? t('billing.usage.breakdownFailed') : t('billing.usage.breakdownEmpty')}
+				</p>
+			)}
+		</UsageDetailsShell>
 	)
 }
 
-/** One row per agent with its cost over the plan's limit. Rows stay in cost order (the hook sorts them). */
-function PlanPercentRows({
-	usage,
-	workspaceId,
-}: { usage: WorkspaceModelUsage; workspaceId: string }) {
-	const { usage: billing } = usePlanUsage(workspaceId)
-	const capCents = billing?.hard_cap_usd_cents ?? null
-	return usage.rows.map((row) => (
-		<UsageRow
-			key={row.id}
-			row={row}
-			total={usage.totalCostUsd}
-			planPercent={costPercentOfPlan(row.costUsd, capCents)}
-		/>
-	))
+/**
+ * The percent view of the list. It reads the server's by-agent split of the same period and
+ * the same session rows the headline counts, so the rows are slices of the headline percent
+ * and add up to it. Rows past the top ten are folded into one "Other agents" row.
+ */
+function PlanPercentDetails({ workspaceId }: { workspaceId: string }) {
+	const { t } = useTranslation('area')
+	const { state, usage: billing } = usePlanUsage(workspaceId)
+	const breakdown = useBillingUsageBreakdown(workspaceId)
+	const split = breakdown.data?.by_agent
+	const used = breakdown.data?.usd_cents_used ?? 0
+	const rows = split
+		? [
+				...split.rows.map((r) => ({
+					key: r.id ?? r.name,
+					id: r.id,
+					name: r.name,
+					cents: r.usd_cents,
+				})),
+				...(split.other_usd_cents > 0
+					? [
+							{
+								key: 'other',
+								id: null,
+								name: t('billing.usage.otherAgents'),
+								cents: split.other_usd_cents,
+							},
+						]
+					: []),
+			]
+		: []
+	const agentCount = split ? split.rows.length : 0
+	const summary = breakdown.isPending
+		? t('billing.usage.summaryLoading')
+		: breakdown.isError
+			? t('billing.usage.summaryUnavailable')
+			: rows.length > 0
+				? t('billing.usage.agentCount', { count: agentCount })
+				: t('billing.usage.summaryNonePeriod')
+
+	return (
+		<UsageDetailsShell summary={summary}>
+			{rows.length > 0 ? (
+				<div className="rounded-xl border border-border px-4">
+					{rows.map((row) => (
+						<UsageRow
+							key={row.key}
+							row={{
+								id: row.id ?? row.key,
+								name: row.name,
+								type: 'agent',
+								costUsd: 0,
+								sessions: 0,
+								tokens: 0,
+							}}
+							total={0}
+							planPercent={agentPercentOfHeadline(row.cents, used, state?.percent)}
+						/>
+					))}
+					<div className="flex items-center gap-3 py-3">
+						<span className="min-w-0 flex-1 text-xs text-muted-foreground">
+							{billing?.period_start
+								? t('billing.usage.footerPercentPeriod')
+								: t('billing.usage.footerPercent')}
+						</span>
+						<span className="shrink-0 text-[12.5px] font-bold tabular-nums text-foreground">
+							{state ? t('billing.plan.percentUsed', { percent: state.percent }) : null}
+						</span>
+					</div>
+				</div>
+			) : breakdown.isPending ? null : (
+				<p className="rounded-xl border border-border bg-muted/30 px-4 py-4 text-xs text-muted-foreground">
+					{breakdown.isError
+						? t('billing.usage.breakdownFailed')
+						: t('billing.usage.breakdownEmptyPeriod')}
+				</p>
+			)}
+		</UsageDetailsShell>
+	)
 }
 
 /**
@@ -254,19 +310,19 @@ function UsageRow({
 						{percentOnly ? formatPlanPercent(planPercent ?? null) : formatUsd(row.costUsd)}
 					</span>
 				</div>
-				<span className="block text-[11px] text-muted-foreground">
-					{percentOnly
-						? t('billing.usage.sessionCount', { count: row.sessions })
-						: t('billing.usage.sessionsTokens', {
-								count: row.sessions,
-								tokens: compactTokens(row.tokens),
-							})}
-				</span>
+				{percentOnly ? null : (
+					<span className="block text-[11px] text-muted-foreground">
+						{t('billing.usage.sessionsTokens', {
+							count: row.sessions,
+							tokens: compactTokens(row.tokens),
+						})}
+					</span>
+				)}
 				<span
 					className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted"
 					title={
 						percentOnly
-							? t('billing.usage.rowTitlePercent', {
+							? t('billing.usage.rowTitlePercentPeriod', {
 									percent: formatPlanPercent(planPercent ?? null),
 								})
 							: t('billing.usage.rowTitleShare', { percent: pct })

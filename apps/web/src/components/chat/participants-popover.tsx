@@ -84,8 +84,8 @@ export function ParticipantsPopover({
 			if (!workingById.has(actorId)) return t('participantsPopover.idle')
 			const activity = workingById.get(actorId)
 			return activity
-				? t('participantsPopover.workingNowActivity', { activity })
-				: t('participantsPopover.workingNow')
+				? t('leftovers:mergechat.workingActivity', { activity })
+				: t('chatListV2.working')
 		}
 		const role = roleByActorId.get(actorId)
 		if (!role) return t('participantsPopover.member')

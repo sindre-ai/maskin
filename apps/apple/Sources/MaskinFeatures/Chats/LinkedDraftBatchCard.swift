@@ -148,7 +148,7 @@ struct LinkedDraftBatchCard: View {
 		let reading = mustReadFirst && !approving
 		let label =
 			approving
-			? L10n.tr("Approving...")
+			? L10n.tr("Approving\u{2026}")
 			: (reading
 				? L10n.tr("Read all drafts to approve")
 				: (waiting.count == 1

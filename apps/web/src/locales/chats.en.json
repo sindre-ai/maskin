@@ -29,6 +29,7 @@
 	"answeredQuestionRow.answeredByAt": "Answered by {{who}} at {{when}}",
 	"answeredQuestionRow.answeredSpoken": "Answered: {{question}}, {{answer}}",
 	"answeredQuestionRow.dismissed": "Dismissed",
+	"answeredQuestionRow.noLongerNeeded": "No longer needed",
 	"answeredQuestionRow.questionDismissed": "Question dismissed: {{question}}",
 	"answeredQuestionRow.someone": "someone",
 	"answeredQuestionRow.you": "you",

@@ -34,7 +34,8 @@ public struct ObjectsScreen: View {
 		_filesStore = State(
 			initialValue: FilesListStore(
 				remote: APIFilesRemote(
-					client: environment.client, credentials: environment.auth.credentialsProvider)))
+					client: environment.client, credentials: environment.auth.credentialsProvider,
+					baseURL: environment.baseURL, clientSource: environment.clientSource)))
 	}
 
 	/// The For You feed: where open asks come from, and where answers go.
@@ -55,6 +56,9 @@ public struct ObjectsScreen: View {
 		// Files load when their tab opens, and again when the workspace changes under it.
 		.task(id: "\(environment.workspaceId ?? "")/\(store.scope == .files)") {
 			if store.scope == .files { await filesStore.load() }
+		}
+		.task(id: "\(environment.workspaceId ?? "")/\(store.scope == .files)/tags") {
+			if store.scope == .files { await filesStore.loadTags() }
 		}
 		.task {
 			if let feed, feed.phase == .idle { await feed.load() }

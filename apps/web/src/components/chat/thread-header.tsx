@@ -22,6 +22,7 @@ import { trackNavItemClicked } from '@/lib/analytics'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { copyChatLink } from '@/lib/copy-chat-link'
+import { errorSentence } from '@/lib/error-sentence'
 import { useVoiceCallView } from '@/lib/voice-call-view'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import {
@@ -175,7 +176,8 @@ export function ThreadHeader({
 			{ id: conversationId, data: { mark_unread: true } },
 			{
 				onSuccess: () => toast.success(t('threadHeader.markedUnread')),
-				onError: () => toast.error(t('threadHeader.couldntMarkUnreadTryAgain')),
+				onError: (err) =>
+					toast.error(errorSentence(err, t('threadHeader.couldntMarkUnreadTryAgain'))),
 			},
 		)
 	}
@@ -437,7 +439,7 @@ export function ThreadHeader({
 				</DropdownMenuContent>
 			</DropdownMenu>
 			{/* Overview toggle: one entry point for the right rail's Threads and
-			    Produced tabs. The dot pulses while something has changed since the
+			    Produced tabs. A count of the threads with news sits on its corner; the dot pulses while something has changed since the
 			    pane was last open — a handoff started or finished, a new output. */}
 			{onToggleOverview ? (
 				<Tooltip>
@@ -464,9 +466,11 @@ export function ThreadHeader({
 							{unreadThreadCount > 0 && !overviewOpen ? (
 								<span
 									aria-hidden
-									data-testid="threads-unread-dot"
-									className="absolute top-1 right-1 h-2 w-2 rounded-full bg-brand"
-								/>
+									data-testid="threads-unread-count"
+									className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] leading-none font-bold tabular-nums text-brand-foreground ring-2 ring-background"
+								>
+									{unreadThreadCount > 9 ? '9+' : unreadThreadCount}
+								</span>
 							) : overviewHasNew ? (
 								<output
 									className="absolute top-1 right-1 flex h-2 w-2"

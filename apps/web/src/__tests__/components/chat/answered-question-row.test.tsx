@@ -38,6 +38,38 @@ function answer(overrides: Partial<QuestionAnswer> = {}): QuestionAnswer {
 const renderRow = (a: QuestionAnswer) =>
 	render(<AnsweredQuestionRow question={QUESTION} answer={a} />, { wrapper: TestWrapper })
 
+describe('AnsweredQuestionRow recommended option', () => {
+	const recommended: MessageQuestion = {
+		...QUESTION,
+		questions: [
+			{
+				...QUESTION.questions[0],
+				options: [{ label: 'Monday (Recommended)' }, { label: 'Friday' }],
+			},
+		],
+	}
+
+	it('names the pick without the advice in the summary, and shows the tag in the opened detail', () => {
+		render(
+			<AnsweredQuestionRow
+				question={recommended}
+				answer={answer({ picks: [{ header: 'Date', selected: ['Monday (Recommended)'] }] })}
+			/>,
+			{ wrapper: TestWrapper },
+		)
+		const row = screen.getByRole('button', {
+			name: 'Answered: Which date should the launch use?, Monday',
+		})
+		expect(row).not.toHaveTextContent('Recommended')
+		expect(screen.queryByTestId('recommended-tag')).not.toBeInTheDocument()
+
+		fireEvent.click(row)
+		expect(screen.getByTestId('recommended-tag')).toHaveTextContent('Recommended')
+		// The pick is ticked even though the stored label carries the suffix.
+		expect(screen.getByText('(your choice)')).toBeInTheDocument()
+	})
+})
+
 describe('AnsweredQuestionRow', () => {
 	it('is one row: the question, the chosen option and the time', () => {
 		renderRow(answer())
@@ -85,5 +117,31 @@ describe('answeredTime', () => {
 		expect(other).toMatch(/22/)
 		expect(other).toMatch(/14[.:]03/)
 		expect(answeredTime(null, now)).toBeNull()
+	})
+	it('shows a card closed with no answer as a muted No longer needed row that still opens', () => {
+		render(<AnsweredQuestionRow question={QUESTION} answer={null} />, { wrapper: TestWrapper })
+		const row = screen.getByRole('button', {
+			name: 'No longer needed: Which date should the launch use?',
+		})
+		expect(row).toHaveTextContent('No longer needed')
+		fireEvent.click(row)
+		expect(screen.getByText('Monday')).toBeInTheDocument()
+		expect(screen.getByText('Friday')).toBeInTheDocument()
+		expect(screen.queryByText('(your choice)')).not.toBeInTheDocument()
+		expect(screen.getByText('The agent no longer needs an answer.')).toBeInTheDocument()
+	})
+
+	it('adds one quiet line after a refused tap, and none otherwise', () => {
+		const { rerender } = render(
+			<AnsweredQuestionRow question={QUESTION} answer={answer({ actorId: 'sigrid' })} refused />,
+			{ wrapper: TestWrapper },
+		)
+		expect(screen.getByRole('status')).toHaveTextContent(
+			"Sigrid already answered. Your pick wasn't sent.",
+		)
+		rerender(<AnsweredQuestionRow question={QUESTION} answer={answer()} refused />)
+		expect(screen.getByRole('status')).toHaveTextContent('You already answered this.')
+		rerender(<AnsweredQuestionRow question={QUESTION} answer={answer()} />)
+		expect(screen.queryByRole('status')).not.toBeInTheDocument()
 	})
 })

@@ -13,6 +13,7 @@ import {
 } from '@/hooks/use-notification-preferences'
 import { useWebPush } from '@/hooks/use-web-push'
 import { useWorkspaces } from '@/hooks/use-workspaces'
+import { errorSentence } from '@/lib/error-sentence'
 import { sortBy } from '@/lib/sort'
 import type { PushCategory, UpdateNotificationPreferencesInput } from '@maskin/shared'
 import { createFileRoute } from '@tanstack/react-router'
@@ -207,7 +208,7 @@ function NotificationsPage() {
 	const update = useUpdateNotificationPreferences()
 	const save: SaveFn = (data) =>
 		update.mutate(data, {
-			onError: () => toast.error(t('access.notifications.saveFailed')),
+			onError: (err) => toast.error(errorSentence(err, t('access.notifications.saveFailed'))),
 		})
 
 	if (isLoading) return <ListSkeleton />

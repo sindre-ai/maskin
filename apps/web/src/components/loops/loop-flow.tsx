@@ -7,6 +7,7 @@ import { useUpdateTrigger } from '@/hooks/use-triggers'
 import type { ActorListItem, LoopSummary, TriggerResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { statusLabel, typeLabel } from '@/lib/constants'
+import { errorSentence } from '@/lib/error-sentence'
 import { uiLocale } from '@/lib/ui-language'
 import { useWorkspace } from '@/lib/workspace-context'
 import { Link } from '@tanstack/react-router'
@@ -171,7 +172,7 @@ function TriggerCard({
 				onCheckedChange={(enabled) =>
 					update.mutate(
 						{ id: trigger.id, data: { enabled } },
-						{ onError: () => toast.error(t('flow.flow.updateFailed')) },
+						{ onError: (err) => toast.error(errorSentence(err, t('flow.flow.updateFailed'))) },
 					)
 				}
 				className="absolute right-3 top-2.5 data-[state=checked]:bg-brand"

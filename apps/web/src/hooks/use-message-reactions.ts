@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import type { MessagesListResponse } from '../lib/api'
 import { api } from '../lib/api'
 import { getStoredActor } from '../lib/auth'
+import { errorSentence } from '../lib/error-sentence'
 import { hasReacted, setReacted } from '../lib/message-reactions'
 import { queryKeys } from '../lib/query-keys'
 import { isViewerRefusal, viewerReadOnlyMessage } from '../lib/workspace-role'
@@ -113,7 +114,7 @@ export function useToggleReaction(id: string, workspaceId: string) {
 			// The global handler is opted out above, so a viewer's refused write gets its shared
 			// message here, once, with the same id the global handler uses.
 			if (isViewerRefusal(error)) toast.error(viewerReadOnlyMessage(), { id: 'viewer-read-only' })
-			else toast.error(i18n.t('chats:useMessageReactions.failedToReact'))
+			else toast.error(errorSentence(error, i18n.t('chats:useMessageReactions.failedToReact')))
 		},
 	})
 	const { mutate } = mutation

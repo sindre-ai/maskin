@@ -3,7 +3,8 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// Settings > Advanced: Native surfaces, the state previews, About and the danger zone.
+/// Settings > Advanced: the state previews (debug and TestFlight builds only), About and the danger zone.
+/// Native surfaces opens from the account menu, not from here.
 ///
 /// The Preview switches force one screen state (loading, empty or error) on every tab, or the
 /// offline banner, so each can be looked at without breaking anything. They are off by default and
@@ -16,30 +17,26 @@ struct AdvancedPage: View {
 
 	var body: some View {
 		List {
-			Section("Device") {
-				NavigationLink(value: SettingsRoute.nativeSurfaces) {
-					SettingsRow(
-						symbol: "iphone.gen3", title: L10n.tr("Native surfaces"),
-						detail: nil)
-				}
-			}
-			Section {
-				ForEach(StatePreview.allCases, id: \.self) { preview in
-					Toggle(preview.title, isOn: binding(for: preview))
-						.frame(minHeight: MaskinSpace.touchMin)
-				}
-				Toggle(isOn: $offline) {
-					VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-						Text("Show offline banner")
-						Text("Shows how the app looks without a connection")
-							.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+			// The Preview switches are for the team: debug and TestFlight builds only.
+			if BuildChannel.showsDeveloperSwitches {
+				Section {
+					ForEach(StatePreview.allCases, id: \.self) { preview in
+						Toggle(preview.title, isOn: binding(for: preview))
+							.frame(minHeight: MaskinSpace.touchMin)
 					}
+					Toggle(isOn: $offline) {
+						VStack(alignment: .leading, spacing: MaskinSpace.s1) {
+							Text("Show offline banner")
+							Text("Shows how the app looks without a connection")
+								.maskinText(.caption).foregroundStyle(MaskinColor.ink4)
+						}
+					}
+					.frame(minHeight: MaskinSpace.touchMin)
+				} header: {
+					Text("Preview")
+				} footer: {
+					Text("Off, every tab shows its real data. On, it shows the state you pick.")
 				}
-				.frame(minHeight: MaskinSpace.touchMin)
-			} header: {
-				Text("Preview")
-			} footer: {
-				Text("Off, every tab shows its real data. On, it shows the state you pick.")
 			}
 			Section("About") {
 				if environment.workspaceId != nil {

@@ -80,6 +80,7 @@
 	"stage.noPreviewDescription": "Files of type {{type}} can't be previewed here. Use the download action to open them locally.",
 	"stage.noPreviewTitle": "Preview not available",
 	"stage.previousPage": "Previous page",
+	"stage.tooLargeToPreview": "{{size}}. This file is too large to preview here.",
 	"stage.viewSource": "View source",
 	"stage.viewerFor": "Viewer for {{name}}",
 	"stage.zoomIn": "Zoom in",

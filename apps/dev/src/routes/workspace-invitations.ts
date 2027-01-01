@@ -19,9 +19,9 @@ import { inviteLanguage } from '../lib/i18n/language'
 import { takeInvitePreviewToken } from '../lib/invite-preview-throttle'
 import { generateInviteToken, hashInviteToken } from '../lib/invites-token'
 import { logger } from '../lib/logger'
+import { requestClientIp } from '../lib/oauth-server/client-ip'
 import { errorSchema, idParamSchema } from '../lib/openapi-schemas'
 import { serialize } from '../lib/serialize'
-import { extractClientIp } from '../lib/trusted-proxy'
 import { isWorkspaceHumanAdminOrOwner, isWorkspaceMember } from '../lib/workspace-auth'
 import {
 	SeatCapExceededError,
@@ -698,8 +698,7 @@ app.openapi(previewRoute, async (c) => {
 	const db = c.get('db')
 	const { token } = c.req.valid('query')
 
-	const socketIp = (c.req.raw as unknown as { remoteAddress?: string }).remoteAddress
-	const ip = extractClientIp(socketIp, c.req.header('X-Forwarded-For'))
+	const ip = requestClientIp(c)
 	if (!takeInvitePreviewToken(ip)) {
 		c.header('Retry-After', '60')
 		return c.json(createApiError('RATE_LIMITED', 'Too many invite previews from this IP'), 429)

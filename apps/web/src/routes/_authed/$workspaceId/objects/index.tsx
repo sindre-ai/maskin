@@ -27,6 +27,7 @@ import {
 import type { FieldDefinition } from '@/components/objects/field-value-input'
 import { ItemsMoreMenu } from '@/components/objects/items-more-menu'
 import { ListView, type ListViewHandle } from '@/components/objects/list/list-view'
+import { WorkStateFilterRow } from '@/components/objects/work-state-filter-row'
 import { CreatePicker, isCreateShortcut } from '@/components/shared/create-picker'
 import { type FilterTabItem, FilterTabs } from '@/components/shared/filter-tabs'
 import { ListCountLine } from '@/components/shared/list-search/list-search-parts'
@@ -60,15 +61,22 @@ import {
 	trackObjectsBoardArrived,
 	trackObjectsListArrived,
 	trackObjectsListGroupToggled,
+	trackObjectsWorkStateFilterApplied,
 } from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type { DisplaySettingsBody, NotificationResponse, ObjectResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { consumeArrivalNavType } from '@/lib/back-nav-tracker'
-import { type BetStatusResult, buildBetStatuses } from '@/lib/bet-status'
+import {
+	type BetStatusResult,
+	type BetStatusState,
+	buildBetProgress,
+	buildBetStatuses,
+} from '@/lib/bet-status'
 import { MAX_CHAT_OBJECT_REFERENCES } from '@/lib/chat-selection'
 import { cn } from '@/lib/cn'
 import { getStatusColor } from '@/lib/constants'
+import { errorSentence } from '@/lib/error-sentence'
 import {
 	type FilterOperator,
 	booleanValueLabel,
@@ -112,6 +120,12 @@ import { clearViewState, getViewState, patchViewState } from '@/lib/objects-view
 import { viewTabs as toViewTabs } from '@/lib/page-views'
 import { fetchAllPages } from '@/lib/pagination'
 import { queryKeys } from '@/lib/query-keys'
+import {
+	buildRowWorkStates,
+	countWorkStates,
+	filterByWorkState,
+	workStateEmptyCopy,
+} from '@/lib/work-state-filter'
 import { useWorkspace } from '@/lib/workspace-context'
 import { getAllWebModules, getEnabledObjectTypeTabs } from '@maskin/module-sdk'
 import { ALL_TYPES_KEY, SAFE_METADATA_FIELD_NAME_RE } from '@maskin/shared'
@@ -232,8 +246,6 @@ const DEFAULT_PINNED_FILTERS = ['quick:waiting', 'quick:starred', 'quick:fresh']
 function ObjectsRoute() {
 	// Below md the Display control is its icon, so the title keeps its room.
 	const isMobile = useIsMobile()
-	// The one read of the Items filter bar flag: Filter button, pill row and slimmer Display.
-	const filterBarOn = useFeatureFlag('items-filter-bar')
 	const { t, i18n: i18nInstance } = useTranslation('objects')
 	const language = i18nInstance.language
 	useDocumentTitle(t('list.page.title'))
@@ -345,7 +357,8 @@ function ObjectsRoute() {
 	// the session store from the persisted value.
 	const [capturedAnchor, setCapturedAnchor] = useState<string | null | undefined>(undefined)
 
-	// Fires on every mount, with the nav_type resolved from popstate + the
+	// Fires once per mount, when the list first settles (see below), with the
+	// nav_type resolved from popstate + the
 	// initial PerformanceNavigationTiming entry. The ship-metric denominator
 	// filters to `nav_type='back'` in PostHog; the `direct` / `link` variants
 	// ride along so the arrival stream can be sliced by nav type later. The
@@ -372,10 +385,6 @@ function ObjectsRoute() {
 			shouldRestoreScrollRef.current = true
 			shouldRestoreExpandedRef.current = true
 		}
-		trackObjectsListArrived({
-			nav_type: navType,
-			objectType: typeFilter ?? null,
-		})
 	}, [])
 
 	// Imperative handle for the List view. Lets this route read the first-
@@ -652,6 +661,38 @@ function ObjectsRoute() {
 	})
 	const listLoading = grouped ? facetsQuery.isLoading : infiniteQuery.isLoading
 
+	// The arrival event waits for the list to show its first rows (or its empty
+	// state) so it can carry how long that took. One rule for every landing
+	// (direct, link, back): count from the list's first render. "direct" only
+	// means the first list mount of the app session, not a page load, so the
+	// browser's navigation start would turn minutes of other work into a
+	// "load". The tab at that first render is kept too, so a tab click while
+	// loading does not relabel the event.
+	const [arrivalStartMs] = useState(() =>
+		typeof performance === 'undefined' ? 0 : performance.now(),
+	)
+	const [arrivalObjectType] = useState(() => typeFilter ?? null)
+	const arrivalTrackedRef = useRef(false)
+	const listSettled = grouped
+		? !facetsQuery.isLoading && !groupedQuery.isLoading
+		: !infiniteQuery.isLoading
+	const listFailed = grouped ? !!groupedQuery.error || facetsQuery.isError : infiniteQuery.isError
+	// biome-ignore lint/correctness/useExhaustiveDependencies: fires once, when the list first settles; the rest is read at that moment
+	useEffect(() => {
+		if (arrivalTrackedRef.current || !listSettled) return
+		arrivalTrackedRef.current = true
+		// No duration when the load failed, or when a Files tab is open: its
+		// object queries stand down, so "settled" there would be a fake instant load.
+		const measurable = !listFailed && !filesTab && arrivalObjectType !== FILES_TAB_VALUE
+		trackObjectsListArrived({
+			nav_type: arrivalNavType,
+			objectType: arrivalObjectType,
+			...(measurable
+				? { duration_ms: Math.max(1, Math.round(performance.now() - arrivalStartMs)) }
+				: {}),
+		})
+	}, [listSettled])
+
 	const flatObjects = useMemo(() => infiniteQuery.data?.pages.flat() ?? [], [infiniteQuery.data])
 	const allObjects = grouped ? groupedQuery.rows : flatObjects
 
@@ -693,7 +734,6 @@ function ObjectsRoute() {
 	)
 	// The list is already narrowed on the server; `matchesClientFilters` now only
 	// serves the board, whose columns come from a separate endpoint.
-	const listObjects = allObjects
 
 	// Per-tab counts for the type tab strip — the server's totals, so a type never
 	// reads zero just because none of its rows have loaded yet. Type counts ignore
@@ -847,6 +887,9 @@ function ObjectsRoute() {
 	// misclassify any bet whose child tasks fell into the second page as
 	// `idle`) and are gated on whether any bets are actually visible so tabs
 	// like `insight` never pay for tasks + rels they don't render.
+	// The one read of the work-state-roll-up flag: off keeps the bet chip as it shipped (72 hour rule,
+	// "progressing"), on rolls the state up from the tasks (working, waiting, stalled, idle, done).
+	const betWorkStateFlag = useFeatureFlag('work-state-roll-up')
 	const hasVisibleBets = useMemo(
 		() => visibleObjects.some((o) => o.type === 'bet'),
 		[visibleObjects],
@@ -878,8 +921,68 @@ function ObjectsRoute() {
 	const betStatuses = useMemo<Map<string, BetStatusResult>>(() => {
 		if (!hasVisibleBets || !workspaceTasks || !breaksIntoRels) return new Map()
 		const bets = visibleObjects.filter((o) => o.type === 'bet')
-		return buildBetStatuses(bets, workspaceTasks, breaksIntoRels, new Date())
-	}, [hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
+		return buildBetStatuses(bets, workspaceTasks, breaksIntoRels, new Date(), {
+			workState: betWorkStateFlag,
+		})
+	}, [hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects, betWorkStateFlag])
+	// Done-of-total on bet rows (work-state-roll-up flag). Reads the task and
+	// breaks_into sets loaded above, so it adds no query. Flag off: undefined,
+	// and the rows render as before.
+	const betProgress = useMemo(() => {
+		if (!betWorkStateFlag || !hasVisibleBets || !workspaceTasks || !breaksIntoRels) return undefined
+		const bets = visibleObjects.filter((o) => o.type === 'bet')
+		return buildBetProgress(bets, workspaceTasks, breaksIntoRels)
+	}, [betWorkStateFlag, hasVisibleBets, workspaceTasks, breaksIntoRels, visibleObjects])
+
+	// Work-state filter chips (work-state-roll-up flag). One state per row, from the same functions
+	// the row word reads: the bet roll-up for bets, rowWorkState for the rest. The chips filter and
+	// count the rows already loaded in this list, so they add no query. Until the task and link sets
+	// above have loaded, bets have no state yet, so the counts wait for them.
+	const [workStateFilter, setWorkStateFilter] = useState<BetStatusState | undefined>(undefined)
+	const workStatesReady =
+		betWorkStateFlag && (!hasVisibleBets || (!!workspaceTasks && !!breaksIntoRels))
+	const rowWorkStates = useMemo(
+		() => (workStatesReady ? buildRowWorkStates(visibleObjects, betStatuses) : undefined),
+		[workStatesReady, visibleObjects, betStatuses],
+	)
+	const workStateChipsOn = betWorkStateFlag && !filesTab && effectiveView !== 'board'
+	const workStateCounts = useMemo(
+		() =>
+			rowWorkStates && workStateChipsOn && !listLoading
+				? countWorkStates(allObjects, rowWorkStates)
+				: undefined,
+		[rowWorkStates, workStateChipsOn, listLoading, allObjects],
+	)
+	const workStateActive = workStateChipsOn ? workStateFilter : undefined
+	const listObjects = useMemo(
+		() =>
+			workStateActive && rowWorkStates
+				? filterByWorkState(allObjects, rowWorkStates, workStateActive)
+				: workStateActive
+					? []
+					: allObjects,
+		[allObjects, rowWorkStates, workStateActive],
+	)
+	const handleWorkStateChange = useCallback(
+		(next: BetStatusState | undefined) => {
+			setWorkStateFilter(next)
+			trackObjectsWorkStateFilterApplied({
+				state: next ?? 'any',
+				objectType: typeFilter ?? null,
+			})
+		},
+		[typeFilter],
+	)
+	const clearWorkStateFilter = useCallback(
+		() => handleWorkStateChange(undefined),
+		[handleWorkStateChange],
+	)
+	const workStateScope =
+		typeFilter === undefined
+			? 'all'
+			: typeFilter === 'bet' || typeFilter === 'task'
+				? typeFilter
+				: undefined
 
 	// Bet status is rendered beside the title (not as its own column), so
 	// its show/hide toggle lives in the same `columnVisibility` map as the real
@@ -1267,29 +1370,14 @@ function ObjectsRoute() {
 
 	// Single-select toggles: picking the active value again clears the axis, so
 	// a chip is always its own off-switch (mockup `on ? null : key`).
-	// With the Filter button a status or driver takes several values; without it the
-	// toggles stay single-select as they were.
+	// With the Filter button a status or driver takes several values.
 	const toggleStatus = useCallback(
-		(status: string) =>
-			updateSearch({
-				status: filterBarOn
-					? toggleValue(statusFilter, status)
-					: activeStatuses.join(',') === status
-						? undefined
-						: status,
-			}),
-		[activeStatuses, filterBarOn, statusFilter, updateSearch],
+		(status: string) => updateSearch({ status: toggleValue(statusFilter, status) }),
+		[statusFilter, updateSearch],
 	)
 	const toggleDriver = useCallback(
-		(driverId: string) =>
-			updateSearch({
-				driver: filterBarOn
-					? toggleValue(driverFilter, driverId)
-					: activeDrivers.join(',') === driverId
-						? undefined
-						: driverId,
-			}),
-		[activeDrivers, driverFilter, filterBarOn, updateSearch],
+		(driverId: string) => updateSearch({ driver: toggleValue(driverFilter, driverId) }),
+		[driverFilter, updateSearch],
 	)
 	const toggleAttention = useCallback(
 		(value: 'waiting' | 'working') =>
@@ -1428,7 +1516,7 @@ function ObjectsRoute() {
 		}
 	}, [listParams, countsFieldName])
 	const fieldCountsQuery = useObjectFacets(workspaceId, fieldCountParams, {
-		enabled: filterBarOn && !!countsFieldName && !filesTab,
+		enabled: !!countsFieldName && !filesTab,
 	})
 	const fieldCounts = useMemo(
 		() => new Map((fieldCountsQuery.data?.groups ?? []).map((g) => [g.value, g.total])),
@@ -1447,7 +1535,6 @@ function ObjectsRoute() {
 	)
 
 	const itemFieldModels = useMemo<FilterMenuField[]>(() => {
-		if (!filterBarOn) return []
 		const clears: Record<string, () => void> = {
 			status: () => updateSearch({ status: undefined }),
 			driver: () => updateSearch({ driver: undefined }),
@@ -1473,10 +1560,10 @@ function ObjectsRoute() {
 			})
 		}
 		return models
-	}, [filterBarOn, filterSections, updateSearch])
+	}, [filterSections, updateSearch])
 
 	const metadataFieldModels = useMemo<FilterMenuField[]>(() => {
-		if (!filterBarOn || !typeFilter) return []
+		if (!typeFilter) return []
 		const models: FilterMenuField[] = []
 		for (const def of typeFieldDefinitions ?? []) {
 			if (!SAFE_METADATA_FIELD_NAME_RE.test(def.name)) continue
@@ -1535,7 +1622,6 @@ function ObjectsRoute() {
 		}
 		return models
 	}, [
-		filterBarOn,
 		typeFilter,
 		typeFieldDefinitions,
 		metadataFilters,
@@ -1570,7 +1656,6 @@ function ObjectsRoute() {
 	)
 
 	const fieldPillModels = useMemo<FilterPillModel[]>(() => {
-		if (!filterBarOn) return []
 		const byId = new Map(filterBarFields.map((field) => [field.id, field]))
 		const allPinned = (sectionId: string, values: string[]) =>
 			values.every((value) => pinnedTokens.has(`${sectionId}:${value}`))
@@ -1646,7 +1731,6 @@ function ObjectsRoute() {
 		}
 		return pills
 	}, [
-		filterBarOn,
 		filterBarFields,
 		pinnedTokens,
 		activeStatuses,
@@ -1711,7 +1795,7 @@ function ObjectsRoute() {
 
 	// F opens Filter, except while typing in a field or inside an open menu.
 	useEffect(() => {
-		if (!filterBarOn || filesTab) return
+		if (filesTab) return
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key.toLowerCase() !== 'f') return
 			if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
@@ -1727,7 +1811,7 @@ function ObjectsRoute() {
 		}
 		window.addEventListener('keydown', onKeyDown)
 		return () => window.removeEventListener('keydown', onKeyDown)
-	}, [filterBarOn, filesTab])
+	}, [filesTab])
 	// ---------------------------------------------------------------------------------------
 
 	// Pinned options, resolved back to live toggles in pin order. A token whose
@@ -1772,6 +1856,7 @@ function ObjectsRoute() {
 		for (const key of Object.keys(searchParamsRef.current)) {
 			if (key.startsWith('metadata.') || key.startsWith('not.metadata.')) cleared[key] = undefined
 		}
+		setWorkStateFilter(undefined)
 		updateSearch(cleared)
 	}, [updateSearch])
 
@@ -1782,30 +1867,6 @@ function ObjectsRoute() {
 	const pinnedSet = useMemo(() => new Set(pinnedFilters), [pinnedFilters])
 	const filterPills = useMemo(() => {
 		const pills: Array<{ id: string; label: string; value: string; onRemove: () => void }> = []
-		if (
-			!filterBarOn &&
-			activeStatuses.length > 0 &&
-			!activeStatuses.every((v) => pinnedSet.has(`status:${v}`))
-		) {
-			pills.push({
-				id: 'status',
-				label: t('list.filter.status'),
-				value: statusChipValue,
-				onRemove: () => updateSearch({ status: undefined }),
-			})
-		}
-		if (
-			!filterBarOn &&
-			activeDrivers.length > 0 &&
-			!activeDrivers.every((v) => pinnedSet.has(`driver:${v}`))
-		) {
-			pills.push({
-				id: 'driver',
-				label: t('list.filter.driver'),
-				value: driverChipValue,
-				onRemove: () => updateSearch({ driver: undefined }),
-			})
-		}
 		if (attention && !pinnedSet.has(`quick:${attention}`)) {
 			pills.push({
 				id: 'attention',
@@ -1830,23 +1891,6 @@ function ObjectsRoute() {
 				onRemove: () => updateSearch({ starred: undefined }),
 			})
 		}
-		if (!filterBarOn && updated && !pinnedSet.has(`updated:${updated}`)) {
-			pills.push({
-				id: 'updated',
-				label: t('list.filter.updated'),
-				value: updatedBucketLabel(updated).toLowerCase(),
-				onRemove: () => updateSearch({ updated: undefined }),
-			})
-		}
-		for (const [field, value] of Object.entries(metadataFilters)) {
-			if (!value || filterBarOn) continue
-			pills.push({
-				id: `metadata.${field}`,
-				label: field.replace(/_/g, ' '),
-				value,
-				onRemove: () => updateSearch({ [`metadata.${field}`]: undefined }),
-			})
-		}
 		if (archivedChipActive) {
 			pills.push({
 				id: 'archived',
@@ -1864,23 +1908,7 @@ function ObjectsRoute() {
 			})
 		}
 		return pills
-	}, [
-		activeStatuses,
-		activeDrivers,
-		attention,
-		fresh,
-		starred,
-		updated,
-		metadataFilters,
-		filterBarOn,
-		archivedChipActive,
-		q,
-		statusChipValue,
-		driverChipValue,
-		pinnedSet,
-		updateSearch,
-		t,
-	])
+	}, [attention, fresh, starred, archivedChipActive, q, pinnedSet, updateSearch, t])
 
 	// Whether the list is narrowed at all. Deliberately NOT `filterPills.length`:
 	// a pinned filter renders as a chip instead of a pill, so counting pills would
@@ -1902,9 +1930,7 @@ function ObjectsRoute() {
 	const filteredEmptyTitle = useMemo(() => {
 		if (!hasAnyActiveFilter) return t('list.view.noItems')
 		const noun = typeFilter
-			? filterBarOn
-				? typePluralNoun(typeFilter, rawObjectTypeLabel(typeFilter).toLowerCase(), t)
-				: `${typeFilter}s`
+			? typePluralNoun(typeFilter, rawObjectTypeLabel(typeFilter).toLowerCase(), t)
 			: t('list.empty.objects')
 		const clauses: string[] = []
 		if (attention === 'waiting') clauses.push(t('list.empty.waiting'))
@@ -1935,7 +1961,6 @@ function ObjectsRoute() {
 		statusChipValue,
 		driverChipValue,
 		q,
-		filterBarOn,
 		rawObjectTypeLabel,
 		t,
 	])
@@ -1971,7 +1996,7 @@ function ObjectsRoute() {
 							: undefined
 						if (!result?.ok) toast.error(result?.error ?? t('list.toast.moveFailed'))
 					},
-					onError: () => toast.error(t('list.toast.moveFailed')),
+					onError: (err) => toast.error(errorSentence(err, t('list.toast.moveFailed'))),
 				},
 			)
 		},
@@ -1997,7 +2022,7 @@ function ObjectsRoute() {
 						retainOnlyFailed(data)
 						reportBulkResult(data, ids.length, 'updated')
 					},
-					onError: () => toast.error(t('list.toast.updateFailed')),
+					onError: (err) => toast.error(errorSentence(err, t('list.toast.updateFailed'))),
 				},
 			)
 		},
@@ -2015,7 +2040,7 @@ function ObjectsRoute() {
 						retainOnlyFailed(data)
 						reportBulkResult(data, ids.length, 'updated')
 					},
-					onError: () => toast.error(t('list.toast.updateFailed')),
+					onError: (err) => toast.error(errorSentence(err, t('list.toast.updateFailed'))),
 				},
 			)
 		},
@@ -2035,7 +2060,7 @@ function ObjectsRoute() {
 					retainOnlyFailed(data)
 					reportBulkResult(data, ids.length, 'updated')
 				},
-				onError: () => toast.error(t('list.toast.archiveFailed')),
+				onError: (err) => toast.error(errorSentence(err, t('list.toast.archiveFailed'))),
 			},
 		)
 	}, [selectedIds, bulkUpdate, reportBulkResult, retainOnlyFailed, t])
@@ -2309,18 +2334,16 @@ function ObjectsRoute() {
 	})
 	const matchingCount = facets?.total
 	const everythingCount = everythingFacets.data?.total
-	// Caption with the filter bar: "304 of 542 companies" on a type, "items" on All. The total
+	// Caption: "304 of 542 companies" on a type, "items" on All. The total
 	// is that type's own count, not every item in the workspace.
 	const captionNoun = useMemo(() => {
-		if (!filterBarOn || !typeFilter) {
-			return { singular: t('list.view.itemOne'), plural: t('list.view.itemOther') }
-		}
+		if (!typeFilter) return { singular: t('list.view.itemOne'), plural: t('list.view.itemOther') }
 		const singular = objectTypeLabel(typeFilter).toLowerCase()
 		return {
 			singular,
 			plural: typePluralNoun(typeFilter, rawObjectTypeLabel(typeFilter).toLowerCase(), t),
 		}
-	}, [filterBarOn, typeFilter, objectTypeLabel, rawObjectTypeLabel, t])
+	}, [typeFilter, objectTypeLabel, rawObjectTypeLabel, t])
 	const typeTotal = typeFilter ? everythingFacets.data?.by_type?.[typeFilter] : everythingCount
 
 	const typeTabs = (
@@ -2456,7 +2479,7 @@ function ObjectsRoute() {
 							debounceMs={250}
 							sections={searchSections}
 						/>
-						{!filesTab && filterBarOn && (
+						{!filesTab && (
 							<FilterButton
 								shared={filterMenuShared}
 								open={filterOpen}
@@ -2467,8 +2490,8 @@ function ObjectsRoute() {
 						{!filesTab && (
 							<DisplayPanel
 								{...displayPanelProps}
-								hideFilters={filterBarOn}
-								resetLabel={filterBarOn ? t('list.page.resetDisplay') : undefined}
+								hideFilters
+								resetLabel={t('list.page.resetDisplay')}
 							/>
 						)}
 						{!filesTab && <ItemsMoreMenu filters={filterModel} />}
@@ -2523,28 +2546,32 @@ function ObjectsRoute() {
 					{...toolbarProps}
 					leading={typeTabs}
 					hideDisplay
-					filterBar={
-						filterBarOn ? { shared: filterMenuShared, fieldPills: fieldPillModels } : undefined
-					}
+					filterBar={{ shared: filterMenuShared, fieldPills: fieldPillModels }}
 				/>
 			)}
-			{!filesTab && !activeView && effectiveView !== 'board' && matchingCount !== undefined && (
-				<ListCountLine
-					noun={captionNoun}
-					shown={matchingCount}
-					total={
-						filterBarOn
-							? (typeTotal ?? matchingCount)
-							: searchNarrowed
-								? (everythingCount ?? matchingCount)
-								: matchingCount
-					}
-					narrowed={filterBarOn ? hasAnyActiveFilter : searchNarrowed}
-					className="mb-2 flex-none"
+			{workStateChipsOn && !activeView && (
+				<WorkStateFilterRow
+					scope={workStateScope}
+					onScopeChange={(next) => updateSearch({ type: next === 'all' ? undefined : next })}
+					state={workStateFilter}
+					onStateChange={handleWorkStateChange}
+					counts={workStateCounts}
 				/>
 			)}
-			{filterBarOn &&
-				!filesTab &&
+			{!filesTab &&
+				!activeView &&
+				effectiveView !== 'board' &&
+				!workStateActive &&
+				matchingCount !== undefined && (
+					<ListCountLine
+						noun={captionNoun}
+						shown={matchingCount}
+						total={typeTotal ?? matchingCount}
+						narrowed={hasAnyActiveFilter}
+						className="mb-2 flex-none"
+					/>
+				)}
+			{!filesTab &&
 				!activeView &&
 				effectiveView !== 'board' &&
 				matchingCount === undefined &&
@@ -2620,11 +2647,16 @@ function ObjectsRoute() {
 					onRowSelectionChange={setRowSelection}
 					columnVisibility={effectiveVisibility}
 					grouping={groupingState}
-					betStatuses={betStatuses}
+					betStatuses={rowWorkStates ?? betStatuses}
+					betProgress={betProgress}
 					showBetStatusIndicator={showBetStatusIndicator}
+					live={workStateChipsOn}
+					workStateEmpty={
+						workStateActive ? workStateEmptyCopy(workStateActive, clearWorkStateFilter) : undefined
+					}
 					asksByObjectId={pendingAsksByObjectId}
 					pendingAskCountByObjectId={pendingAskCountByObjectId}
-					groupTotals={grouped ? facets?.groups : undefined}
+					groupTotals={grouped && !workStateActive ? facets?.groups : undefined}
 					onLoadMoreInGroup={groupedQuery.loadMoreInGroup}
 					loadingGroups={groupedQuery.loadingGroups}
 					hasNextPage={grouped ? groupedQuery.hasMoreGroups : infiniteQuery.hasNextPage}
@@ -2632,7 +2664,7 @@ function ObjectsRoute() {
 					isError={grouped ? !!groupedQuery.error || facetsQuery.isError : infiniteQuery.isError}
 					error={grouped ? (groupedQuery.error ?? facetsQuery.error) : infiniteQuery.error}
 					fetchNextPage={grouped ? groupedQuery.loadMoreGroups : infiniteQuery.fetchNextPage}
-					isLoading={listLoading}
+					isLoading={listLoading || (!!workStateActive && !rowWorkStates)}
 					expanded={expanded}
 					onExpandedChange={handleExpandedChange}
 					onCaptureViewState={handleCaptureViewState}

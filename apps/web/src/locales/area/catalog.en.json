@@ -77,5 +77,12 @@
 	"catalog.xero": "Read invoices and bills and draft new ones",
 	"catalog.zendesk": "Read support tickets and reply to them",
 	"catalog.zoom": "Read meeting recordings and transcripts",
-	"catalog.zoominfo": "Look up companies and contacts to build lead lists"
+	"catalog.zoominfo": "Look up companies and contacts to build lead lists",
+	"catalog.icloud": "Search and read your iCloud mail",
+	"catalog.semrush": "Research keywords, backlinks and competitor SEO",
+	"catalog.ahrefs": "Research backlinks, keywords and competitor sites",
+	"catalog.tavily": "Search the web and read pages for research",
+	"catalog.firecrawl": "Scrape and crawl web pages into clean text",
+	"catalog.apify": "Run scrapers and read the data they collect",
+	"catalog.context7": "Look up current docs and examples for code libraries"
 }

@@ -73,7 +73,7 @@ describe('Content Marketing Flow definition', () => {
 		expect(CONTENT_MARKETING_LOOP.slug).toBe('content-marketing-loop')
 		expect(CONTENT_MARKETING_LOOP.name).toBe('Content Marketing Flow')
 		expect(CONTENT_MARKETING_LOOP.useCase).toBe('Marketing')
-		expect(CONTENT_MARKETING_LOOP.version).toBe('1.0.1')
+		expect(CONTENT_MARKETING_LOOP.version).toBe('1.0.3')
 		expect(CONTENT_MARKETING_LOOP.body.length).toBeGreaterThan(0)
 	})
 
@@ -102,6 +102,16 @@ describe('Content Marketing Flow definition', () => {
 		expect(settings.extensions?.map((e) => e.objectTypes.map((t) => t.type))).toEqual([['content']])
 		expect(settings.checklist?.items.length).toBe(5)
 		expect(settings.checklist?.driverSourceItemId).toBe(CONTENT_MARKETING_ACTOR_IDS[0])
+	})
+
+	it('does not send Facebook through a saved login in the checklist or the flow body', () => {
+		const channels = CONTENT_MARKETING_LOOP.settings.checklist?.items.find(
+			(i) => i.title === 'Connect the posting channels',
+		)
+		expect(channels?.body).toMatch(/Facebook is not posted through a saved login/)
+		expect(channels?.body).toMatch(/handed to the account owner/)
+		expect(channels?.body).not.toMatch(/Instagram and Facebook through a saved login/)
+		expect(CONTENT_MARKETING_LOOP.body).not.toMatch(/Instagram and Facebook\)/)
 	})
 
 	it('ships the content type with every status and field the prompts use', () => {

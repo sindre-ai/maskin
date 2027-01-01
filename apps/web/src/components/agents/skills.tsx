@@ -33,6 +33,7 @@ import { useDeleteSkill, useSaveSkill, useSkill, useSkills } from '@/hooks/use-s
 import { useWorkspaceSkills } from '@/hooks/use-workspace-skills'
 import type { AttachedWorkspaceSkill, SkillListItem, WorkspaceSkillListItem } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { parseSkillMd } from '@maskin/shared'
 import { Link } from '@tanstack/react-router'
@@ -93,7 +94,7 @@ export function Skills({ actorId, readOnly = false, attachedFirst = false }: Ski
 	const handleDelete = useCallback(
 		(name: string) => {
 			deleteSkill.mutate(name, {
-				onError: () => toast.error(t('skills.deleteFailed', { name })),
+				onError: (err) => toast.error(errorSentence(err, t('skills.deleteFailed', { name }))),
 			})
 		},
 		[deleteSkill, t],
@@ -232,7 +233,8 @@ function WorkspaceSkillsSection({
 						skill={skill}
 						onRemove={() =>
 							detachSkill.mutate(skill.id, {
-								onError: () => toast.error(t('skills.detachFailed', { name: skill.name })),
+								onError: (err) =>
+									toast.error(errorSentence(err, t('skills.detachFailed', { name: skill.name }))),
 							})
 						}
 						readOnly={readOnly}
@@ -337,13 +339,17 @@ function WorkspaceSkillsSection({
 											onSelect={() => {
 												if (isAttached) {
 													detachSkill.mutate(skill.id, {
-														onError: () =>
-															toast.error(t('skills.detachFailed', { name: skill.name })),
+														onError: (err) =>
+															toast.error(
+																errorSentence(err, t('skills.detachFailed', { name: skill.name })),
+															),
 													})
 												} else {
 													attachSkill.mutate(skill.id, {
-														onError: () =>
-															toast.error(t('skills.attachFailed', { name: skill.name })),
+														onError: (err) =>
+															toast.error(
+																errorSentence(err, t('skills.attachFailed', { name: skill.name })),
+															),
 													})
 												}
 												setOpen(false)
@@ -615,9 +621,7 @@ function SkillForm({
 			{
 				onSuccess: onDone,
 				onError: (err) =>
-					toast.error(
-						err instanceof Error ? err.message : t('skills.saveFailed', { name: name.trim() }),
-					),
+					toast.error(errorSentence(err, t('skills.saveFailed', { name: name.trim() }))),
 			},
 		)
 	}

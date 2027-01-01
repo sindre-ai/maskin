@@ -1139,6 +1139,17 @@
         }
       }
     },
+    "A trigger starts a flow on its own.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En trigger starter et flow af sig selv."
+          }
+        }
+      }
+    },
     "A trigger starts a flow on its own. Pause one and the flow keeps running by hand.": {
       "extractionState": "manual",
       "localizations": {
@@ -1645,6 +1656,17 @@
         }
       }
     },
+    "Add tag": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilføj tag"
+          }
+        }
+      }
+    },
     "Add the {{name}} tool server?": {
       "extractionState": "manual",
       "localizations": {
@@ -1674,6 +1696,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tilføj værktøjsserver"
+          }
+        }
+      }
+    },
+    "Add what this agent owns": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilføj, hvad agenten ejer"
           }
         }
       }
@@ -2305,6 +2338,17 @@
         }
       }
     },
+    "Already on this agent.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allerede på denne agent."
+          }
+        }
+      }
+    },
     "Also books vouchers and deletes. A booked voucher is only reversed by a counter-posting": {
       "extractionState": "manual",
       "localizations": {
@@ -2393,6 +2437,17 @@
         }
       }
     },
+    "An agent can have up to {{count}} tags.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En agent kan have op til {{count}} tags."
+          }
+        }
+      }
+    },
     "An agent is thinking": {
       "extractionState": "manual",
       "localizations": {
@@ -2411,6 +2466,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Der findes allerede en agent med de oplysninger."
+          }
+        }
+      }
+    },
+    "An agent's team is its first tag in A to Z order, so it sits in one team.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En agents team er dens første tag i alfabetisk rækkefølge, så den sidder i ét team."
           }
         }
       }
@@ -3240,6 +3306,17 @@
         }
       }
     },
+    "Ask about this": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spørg om dette"
+          }
+        }
+      }
+    },
     "Ask again": {
       "extractionState": "manual",
       "localizations": {
@@ -3801,6 +3878,17 @@
         }
       }
     },
+    "Billing owner": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faktureringsejer"
+          }
+        }
+      }
+    },
     "Blocked": {
       "extractionState": "manual",
       "localizations": {
@@ -3863,6 +3951,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bogføring af en postering"
+          }
+        }
+      }
+    },
+    "Branches": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brancher"
+          }
+        }
+      }
+    },
+    "Briefing": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Briefing"
           }
         }
       }
@@ -5616,6 +5726,17 @@
         }
       }
     },
+    "Connect other AI tools": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forbind andre AI-værktøjer"
+          }
+        }
+      }
+    },
     "Connect {{name}}": {
       "extractionState": "manual",
       "localizations": {
@@ -7189,6 +7310,17 @@
         }
       }
     },
+    "Couldn't load what the agent is doing.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke hente, hvad agenten laver."
+          }
+        }
+      }
+    },
     "Couldn't load what the agents made.": {
       "extractionState": "manual",
       "localizations": {
@@ -7328,6 +7460,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kunne ikke lave en PDF af scanningen."
+          }
+        }
+      }
+    },
+    "Couldn't make this person the billing owner.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke gøre denne person til faktureringsejer."
+          }
+        }
+      }
+    },
+    "Couldn't make {{name}} the billing owner.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke gøre {{name}} til faktureringsejer."
           }
         }
       }
@@ -8307,6 +8461,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kunne ikke sende dette. Din ændring er gemt."
+          }
+        }
+      }
+    },
+    "Couldn't send. Check your connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke sende. Tjek din forbindelse."
+          }
+        }
+      }
+    },
+    "Couldn't send. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke sende. Prøv igen."
           }
         }
       }
@@ -9587,6 +9763,17 @@
         }
       }
     },
+    "Deleted flow": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slettet flow"
+          }
+        }
+      }
+    },
     "Deleted loop": {
       "extractionState": "manual",
       "localizations": {
@@ -10236,6 +10423,17 @@
         }
       }
     },
+    "Doing now": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laver nu"
+          }
+        }
+      }
+    },
     "Don't have an account yet? Create one on maskin.io with %@, then open this invitation link again.": {
       "extractionState": "manual",
       "localizations": {
@@ -10287,6 +10485,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Færdig med diktering"
+          }
+        }
+      }
+    },
+    "Done in {{duration}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Færdig på {{duration}}"
           }
         }
       }
@@ -10518,6 +10727,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hvert svar sendes som dit svar. Du kan fortryde dem ét ad gangen."
+          }
+        }
+      }
+    },
+    "Each key names who can use it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hver nøgle angiver, hvem der må bruge den."
           }
         }
       }
@@ -10969,6 +11189,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Skriv en webadresse eller et e-mail-link."
+          }
+        }
+      }
+    },
+    "Enter the 8 character code from your Apple TV.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skriv koden på 8 tegn fra dit Apple TV."
           }
         }
       }
@@ -11776,6 +12007,17 @@
         }
       }
     },
+    "Find or create a tag": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find eller opret et tag"
+          }
+        }
+      }
+    },
     "Find, read and save files and folders": {
       "extractionState": "manual",
       "localizations": {
@@ -11904,6 +12146,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Flow-aktivitet på e-mail"
+          }
+        }
+      }
+    },
+    "Flow, {{badge}}: {{name}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flow, {{badge}}: {{name}}"
           }
         }
       }
@@ -12623,6 +12876,17 @@
         }
       }
     },
+    "Handed to 1 agent": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overdraget til 1 agent"
+          }
+        }
+      }
+    },
     "Handed to {{count}} agents": {
       "extractionState": "manual",
       "localizations": {
@@ -12865,6 +13129,17 @@
         }
       }
     },
+    "Hide full request": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skjul hele anmodningen"
+          }
+        }
+      }
+    },
     "Hide password": {
       "extractionState": "manual",
       "localizations": {
@@ -12920,6 +13195,17 @@
         }
       }
     },
+    "Hides the chats": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skjuler chattene"
+          }
+        }
+      }
+    },
     "Hides the list": {
       "extractionState": "manual",
       "localizations": {
@@ -12938,6 +13224,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Skjuler valgmulighederne"
+          }
+        }
+      }
+    },
+    "Hides the request": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skjuler anmodningen"
+          }
+        }
+      }
+    },
+    "Hides the runs": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skjuler kørslerne"
           }
         }
       }
@@ -13855,6 +14163,17 @@
         }
       }
     },
+    "Item not found": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emnet blev ikke fundet"
+          }
+        }
+      }
+    },
     "Item notes": {
       "extractionState": "manual",
       "localizations": {
@@ -13862,6 +14181,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Noter til emnet"
+          }
+        }
+      }
+    },
+    "Item preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forhåndsvisning af emne"
           }
         }
       }
@@ -13884,6 +14214,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Emner"
+          }
+        }
+      }
+    },
+    "Items, flows, decisions, search, chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emner, flows, beslutninger, søgning, chat"
           }
         }
       }
@@ -14071,6 +14412,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hold den ude af chatten"
+          }
+        }
+      }
+    },
+    "Keep these private. They include your key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold disse private. De indeholder din nøgle."
           }
         }
       }
@@ -14295,6 +14647,28 @@
         }
       }
     },
+    "Last run finished": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seneste kørsel sluttede"
+          }
+        }
+      }
+    },
+    "Last stopped: {{phrase}}.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sidst stoppet: {{phrase}}."
+          }
+        }
+      }
+    },
     "Last updated": {
       "extractionState": "manual",
       "localizations": {
@@ -14515,6 +14889,17 @@
         }
       }
     },
+    "Lets other AI tools use this workspace.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lader andre AI-værktøjer bruge dette arbejdsområde."
+          }
+        }
+      }
+    },
     "Light": {
       "extractionState": "manual",
       "localizations": {
@@ -14588,6 +14973,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Linkadresse"
+          }
+        }
+      }
+    },
+    "Link an item": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilknyt et emne"
           }
         }
       }
@@ -14841,6 +15237,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Live-briefing"
+          }
+        }
+      }
+    },
+    "Live call ended {{time}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Livemøde afsluttet {{time}}"
+          }
+        }
+      }
+    },
+    "Live call started {{time}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Livemøde startet {{time}}"
           }
         }
       }
@@ -15120,6 +15538,17 @@
         }
       }
     },
+    "Loading preview of %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henter forhåndsvisning af %@"
+          }
+        }
+      }
+    },
     "Loading state": {
       "extractionState": "manual",
       "localizations": {
@@ -15270,6 +15699,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Slå kontrakter, kontrahenter og betalinger op"
+          }
+        }
+      }
+    },
+    "Look up current docs and examples for code libraries": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slå aktuel dokumentation og eksempler op for kodebiblioteker"
           }
         }
       }
@@ -15461,6 +15901,17 @@
         }
       }
     },
+    "Make billing owner": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gør til faktureringsejer"
+          }
+        }
+      }
+    },
     "Make it shorter": {
       "extractionState": "manual",
       "localizations": {
@@ -15479,6 +15930,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Brug dette som mit standardarbejdsområde"
+          }
+        }
+      }
+    },
+    "Make {{firstName}} the billing owner of this workspace. This does not move the card: it stays on your account and keeps paying until it is changed in Stripe.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gør {{firstName}} til faktureringsejer af dette arbejdsområde. Kortet flyttes ikke: det bliver på din konto og bliver ved med at betale, indtil det ændres i Stripe."
+          }
+        }
+      }
+    },
+    "Make {{name}} the billing owner?": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gør {{name}} til faktureringsejer?"
           }
         }
       }
@@ -16095,6 +16568,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Flet ind i"
+          }
+        }
+      }
+    },
+    "Merged": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flettet"
           }
         }
       }
@@ -16825,6 +17309,17 @@
         }
       }
     },
+    "New tag": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyt tag"
+          }
+        }
+      }
+    },
     "New trigger": {
       "extractionState": "manual",
       "localizations": {
@@ -17485,6 +17980,17 @@
         }
       }
     },
+    "No item types yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingen emnetyper endnu"
+          }
+        }
+      }
+    },
     "No items yet": {
       "extractionState": "manual",
       "localizations": {
@@ -17492,6 +17998,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ingen emner endnu"
+          }
+        }
+      }
+    },
+    "No longer needed": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behøves ikke mere"
+          }
+        }
+      }
+    },
+    "No longer needed. Your pick wasn't sent.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behøves ikke mere. Dit valg blev ikke sendt."
+          }
+        }
+      }
+    },
+    "No longer needed: {{question}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behøves ikke mere: {{question}}"
           }
         }
       }
@@ -18706,6 +19245,17 @@
         }
       }
     },
+    "Nothing queued": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intet i kø"
+          }
+        }
+      }
+    },
     "Nothing ran with nobody watching": {
       "extractionState": "manual",
       "localizations": {
@@ -18724,6 +19274,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Intet relateret endnu"
+          }
+        }
+      }
+    },
+    "Nothing running": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intet kører"
+          }
+        }
+      }
+    },
+    "Nothing running yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intet kører endnu"
           }
         }
       }
@@ -19454,6 +20026,17 @@
         }
       }
     },
+    "Only owners and admins can add people.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kun ejere og administratorer kan tilføje personer."
+          }
+        }
+      }
+    },
     "Only owners and admins can change agent access.": {
       "extractionState": "manual",
       "localizations": {
@@ -19784,6 +20367,28 @@
         }
       }
     },
+    "Open a decision": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Åbn en beslutning"
+          }
+        }
+      }
+    },
+    "Open a task": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Åbn en opgave"
+          }
+        }
+      }
+    },
     "Open agent": {
       "extractionState": "manual",
       "localizations": {
@@ -19872,6 +20477,17 @@
         }
       }
     },
+    "Open github.com": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Åbn github.com"
+          }
+        }
+      }
+    },
     "Open iOS Settings": {
       "extractionState": "manual",
       "localizations": {
@@ -19901,6 +20517,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Åbn link"
+          }
+        }
+      }
+    },
+    "Open on GitHub": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Åbn på GitHub"
           }
         }
       }
@@ -20015,6 +20642,28 @@
         }
       }
     },
+    "Opens a decision your agents are waiting on in Maskin.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Åbner en beslutning, som dine agenter venter på, i Maskin."
+          }
+        }
+      }
+    },
+    "Opens a task in Maskin.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Åbner en opgave i Maskin."
+          }
+        }
+      }
+    },
     "Opens in Maskin": {
       "extractionState": "manual",
       "localizations": {
@@ -20048,6 +20697,17 @@
         }
       }
     },
+    "Opens on GitHub": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Åbner på GitHub"
+          }
+        }
+      }
+    },
     "Opens outside Maskin": {
       "extractionState": "manual",
       "localizations": {
@@ -20055,6 +20715,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Åbner uden for Maskin"
+          }
+        }
+      }
+    },
+    "Opens the agent page": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Åbner agentsiden"
           }
         }
       }
@@ -20121,6 +20792,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Åbner hele teksten. Der er ikke sendt noget endnu"
+          }
+        }
+      }
+    },
+    "Opens the item": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Åbner emnet"
           }
         }
       }
@@ -20220,6 +20902,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Valgfri"
+          }
+        }
+      }
+    },
+    "Or start a new one": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eller start en ny"
           }
         }
       }
@@ -21104,6 +21797,17 @@
         }
       }
     },
+    "Position {{position}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Position {{position}}"
+          }
+        }
+      }
+    },
     "Post text": {
       "extractionState": "manual",
       "localizations": {
@@ -21247,6 +21951,17 @@
         }
       }
     },
+    "Preparing…": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gør klar…"
+          }
+        }
+      }
+    },
     "Preview": {
       "extractionState": "manual",
       "localizations": {
@@ -21254,6 +21969,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Forhåndsvisning"
+          }
+        }
+      }
+    },
+    "Preview not available": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forhåndsvisning ikke tilgængelig"
           }
         }
       }
@@ -21632,6 +22358,17 @@
         }
       }
     },
+    "Queued {{age}} ago": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I kø for {{age}} siden"
+          }
+        }
+      }
+    },
     "Queued · marked read": {
       "extractionState": "manual",
       "localizations": {
@@ -21771,6 +22508,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kørte {{command}}"
+          }
+        }
+      }
+    },
+    "Ran {{count}} time today.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kørte {{count}} gang i dag."
+          }
+        }
+      }
+    },
+    "Ran {{count}} times today.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kørte {{count}} gange i dag."
           }
         }
       }
@@ -22413,6 +23172,17 @@
         }
       }
     },
+    "Read, {{count}} min": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Læs, {{count}} min"
+          }
+        }
+      }
+    },
     "Read: %@. Draft: %@. Full access: %@.": {
       "extractionState": "manual",
       "localizations": {
@@ -22541,6 +23311,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Senest opdateret"
+          }
+        }
+      }
+    },
+    "Recommended": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anbefalet"
           }
         }
       }
@@ -23271,6 +24052,17 @@
         }
       }
     },
+    "Repo": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repo"
+          }
+        }
+      }
+    },
     "Repost": {
       "extractionState": "manual",
       "localizations": {
@@ -23311,6 +24103,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Påkrævet"
+          }
+        }
+      }
+    },
+    "Research backlinks, keywords and competitor sites": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undersøg backlinks, søgeord og konkurrenters websites"
           }
         }
       }
@@ -23623,6 +24426,17 @@
         }
       }
     },
+    "Review drafts": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gennemse udkast"
+          }
+        }
+      }
+    },
     "Review {{count}} {{type}}": {
       "extractionState": "manual",
       "localizations": {
@@ -23784,6 +24598,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kør rapporter, og læs dashboards"
+          }
+        }
+      }
+    },
+    "Run scrapers and read the data they collect": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kør scrapere og læs de data, de indsamler"
           }
         }
       }
@@ -24261,6 +25086,17 @@
         }
       }
     },
+    "Scrape and crawl web pages into clean text": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hent og gennemsøg websider til ren tekst"
+          }
+        }
+      }
+    },
     "Scrolls to the draft": {
       "extractionState": "manual",
       "localizations": {
@@ -24268,6 +25104,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ruller til kladden"
+          }
+        }
+      }
+    },
+    "Scrolls to the draft under Drafts to review": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruller til udkastet under Udkast til gennemsyn"
           }
         }
       }
@@ -24312,6 +25159,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Søg i hele Maskin"
+          }
+        }
+      }
+    },
+    "Search and read your iCloud mail": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Søg i og læs din iCloud-mail"
           }
         }
       }
@@ -24580,6 +25438,17 @@
         }
       }
     },
+    "Search the web and read pages for research": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Søg på nettet og læs sider til research"
+          }
+        }
+      }
+    },
     "Search while on the call": {
       "extractionState": "manual",
       "localizations": {
@@ -24807,6 +25676,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vælg"
+          }
+        }
+      }
+    },
+    "Select a chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vælg en chat"
           }
         }
       }
@@ -25350,6 +26230,28 @@
         }
       }
     },
+    "Server address": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveradresse"
+          }
+        }
+      }
+    },
+    "Server address copied. Paste it into your AI tool.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveradressen er kopieret. Indsæt den i dit AI-værktøj."
+          }
+        }
+      }
+    },
     "Session": {
       "extractionState": "manual",
       "localizations": {
@@ -25724,6 +26626,28 @@
         }
       }
     },
+    "Show all {{count}} agents": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vis alle {{count}} agenter"
+          }
+        }
+      }
+    },
+    "Show all {{count}} queued": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vis alle {{count}} i kø"
+          }
+        }
+      }
+    },
     "Show conversations": {
       "extractionState": "manual",
       "localizations": {
@@ -25757,6 +26681,17 @@
         }
       }
     },
+    "Show fewer queued": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vis færre i kø"
+          }
+        }
+      }
+    },
     "Show formatting": {
       "extractionState": "manual",
       "localizations": {
@@ -25775,6 +26710,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vis hele udkastet"
+          }
+        }
+      }
+    },
+    "Show full request": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vis hele anmodningen"
           }
         }
       }
@@ -25966,6 +26912,28 @@
         }
       }
     },
+    "Showing {{shown}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viser {{shown}}"
+          }
+        }
+      }
+    },
+    "Showing {{shown}} of {{total}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viser {{shown}} af {{total}}"
+          }
+        }
+      }
+    },
     "Shown": {
       "extractionState": "manual",
       "localizations": {
@@ -25984,6 +26952,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vises kun nu. Kopiér den et sikkert sted hen, for den kan ikke vises igen."
+          }
+        }
+      }
+    },
+    "Shows a running cycle on the Lock Screen.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viser et kørende forløb på låseskærmen."
+          }
+        }
+      }
+    },
+    "Shows details": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viser detaljer"
           }
         }
       }
@@ -26032,6 +27022,17 @@
         }
       }
     },
+    "Shows the chats": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viser chattene"
+          }
+        }
+      }
+    },
     "Shows the items this chat links to, its background sessions and its computers": {
       "extractionState": "manual",
       "localizations": {
@@ -26076,6 +27077,17 @@
         }
       }
     },
+    "Shows the runs": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viser kørslerne"
+          }
+        }
+      }
+    },
     "Shows the whole text": {
       "extractionState": "manual",
       "localizations": {
@@ -26083,6 +27095,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Viser hele teksten"
+          }
+        }
+      }
+    },
+    "Shows what the agent was asked": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viser, hvad agenten blev bedt om"
           }
         }
       }
@@ -26182,6 +27205,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Log ind i stedet"
+          }
+        }
+      }
+    },
+    "Sign in on Apple TV": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log ind på Apple TV"
           }
         }
       }
@@ -27044,6 +28078,17 @@
         }
       }
     },
+    "Still saving another change. Try again in a moment.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemmer stadig en anden ændring. Prøv igen om et øjeblik."
+          }
+        }
+      }
+    },
     "Still working…": {
       "extractionState": "manual",
       "localizations": {
@@ -27315,6 +28360,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Foreslået"
+          }
+        }
+      }
+    },
+    "Suggested: {{label}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foreslået: {{label}}"
           }
         }
       }
@@ -28265,6 +29321,17 @@
         }
       }
     },
+    "The TV shows a short code. Open Settings > Sign in on Apple TV here and enter it to approve.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tv’et viser en kort kode. Åbn Indstillinger > Log ind på Apple TV her, og indtast koden for at godkende."
+          }
+        }
+      }
+    },
     "The access level": {
       "extractionState": "manual",
       "localizations": {
@@ -28327,6 +29394,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Agenten kører stadig uden den. Stop den fra chatten, og send en besked for at starte den igen med serveren."
+          }
+        }
+      }
+    },
+    "The agent no longer needs an answer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agenten har ikke længere brug for et svar."
           }
         }
       }
@@ -30047,6 +31125,28 @@
         }
       }
     },
+    "Threads, {{count}} new replies": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tråde, {{count}} nye svar"
+          }
+        }
+      }
+    },
+    "Threads, {{count}} new reply": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tråde, {{count}} nyt svar"
+          }
+        }
+      }
+    },
     "Threads, {{count}} unread": {
       "extractionState": "manual",
       "localizations": {
@@ -30131,6 +31231,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Til %@"
+          }
+        }
+      }
+    },
+    "To add someone, ask them for the ID on their profile.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hvis du vil tilføje en, så bed dem om ID'et på deres profil."
           }
         }
       }
@@ -31158,6 +32269,17 @@
         }
       }
     },
+    "Untitled agent": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent uden navn"
+          }
+        }
+      }
+    },
     "Untitled automation": {
       "extractionState": "manual",
       "localizations": {
@@ -31906,6 +33028,17 @@
         }
       }
     },
+    "Waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Venter"
+          }
+        }
+      }
+    },
     "Waiting for a connection": {
       "extractionState": "manual",
       "localizations": {
@@ -31924,6 +33057,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Venter på svar"
+          }
+        }
+      }
+    },
+    "Waiting for an answer": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Venter på et svar"
           }
         }
       }
@@ -32412,6 +33556,17 @@
         }
       }
     },
+    "What {{name}} is doing": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hvad {{name}} laver"
+          }
+        }
+      }
+    },
     "What’s new in Maskin": {
       "extractionState": "manual",
       "localizations": {
@@ -32544,6 +33699,17 @@
         }
       }
     },
+    "Which decision?": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hvilken beslutning?"
+          }
+        }
+      }
+    },
     "Which screens and features you use on this phone. Never your name, your email or anything you write.": {
       "extractionState": "manual",
       "localizations": {
@@ -32551,6 +33717,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Hvilke skærme og funktioner du bruger på denne telefon. Aldrig dit navn, din e-mail eller noget, du skriver."
+          }
+        }
+      }
+    },
+    "Which task?": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hvilken opgave?"
           }
         }
       }
@@ -32654,6 +33831,17 @@
         }
       }
     },
+    "Work": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arbejde"
+          }
+        }
+      }
+    },
     "Work will wait at 100%. Choose a plan to keep going.": {
       "extractionState": "manual",
       "localizations": {
@@ -32716,6 +33904,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Arbejder på det…"
+          }
+        }
+      }
+    },
+    "Working on {{item}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arbejder på {{item}}"
           }
         }
       }
@@ -32991,6 +34190,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Du"
+          }
+        }
+      }
+    },
+    "You already answered this.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du har allerede svaret på dette."
           }
         }
       }
@@ -33677,6 +34887,17 @@
         }
       }
     },
+    "You're the billing owner for this workspace.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du er faktureringsejer for dette arbejdsområde."
+          }
+        }
+      }
+    },
     "You've been signed out. Sign in again to accept this invitation.": {
       "extractionState": "manual",
       "localizations": {
@@ -34172,6 +35393,17 @@
         }
       }
     },
+    "a person": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "en person"
+          }
+        }
+      }
+    },
     "a tool": {
       "extractionState": "manual",
       "localizations": {
@@ -34443,6 +35675,17 @@
         }
       }
     },
+    "agent working": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "agent arbejder"
+          }
+        }
+      }
+    },
     "agent.run.start": {
       "extractionState": "manual",
       "localizations": {
@@ -34522,6 +35765,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "en anden konto"
+          }
+        }
+      }
+    },
+    "another item": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "et andet emne"
           }
         }
       }
@@ -34764,6 +36018,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "tjek navnet og værdien, og prøv igen."
+          }
+        }
+      }
+    },
+    "chosen": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "valgt"
           }
         }
       }
@@ -35155,6 +36420,17 @@
         }
       }
     },
+    "flow you own": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "flow du ejer"
+          }
+        }
+      }
+    },
     "flows": {
       "extractionState": "manual",
       "localizations": {
@@ -35482,6 +36758,17 @@
         }
       }
     },
+    "last step {{age}} ago": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sidste trin for {{age}} siden"
+          }
+        }
+      }
+    },
     "level {{level}}": {
       "extractionState": "manual",
       "localizations": {
@@ -35658,6 +36945,17 @@
         }
       }
     },
+    "nothing left to do": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "intet tilbage at gøre"
+          }
+        }
+      }
+    },
     "now": {
       "extractionState": "manual",
       "localizations": {
@@ -35749,6 +37047,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "fra"
+          }
+        }
+      }
+    },
+    "oldest {{age}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ældste {{age}}"
           }
         }
       }
@@ -36024,6 +37333,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "kørte {{count}} kommandoer"
+          }
+        }
+      }
+    },
+    "reached the daily cost limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nåede den daglige omkostningsgrænse"
+          }
+        }
+      }
+    },
+    "reached the daily run limit": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nåede den daglige grænse for kørsler"
+          }
+        }
+      }
+    },
+    "reached the limit of runs in a row": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nåede grænsen for kørsler i træk"
           }
         }
       }
@@ -36597,6 +37939,17 @@
         }
       }
     },
+    "the agent is paused": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "agenten er på pause"
+          }
+        }
+      }
+    },
     "the app isn't connected to the server": {
       "extractionState": "manual",
       "localizations": {
@@ -36626,6 +37979,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "den valgte agent"
+          }
+        }
+      }
+    },
+    "the last runs changed nothing": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "de seneste kørsler ændrede intet"
           }
         }
       }
@@ -37015,6 +38379,28 @@
         }
       }
     },
+    "waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "venter"
+          }
+        }
+      }
+    },
+    "waiting for {{reason}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "venter på {{reason}}"
+          }
+        }
+      }
+    },
     "waiting on you": {
       "extractionState": "manual",
       "localizations": {
@@ -37022,6 +38408,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "venter på dig"
+          }
+        }
+      }
+    },
+    "waiting on {{name}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "venter på {{name}}"
           }
         }
       }
@@ -37406,6 +38803,17 @@
         }
       }
     },
+    "{{count}} done": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{count}} færdige"
+          }
+        }
+      }
+    },
     "{{count}} drafts": {
       "extractionState": "manual",
       "localizations": {
@@ -37424,6 +38832,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "{{count}} kladder · {{done}} færdige"
+          }
+        }
+      }
+    },
+    "{{count}} failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{count}} fejlede"
           }
         }
       }
@@ -37725,6 +39144,17 @@
         }
       }
     },
+    "{{count}} queued": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{count}} i kø"
+          }
+        }
+      }
+    },
     "{{count}} received": {
       "extractionState": "manual",
       "localizations": {
@@ -37846,6 +39276,28 @@
         }
       }
     },
+    "{{count}} skill": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{count}} skill"
+          }
+        }
+      }
+    },
+    "{{count}} skills": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{count}} skills"
+          }
+        }
+      }
+    },
     "{{count}} steps": {
       "extractionState": "manual",
       "localizations": {
@@ -37890,6 +39342,28 @@
         }
       }
     },
+    "{{count}} tool": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{count}} værktøj"
+          }
+        }
+      }
+    },
+    "{{count}} tools": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{count}} værktøjer"
+          }
+        }
+      }
+    },
     "{{count}} unread": {
       "extractionState": "manual",
       "localizations": {
@@ -37908,6 +39382,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "{{count}} ulæste svar i tråde"
+          }
+        }
+      }
+    },
+    "{{count}} waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{count}} venter"
           }
         }
       }
@@ -38011,6 +39496,17 @@
         }
       }
     },
+    "{{firstName}} becomes the billing owner and you stop being it. The card on file stays yours until it is changed in Stripe.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{firstName}} bliver faktureringsejer, og du er det ikke længere. Kortet på filen forbliver dit, indtil det ændres i Stripe."
+          }
+        }
+      }
+    },
     "{{first}} and {{second}}": {
       "extractionState": "manual",
       "localizations": {
@@ -38040,6 +39536,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "{{first}} og {{second}} svarer"
+          }
+        }
+      }
+    },
+    "{{head}} into {{base}}": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{head}} ind i {{base}}"
           }
         }
       }
@@ -38183,6 +39690,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "{{label}} kopieret. Den forsvinder fra udklipsholderen om et minut og indeholder din API-nøgle, så hold den privat."
+          }
+        }
+      }
+    },
+    "{{label}} copied. Keep it private. It includes your key.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{label}} er kopieret. Hold den privat. Den indeholder din nøgle."
           }
         }
       }
@@ -38440,6 +39958,17 @@
         }
       }
     },
+    "{{name}} already answered. Your pick wasn't sent.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{name}} har allerede svaret. Dit valg blev ikke sendt."
+          }
+        }
+      }
+    },
     "{{name}} asks:": {
       "extractionState": "manual",
       "localizations": {
@@ -38656,6 +40185,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "{{name}} taler…"
+          }
+        }
+      }
+    },
+    "{{name}} is the billing owner for this workspace.": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{name}} er faktureringsejer for dette arbejdsområde."
           }
         }
       }
@@ -38990,6 +40530,17 @@
         }
       }
     },
+    "{{name}}, {{count}} runs": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{name}}, {{count}} kørsler"
+          }
+        }
+      }
+    },
     "{{name}}: update needed. Reconnect to grant 1 new permission.": {
       "extractionState": "manual",
       "localizations": {
@@ -39096,6 +40647,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "{{over}} tegn over grænsen på {{limit}}"
+          }
+        }
+      }
+    },
+    "{{percent}} percent": {
+      "extractionState": "manual",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{{percent}} procent"
           }
         }
       }

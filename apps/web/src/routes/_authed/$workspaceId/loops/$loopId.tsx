@@ -26,6 +26,7 @@ import { TargetsAndOwners } from '@/components/loops/targets-and-owners'
 import { UninstallDialog } from '@/components/loops/uninstall-dialog'
 import { ListView } from '@/components/objects/list/list-view'
 import { ObjectDetailBody } from '@/components/objects/object-detail-body'
+import { ObjectLockControls } from '@/components/objects/object-lock-controls'
 import { TimelineTab } from '@/components/objects/timeline-tab'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { EditableTitle } from '@/components/shared/editable-title'
@@ -63,15 +64,25 @@ import { useNotifications } from '@/hooks/use-notifications'
 import { useDeleteObject, useObject, useUpdateObject } from '@/hooks/use-objects'
 import { useCreateTrigger, useTriggerSummaries } from '@/hooks/use-triggers'
 import {
+	type PeriodPickerLocation,
 	trackAskBannerDecideClicked,
 	trackLoopResultOpened,
 	trackLoopViewed,
+	trackPeriodPickerChanged,
 } from '@/lib/analytics'
 import { api } from '@/lib/api'
 import type { LoopSummary } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
 import { CREATE_VIEW_LABEL } from '@/lib/create-view-message'
+import { errorSentence } from '@/lib/error-sentence'
+import {
+	type FlowPeriod,
+	type PeriodSearch,
+	periodFromSearch,
+	periodToSearch,
+	validatePeriodSearch,
+} from '@/lib/flow-period'
 import { nextFireAt, nextFireLabel } from '@/lib/loop-next-fire'
 import { type LoopPlan, parseLoopDescription } from '@/lib/loop-plan'
 import { queryKeys } from '@/lib/query-keys'
@@ -112,6 +123,9 @@ const ITEMS_COLUMNS: VisibilityState = {}
 
 export const Route = createFileRoute('/_authed/$workspaceId/loops/$loopId')({
 	component: LoopDetailRoute,
+	// The period the page counts its numbers for rides in the address (?period=last_week), so a copied
+	// link opens the same window. Anything unknown is dropped and the page opens on Last 7 days.
+	validateSearch: (search: Record<string, unknown>): PeriodSearch => validatePeriodSearch(search),
 	errorComponent: ({ error, reset }) => <RouteError error={error} reset={reset} />,
 })
 
@@ -150,16 +164,28 @@ function SetupBlock({
 function LoopDetailRoute() {
 	const { t } = useTranslation('agents')
 	const { loopId } = Route.useParams()
+	const search = Route.useSearch()
+	const navigatePeriod = Route.useNavigate()
+	const period = useMemo(() => periodFromSearch(search), [search])
 	const { workspaceId, workspace } = useWorkspace()
 	const canWrite = useCanWrite()
 	const createView = useCreateViewWithAgent()
 	const {
-		data: loop,
+		data: loopData,
 		isLoading: loopLoading,
 		isError: isLoopError,
+		isPlaceholderData: loopPeriodLoading,
 		error: loopError,
 		refetch: refetchLoop,
-	} = useLoop(loopId, workspaceId)
+	} = useLoop(loopId, workspaceId, period)
+	// A period that fails to load keeps the last good flow on screen: the Targets block says so
+	// and offers Try again, and the picker stays usable. Only a first load with nothing to show
+	// turns the whole page into the error.
+	const lastGoodLoop = useRef<{ id: string; loop: NonNullable<typeof loopData> } | null>(null)
+	if (loopData) lastGoodLoop.current = { id: loopId, loop: loopData }
+	const loop =
+		loopData ??
+		(isLoopError && lastGoodLoop.current?.id === loopId ? lastGoodLoop.current.loop : undefined)
 	const objectQuery = useObject(loopId)
 	const { data: object } = objectQuery
 	useDocumentTitle(loop?.name)
@@ -172,6 +198,15 @@ function LoopDetailRoute() {
 		viewedLoopRef.current = viewedLoopId
 		trackLoopViewed({ entity_id: viewedLoopId })
 	}, [viewedLoopId])
+	// One window per flow page, shared by the Overview and every results tab. A change is one event
+	// (a custom range counts once, on Apply); opening a link with a period in it sends nothing.
+	const handlePeriodChange = useCallback(
+		(next: FlowPeriod, location: PeriodPickerLocation) => {
+			void navigatePeriod({ search: periodToSearch(next), replace: false })
+			trackPeriodPickerChanged({ flow_id: loopId, period: next.id, location })
+		},
+		[navigatePeriod, loopId],
+	)
 	const triggersQuery = useTriggerSummaries(workspaceId)
 	const { data: triggers } = triggersQuery
 	const actorsQuery = useActors(workspaceId)
@@ -417,7 +452,10 @@ function LoopDetailRoute() {
 					onClick: () =>
 						updateObject.mutate(
 							{ id: loopId, data: { metadata: { views: toLoopViewsMetadata(previous) as never } } },
-							{ onError: () => toast.error(t('flowView.page.restoreViewFailed')) },
+							{
+								onError: (err) =>
+									toast.error(errorSentence(err, t('flowView.page.restoreViewFailed'))),
+							},
 						),
 				},
 			})
@@ -492,18 +530,22 @@ function LoopDetailRoute() {
 			const detailKey = queryKeys.loops.detail(workspaceId, loopId)
 			await queryClient.cancelQueries({ queryKey: listKey })
 			const previousList = queryClient.getQueryData<{ loops: LoopSummary[] }>(listKey)
-			const previousDetail = queryClient.getQueryData<{ loops: LoopSummary[] }>(detailKey)
+			const previousDetails = queryClient.getQueriesData<{ loops: LoopSummary[] }>({
+				queryKey: detailKey,
+			})
 			const withTags = (data: { loops: LoopSummary[] }) => ({
 				...data,
 				loops: data.loops.map((l) => (l.id === loopId ? { ...l, tags } : l)),
 			})
 			if (previousList) queryClient.setQueryData(listKey, withTags(previousList))
-			if (previousDetail) queryClient.setQueryData(detailKey, withTags(previousDetail))
+			queryClient.setQueriesData<{ loops: LoopSummary[] }>({ queryKey: detailKey }, (data) =>
+				data ? withTags(data) : data,
+			)
 			try {
 				await updateObject.mutateAsync({ id: loopId, data: { metadata: { tags } } })
 			} catch {
 				if (previousList) queryClient.setQueryData(listKey, previousList)
-				if (previousDetail) queryClient.setQueryData(detailKey, previousDetail)
+				for (const [key, data] of previousDetails) queryClient.setQueryData(key, data)
 				toast.error(t('flowView.page.saveFailed'))
 			}
 		},
@@ -606,14 +648,15 @@ function LoopDetailRoute() {
 											},
 											{
 												onSuccess: () => toast.success(t('flowView.page.changeUndone')),
-												onError: () => toast.error(t('flowView.page.undoFailed')),
+												onError: (err) =>
+													toast.error(errorSentence(err, t('flowView.page.undoFailed'))),
 											},
 										),
 								}
 							: undefined,
 					})
 				},
-				onError: () => toast.error(t('flowView.page.applyFailed')),
+				onError: (err) => toast.error(errorSentence(err, t('flowView.page.applyFailed'))),
 			},
 		)
 	}, [proposedEdit, updateObject, loopId, canWrite, object?.metadata, t])
@@ -823,6 +866,7 @@ function LoopDetailRoute() {
 					placeholder={t('flowView.page.untitled')}
 					className="text-[clamp(24px,3vw,33px)]"
 				/>
+				{object && <ObjectLockControls object={object} workspaceId={workspaceId} />}
 
 				{/* The loop's promise, written the same way an object's document body
 				    is — the description IS the summary now. */}
@@ -1020,7 +1064,15 @@ function LoopDetailRoute() {
 							</div>
 						)}
 
-						<TargetsAndOwners loop={loop} actors={actors} />
+						<TargetsAndOwners
+							loop={loop}
+							actors={actors}
+							period={period}
+							onPeriodChange={(next) => handlePeriodChange(next, 'targets')}
+							loading={loopPeriodLoading}
+							failed={isLoopError && Boolean(loop)}
+							onRetry={() => refetchLoop()}
+						/>
 
 						<SetupBlock label={t('flowView.page.endsWhen')} text={loop.closeCondition} />
 
@@ -1077,6 +1129,8 @@ function LoopDetailRoute() {
 								canWrite && object ? () => void handleRemoveView(activeView.fileId) : undefined
 							}
 							busy={updateObject.isPending}
+							period={period}
+							onPeriodChange={(next) => handlePeriodChange(next, 'results_tab')}
 						/>
 					</div>
 				)}

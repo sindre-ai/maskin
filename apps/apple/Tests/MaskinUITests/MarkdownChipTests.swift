@@ -50,34 +50,77 @@ import Testing
 		#expect(MarkdownChip.shortName(title) == "Short")
 	}
 
-	// MARK: Status dot
+	// MARK: Status ring
 
 	@Test(
-		"the dot follows the status tone",
+		"the ring follows the stage",
 		arguments: [
-			("in_progress", MarkdownChip.StatusDot.patina), ("active", .patina), ("live", .patina),
-			("in_review", .patina), ("blocked", .patina),
-			("done", .ink), ("completed", .ink),
-			("failed", .warning), ("at_risk", .warning),
-			("todo", .grey), ("backlog", .grey), ("parked", .grey), ("some_custom_status", .grey),
+			("in_progress", StatusStage.progress), ("active", .progress), ("live", .review),
+			("in_review", .review), ("blocked", .blocked), ("done", .done), ("completed", .done),
+			("failed", .cancelled), ("at_risk", .blocked), ("todo", .todo), ("backlog", .todo),
+			("parked", .blocked), ("some_custom_status", .unknown),
 		])
-	func dotTone(status: String, expected: MarkdownChip.StatusDot) {
-		#expect(MarkdownChip.statusDot(for: status) == expected)
+	func ringStage(status: String, expected: StatusStage) {
+		#expect(MarkdownChip.statusStage(for: status) == expected)
 	}
 
-	@Test func noStatusMeansNoDot() {
-		#expect(MarkdownChip.statusDot(for: nil) == nil)
-		#expect(MarkdownChip.statusDot(for: "") == nil)
-		#expect(MarkdownChip.statusDot(for: "  ") == nil)
+	@Test func theFourGitHubStatesDrawFourDifferentRings() {
+		// The workspace statuses GitHubPreview.statusKey gives Open, Draft, Merged and Closed. Told apart by shape, not colour.
+		let keys = ["in_progress", "todo", "done", "cancelled"]
+		let stages = keys.compactMap { MarkdownChip.statusStage(for: $0) }
+		#expect(stages == [.progress, .todo, .done, .cancelled])
+		#expect(Set(stages.map(\.chipGlyph)).count == 4)
+		// Plain ink or muted ink, never a status tone, so no state is carried by colour alone.
+		#expect(stages.allSatisfy { $0.color == MaskinColor.ink || $0.color == MaskinColor.ink4 })
 	}
 
-	@Test func theTypeDotKeepsItsHueForFourTypesAndIsGreyForTheRest() {
-		for type in ["insight", "bet", "task", "doc"] {
+	@Test func noStatusMeansNoRing() {
+		#expect(MarkdownChip.statusStage(for: nil) == nil)
+		#expect(MarkdownChip.statusStage(for: "") == nil)
+		#expect(MarkdownChip.statusStage(for: "  ") == nil)
+	}
+
+	@Test func theTypeDotKeepsItsHueForThreeTypesAndIsGreyForTheRest() {
+		for type in ["insight", "bet", "doc"] {
 			#expect(MaskinObjectType.dotColor(for: type) != MaskinColor.ink5)
 		}
-		for type in ["person", "company", "meeting", "custom_thing"] {
+		// The web palette has one grey text colour, and the web task badge uses it, so a task dot is
+		// grey like the types without a hue.
+		for type in ["task", "person", "company", "meeting", "custom_thing"] {
 			#expect(MaskinObjectType.dotColor(for: type) == MaskinColor.ink5)
 		}
+	}
+
+	@Test(
+		"the six types the web tints have a pair; the rest keep the neutral tile",
+		arguments: ["insight", "bet", "task", "file", "conversation", "session"])
+	func typesWithAPair(type: String) {
+		#expect(MaskinObjectType.typePair(for: type) != nil)
+		#expect(MaskinObjectType.chipGlyphColor(for: type) == MaskinTypePalette.all[type]?.fg)
+	}
+
+	@Test(
+		"a type with no pair has no tile colour and a muted glyph",
+		arguments: ["knowledge", "doc", "person", "company", "agent", "loop", "custom_thing"])
+	func typesWithoutAPair(type: String) {
+		#expect(MaskinObjectType.typePair(for: type) == nil)
+		#expect(MaskinObjectType.chipGlyphColor(for: type) == MaskinColor.ink5)
+	}
+
+	@Test func betUsesTheTargetSymbolAndChatTheBubble() {
+		#expect(MaskinObjectType.glyph(for: "bet") == "target")
+		#expect(MaskinObjectType.glyph(for: "conversation") == "bubble.left")
+		// The rest are as they were.
+		#expect(MaskinObjectType.glyph(for: "insight") == "lightbulb")
+		#expect(MaskinObjectType.glyph(for: "task") == "checkmark.square")
+		#expect(MaskinObjectType.glyph(for: "session") == "shippingbox")
+	}
+
+	@Test func eachTypeWithItsOwnSymbolHasItsOwnChipGlyphAndAnUnknownTypeKeepsTheDot() {
+		let types = ["insight", "bet", "task", "file", "conversation", "session"]
+		#expect(Set(types.map(MaskinObjectType.chipGlyph(for:))).count == types.count)
+		#expect(MaskinObjectType.chipGlyph(for: "custom_thing") == "\u{25CF}")
+		#expect(MaskinObjectType.chipGlyph(for: "doc") == MaskinObjectType.chipGlyph(for: "file"))
 	}
 }
 
@@ -94,9 +137,9 @@ import Testing
 		symbol: "checkmark.square", kindLabel: "Task", title: "Fix login \u{2014} iOS only", objectType: "task",
 		status: "in_progress")
 
-	@Test func aLoadedObjectIsATypeDotTheShortNameAndAStatusDot() {
+	@Test func aLoadedObjectIsATypeGlyphTheShortNameAndAStatusRing() {
 		let attr = render("see [the fix](\(url)) now", info: task)
-		#expect(text(attr) == "see \u{25CF} Fix login \u{25CF} now")
+		#expect(text(attr) == "see \(MaskinObjectType.chipGlyph(for: "task")) Fix login \u{25D1} now")
 	}
 
 	@Test func theWholeChipIsOneTappableLink() {
@@ -107,26 +150,42 @@ import Testing
 		#expect(attr.runs.allSatisfy { $0.link != nil && $0.underlineStyle == nil && $0.backgroundColor != nil })
 	}
 
-	@Test func theDotsCarryTheTypeAndStatusColours() {
+	@Test func theTypeGlyphWearsTheTypeColourAndTheRingIsInkNotAStatusTone() {
 		let attr = render("[x](\(url))", info: task)
-		let dots = attr.runs.filter { String(attr[$0.range].characters) == "\u{25CF}" }
-		#expect(dots.count == 2)
-		#expect(dots.first?.foregroundColor == MaskinObjectType.dotColor(for: "task"))
-		#expect(dots.last?.foregroundColor == MaskinStatus.patina.fg)
+		let glyph = MaskinObjectType.chipGlyph(for: "task")
+		let glyphs = attr.runs.filter { String(attr[$0.range].characters) == glyph }
+		#expect(glyphs.count == 1)
+		#expect(glyphs.first?.foregroundColor == MaskinTypePalette.all["task"]?.fg)
+		let ring = attr.runs.first { String(attr[$0.range].characters) == "\u{25D1}" }
+		#expect(ring?.foregroundColor == StatusStage.progress.color)
+		#expect(ring?.foregroundColor != MaskinStatus.patina.fg)
 	}
 
-	@Test func anObjectWithNoStatusHasNoStatusDot() {
+	@Test func aBlockedObjectsRingIsTheWarningColourAndADoneOneIsSolid() {
+		var info = task
+		info.status = "blocked"
+		let blocked = render("[x](\(url))", info: info)
+		let pause = blocked.runs.first { String(blocked[$0.range].characters) == "\u{2016}" }
+		#expect(pause?.foregroundColor == MaskinColor.warning)
+		info.status = "done"
+		#expect(text(render("[x](\(url))", info: info)) == "\(MaskinObjectType.chipGlyph(for: "task")) Fix login \u{25CF}")
+	}
+
+	@Test func anObjectWithNoStatusHasNoStatusRing() {
 		var info = task
 		info.status = nil
-		#expect(text(render("[x](\(url))", info: info)) == "\u{25CF} Fix login")
+		#expect(text(render("[x](\(url))", info: info)) == "\(MaskinObjectType.chipGlyph(for: "task")) Fix login")
 	}
 
-	@Test func inYourOwnBubbleBothDotsAreOnInkAtSeventyPercent() {
+	@Test func inYourOwnBubbleTheGlyphAndTheRingAreOnInkAtSeventyPercent() {
 		let attr = render("[x](\(url))", info: task, onInverse: true)
-		let dots = attr.runs.filter { String(attr[$0.range].characters) == "\u{25CF}" }
+		let marks = attr.runs.filter {
+			let mark = String(attr[$0.range].characters)
+			return mark == MaskinObjectType.chipGlyph(for: "task") || mark == "\u{25D1}"
+		}
 		let expected = MaskinSurface.onInverse.opacity(0.7)
-		#expect(dots.count == 2)
-		#expect(dots.allSatisfy { $0.foregroundColor == expected })
+		#expect(marks.count == 2)
+		#expect(marks.allSatisfy { $0.foregroundColor == expected })
 	}
 
 	@Test func whileLoadingItKeepsTheAuthorsWordsBehindAGreyDot() {

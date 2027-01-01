@@ -63,8 +63,8 @@ public struct DraftCardChannel: Equatable, Sendable {
 		}
 	}
 
-	public static var sendingLabel: String { L10n.tr("Sending...") }
-	public static var approvingLabel: String { L10n.tr("Approving...") }
+	public static var sendingLabel: String { L10n.tr("Sending\u{2026}") }
+	public static var approvingLabel: String { L10n.tr("Approving\u{2026}") }
 	public static var tryAgainLabel: String { L10n.tr("Try again") }
 	/// The quiet button: the same action as Skip, in the words of the approval card.
 	public static var dontSendLabel: String { L10n.tr("Don't send") }

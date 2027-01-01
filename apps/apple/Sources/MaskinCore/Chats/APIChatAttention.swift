@@ -61,7 +61,8 @@ public struct APIChatAttention: Sendable {
 		let body = try JSONEncoder().encode(AnswerBody(answers: answers))
 		let url = baseURL.appendingPathComponent("api/conversations/\(conversationID)/messages/\(messageID)/answer")
 		let data = try await send(
-			await makeRequest(url: url, method: "POST", body: body), failure: "Couldn't send that answer.")
+			await makeRequest(url: url, method: "POST", body: body), failure: "Couldn't send that answer.",
+			explainConflict: true)
 		let reply = try JSONDecoder().decode(AnswerReply.self, from: data)
 		return ChatQuestionStamp(
 			at: ChatDates.parse(reply.question_answered.at), actorID: reply.question_answered.by_actor_id,
@@ -100,7 +101,9 @@ public struct APIChatAttention: Sendable {
 		return request
 	}
 
-	private func send(_ request: URLRequest, failure: String) async throws -> Data {
+	/// `explainConflict` passes the server's own words on a 409 ("This question has already been
+	/// answered."), so the person is told why instead of getting the generic failure.
+	private func send(_ request: URLRequest, failure: String, explainConflict: Bool = false) async throws -> Data {
 		let data: Data
 		let status: Int
 		do {
@@ -111,8 +114,25 @@ public struct APIChatAttention: Sendable {
 			if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
 			throw ChatsError(L10n.tr("Couldn't reach Maskin. Check your connection and try again."))
 		}
-		guard (200..<300).contains(status) else { throw ChatsError(L10n.tr(failure), status: status) }
+		guard (200..<300).contains(status) else {
+			if explainConflict, status == 409, let reason = Self.serverMessage(data) {
+				throw ChatsError(reason, status: status)
+			}
+			throw ChatsError(L10n.tr(failure), status: status)
+		}
 		return data
+	}
+
+	/// `error.message` of the server's error body, when there is one.
+	static func serverMessage(_ data: Data) -> String? {
+		struct Body: Decodable {
+			struct Failure: Decodable { var message: String? }
+			var error: Failure?
+		}
+		guard let message = (try? JSONDecoder().decode(Body.self, from: data))?.error?.message,
+			!message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+		else { return nil }
+		return message
 	}
 
 	// MARK: Wire

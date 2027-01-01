@@ -9,6 +9,7 @@ import {
 	type UpdateActorInput,
 	api,
 } from '../lib/api'
+import { errorSentence } from '../lib/error-sentence'
 import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 import { syncStoredActor } from '../lib/refresh-stored-actor'
@@ -205,8 +206,8 @@ export function useResetActor(workspaceId: string) {
 			queryClient.invalidateQueries({ queryKey: queryKeys.actors.detail(id) })
 			queryClient.invalidateQueries({ queryKey: queryKeys.actors.all(workspaceId) })
 		},
-		onError: () => {
-			toast.error(i18n.t('leftovers:sweep.toast.agentResetFailed'))
+		onError: (err) => {
+			toast.error(errorSentence(err, i18n.t('leftovers:sweep.toast.agentResetFailed')))
 		},
 	})
 }

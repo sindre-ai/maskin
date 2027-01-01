@@ -23,7 +23,6 @@ struct AppLockSettingsPage: View {
 					accessory: .state(PageState(lock.delay.label, lock.isEnabled ? .plain : .muted)),
 					showsChevron: true, action: lock.isEnabled ? { choosingDelay = true } : nil),
 			])
-			PageFootnote(text: SettingsScreen.appLockFooter(lock.availability, delay: lock.delay))
 			Button("Lock now") { lock.lockNow() }
 				.buttonStyle(.primaryAction)
 				.disabled(!lock.isEnabled)

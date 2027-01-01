@@ -130,6 +130,32 @@ struct ForYouSnapshotTests {
 		}
 	}
 
+	/// The top of For you on a 6.1 inch phone (393 x 852) with the 35% line drawn across it, so the
+	/// first decision can be measured. The real feed is a List, which ImageRenderer does not draw, so
+	/// this stacks the same pieces in the same order: greeting, Needs you, decision rows, briefing.
+	@Test("feed top at 6.1 inch with the 35% line", arguments: [false, true])
+	func feedTop(dark: Bool) throws {
+		let height: CGFloat = 852
+		try render(
+			ZStack(alignment: .top) {
+				VStack(alignment: .leading, spacing: 0) {
+					ForYouGreetingView(text: "Good evening, Sebastian")
+					Text("Needs you")
+						.font(MaskinTypeface.sans(MaskinFontSize.t24, weight: .bold, relativeTo: .title2))
+						.foregroundStyle(MaskinColor.ink)
+						.padding(.top, MaskinSpace.s14 + MaskinSpace.s4)
+						.padding(.bottom, MaskinSpace.s3)
+					DecisionCardView(entry: entry(decisionCard), sender: "Forge", expanded: false, style: .row, now: now)
+					DecisionCardView(
+						entry: entry(irreversibleCard), sender: "Forge", expanded: false, style: .row, now: now)
+					Spacer(minLength: 0)
+				}
+				.padding(.horizontal, MaskinSpace.s9)
+				Rectangle().fill(Color.red).frame(height: 1).offset(y: height * 0.35)
+			}
+			.frame(height: height, alignment: .top), width: 393, dark: dark, name: "feed-top-35")
+	}
+
 	@Test("irreversible option renders marked", arguments: [false, true])
 	func irreversible(dark: Bool) throws {
 		for width in Self.widths {

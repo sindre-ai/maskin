@@ -35,7 +35,7 @@ struct TriggersPage: View {
 				}
 			} else {
 				PageCard(rows: store.triggers.map(row))
-				PageFootnote(text: L10n.tr("A trigger starts a flow on its own. Pause one and the flow keeps running by hand."))
+				PageFootnote(text: L10n.tr("A trigger starts a flow on its own."))
 			}
 			Button("New trigger") { showNew = true }.buttonStyle(.primaryAction)
 		}

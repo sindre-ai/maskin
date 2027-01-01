@@ -67,7 +67,7 @@ struct ObjectTypeTabs: View {
 			}
 		}
 		.accessibilityElement(children: .contain)
-		.accessibilityLabel("Object types")
+		.accessibilityLabel("Item types")
 	}
 
 	private func pill(_ tab: ObjectTypeTab) -> some View {

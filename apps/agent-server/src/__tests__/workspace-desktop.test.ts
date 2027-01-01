@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { MicrosandboxDeps, ProcessSpawner } from '../services/microsandbox'
 import {
 	WorkspaceDesktopRegistry,
+	desktopKey,
 	desktopName,
 	handleDesktopUpgrade,
 	isValidAgentId,
@@ -345,6 +346,20 @@ describe('WorkspaceDesktopRegistry', () => {
 		expect(registry.get(WS_A, AGENT_A)).toBeUndefined()
 		expect(sandboxes.size).toBe(0)
 		expect(await registry.remove(WS_A, AGENT_A)).toBe(false)
+	})
+
+	it('removing several desktops at once leaves none of them in the state file', async () => {
+		const { msb } = makeMsb()
+		const registry = new WorkspaceDesktopRegistry({ msb, image: 'd', stateFile, fetchImpl })
+		await registry.ensure(WS_A, AGENT_A)
+		await registry.ensure(WS_A, AGENT_B)
+		await registry.ensure(WS_B, AGENT_A)
+
+		await Promise.all([registry.remove(WS_A, AGENT_A), registry.remove(WS_A, AGENT_B)])
+
+		const persisted = JSON.parse(await readFile(stateFile, 'utf8')) as Record<string, unknown>
+		expect(Object.keys(persisted)).toEqual([desktopKey(WS_B, AGENT_A)])
+		expect(registry.listForWorkspace(WS_A)).toEqual([])
 	})
 })
 

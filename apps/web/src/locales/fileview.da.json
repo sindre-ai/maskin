@@ -80,6 +80,7 @@
 	"stage.noPreviewDescription": "Filer af typen {{type}} kan ikke forhåndsvises her. Brug download for at åbne dem lokalt.",
 	"stage.noPreviewTitle": "Forhåndsvisning er ikke tilgængelig",
 	"stage.previousPage": "Forrige side",
+	"stage.tooLargeToPreview": "{{size}}. Filen er for stor til at blive vist her.",
 	"stage.viewSource": "Vis kilde",
 	"stage.viewerFor": "Fremviser for {{name}}",
 	"stage.zoomIn": "Zoom ind",

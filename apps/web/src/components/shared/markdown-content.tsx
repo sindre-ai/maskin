@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn'
 import { doneWhenPlugin } from '@/lib/done-when-callout'
 import { captureEditorParseError, editorTelemetry } from '@/lib/editor-events'
 import {
+	type GithubCardLink,
 	type GithubTarget,
 	type HastNode,
 	LINKED_CARDS_TAG,
@@ -222,7 +223,23 @@ export interface LinkedCardsOptions {
 	 * Draws a link to a GitHub pull request or issue as a chip built from the address alone, in a
 	 * sentence or alone on a line. Without it such a link stays a plain link. Keep its identity stable.
 	 */
-	renderGithubChip?: (target: GithubTarget, href: string) => ReactNode
+	renderGithubChip?: (
+		target: GithubTarget,
+		href: string,
+		/** `lookup`: the message may ask for this link's state (see `renderGithubCard`). */
+		context: { workspaceId: string; lookup: boolean },
+	) => ReactNode
+	/**
+	 * Chat: looks up a GitHub pull request or issue (one of the message's ten lookups) and, alone on
+	 * its line, draws its card once the state is known; `fallback` (the plain chip) stays until
+	 * then and whenever the state cannot be read. Without it GitHub links are never looked up.
+	 * Keep its identity stable.
+	 */
+	renderGithubCard?: (
+		link: GithubCardLink,
+		fallback: ReactNode,
+		context: { workspaceId: string },
+	) => ReactNode
 	/**
 	 * Draws a link to a settings page of this workspace as a chip built from the address alone, in a
 	 * sentence or alone on a line. Without it such a link stays a plain link. Keep its identity stable.
@@ -245,6 +262,7 @@ function placeCardsPlugin(
 	draftsAndFiles: boolean,
 	webLinks: boolean,
 	enterprise: boolean | undefined,
+	githubLookups: boolean,
 ) {
 	return () => (tree: HastNode) =>
 		placeLinkedCards(tree, skipIds, workspaceId, {
@@ -252,6 +270,7 @@ function placeCardsPlugin(
 			draftsAndFiles,
 			webLinks,
 			enterprise,
+			githubLookups,
 		})
 }
 
@@ -334,6 +353,7 @@ function RenderedMarkdownContent({
 	const cardsRenderer = linkedCardsOption?.renderCard
 	const chipRenderer = linkedCardsOption?.renderChip
 	const githubChipRenderer = linkedCardsOption?.renderGithubChip
+	const githubCardRenderer = linkedCardsOption?.renderGithubCard
 	const settingsChipRenderer = linkedCardsOption?.renderSettingsChip
 	const webCardRenderer = linkedCardsOption?.renderWebCard
 	const webChipRenderer = linkedCardsOption?.renderWebChip
@@ -358,6 +378,7 @@ function RenderedMarkdownContent({
 						renderCard: cardsRenderer,
 						renderChip: chipRenderer,
 						renderGithubChip: githubChipRenderer,
+						renderGithubCard: githubCardRenderer,
 						renderSettingsChip: settingsChipRenderer,
 						renderWebCard: webCardRenderer,
 						renderWebChip: webChipRenderer,
@@ -374,6 +395,7 @@ function RenderedMarkdownContent({
 			chipRenderer,
 			cardsUpdatedKey,
 			githubChipRenderer,
+			githubCardRenderer,
 			settingsChipRenderer,
 			webCardRenderer,
 			webChipRenderer,
@@ -388,6 +410,12 @@ function RenderedMarkdownContent({
 			const data = (node as HastNode | undefined)?.data
 			const web = data?.webCard as WebLink | undefined
 			if (web && linkedCards.renderWebCard) return linkedCards.renderWebCard(web)
+			const github = data?.githubCard as GithubCardLink | undefined
+			if (github && linkedCards.renderGithubCard) {
+				return linkedCards.renderGithubCard(github, original, {
+					workspaceId: linkedCards.workspaceId,
+				})
+			}
 			const card = data?.linkedCard as StandaloneCard | undefined
 			if (!card) return original
 			return linkedCards.renderCard(card.target, card.bare ? bare : original, {
@@ -416,7 +444,10 @@ function RenderedMarkdownContent({
 				}: { node?: HastNode; href?: string; children?: ReactNode } & Record<string, unknown>) => {
 					const github = githubTargetOf(href)
 					if (github && linkedCards.renderGithubChip && href) {
-						return linkedCards.renderGithubChip(github, href)
+						return linkedCards.renderGithubChip(github, href, {
+							workspaceId: linkedCards.workspaceId,
+							lookup: node?.data?.githubLookup === true,
+						})
 					}
 					const settings = linkedCards.renderSettingsChip
 						? settingsTargetOf(href, linkedCards.workspaceId, linkedCards.enterprise)
@@ -488,6 +519,7 @@ function RenderedMarkdownContent({
 							draftsAndFiles,
 							!chipsOnly && draftsAndFiles && Boolean(webCardRenderer || webChipRenderer),
 							cardsEnterprise,
+							Boolean(githubCardRenderer),
 						),
 					]
 				: []),
@@ -504,6 +536,7 @@ function RenderedMarkdownContent({
 		chatStyle,
 		webCardRenderer,
 		webChipRenderer,
+		githubCardRenderer,
 	])
 
 	return (

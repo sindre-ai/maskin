@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CHAT_TYPES } from '../chat-type'
 import { firstStepSchema } from './first-steps'
 import { booleanQueryParam, sessionModelField } from './primitives'
 import { tagListSchema } from './tags'
@@ -7,7 +8,9 @@ export const CONVERSATION_TITLE_MAX_LENGTH = 200
 // Chat turns are capped separately from object comments (COMMENT_MAX_LENGTH in events.ts).
 export const MESSAGE_MAX_LENGTH = 8000
 export const MAX_CONVERSATION_PARTICIPANTS = 50
-export const MESSAGE_MAX_ATTACHMENTS = 10
+export const MESSAGE_MAX_ATTACHMENTS = 30
+// A design round's files listed on its chat message keep the older, smaller limit.
+export const ROUND_MESSAGE_MAX_ATTACHMENTS = 10
 export const MESSAGE_MAX_MENTIONS = 50
 export const MESSAGE_MAX_CONTEXT_ITEMS = 20
 
@@ -799,6 +802,7 @@ export function stripServerOwnedMetadata<T extends Record<string, unknown> | und
 		question_answered: _questionAnswered,
 		relay: _relay,
 		device_languages: _deviceLanguages,
+		via: _via,
 		...rest
 	} = options.callerType === 'agent' ? unlinked : kept
 	return rest as T
@@ -866,6 +870,19 @@ export const addConversationParticipantsSchema = z.object({
 	actor_ids: z.array(z.string().uuid()).min(1).max(MAX_CONVERSATION_PARTICIPANTS),
 })
 
+/** `team=a,b` and `type=direct,topic`: comma-separated, blanks dropped, repeats removed. */
+const commaList = (raw: unknown) =>
+	typeof raw === 'string'
+		? [
+				...new Set(
+					raw
+						.split(',')
+						.map((s) => s.trim())
+						.filter(Boolean),
+				),
+			]
+		: raw
+
 export const conversationListQuerySchema = z.object({
 	pinned: booleanQueryParam.optional(),
 	// Excludes archived conversations by default — matches the mockup's
@@ -895,6 +912,11 @@ export const conversationListQuerySchema = z.object({
 	// true: only the chats that are one half of a support chat between a customer workspace and ours
 	// (the External filter). Left out: no such narrowing.
 	external: booleanQueryParam.optional(),
+	// Only chats with at least one agent on one of these teams. A team is an agent's first tag
+	// (A to Z, case ignored), the same rule as the Agents page. A chat's own tags do not count.
+	team: z.preprocess(commaList, z.array(z.string().max(80)).max(50)).optional(),
+	// Only chats of these types (OR): direct, topic or group. See chatType in the shared package.
+	type: z.preprocess(commaList, z.array(z.enum(CHAT_TYPES)).max(CHAT_TYPES.length)).optional(),
 	limit: z.coerce.number().int().min(1).max(100).default(30),
 	offset: z.coerce.number().int().min(0).default(0),
 })

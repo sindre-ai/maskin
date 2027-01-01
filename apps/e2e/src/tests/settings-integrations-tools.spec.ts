@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures/auth.fixture'
+import { openAgentTab } from '../helpers/agent-tab.helper'
 import { openIntegrationCard } from '../helpers/integrations.helper'
 import { SHIP_GATE_VIEWPORTS } from '../helpers/viewports'
 
@@ -58,6 +59,7 @@ for (const vp of SHIP_GATE_VIEWPORTS) {
 
 		// And the agent's own page shows the same, with Maskin locked above it.
 		await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
+		await openAgentTab(page, 'setup')
 		const access = page.getByRole('region', { name: 'Access' })
 		await expect(access).toBeVisible({ timeout: 15_000 })
 		await expect(access.getByRole('switch', { name: 'Docs search for this agent' })).toBeChecked()
@@ -108,6 +110,7 @@ test('an HTTP server has Read, Full access and No access like a built-in integra
 
 	// The agent's own page shows the same level, with the same options.
 	await page.goto(`/${account.workspaceId}/agents/${agent.id}`)
+	await openAgentTab(page, 'setup')
 	const row = page.getByRole('combobox', { name: 'Access to Docs API' })
 	await expect(row).toContainText('Read', { timeout: 15_000 })
 	await row.click()

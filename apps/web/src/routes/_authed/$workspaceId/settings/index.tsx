@@ -1,5 +1,6 @@
 import { DeleteAccountDialog } from '@/components/profile/delete-account-dialog'
 import { DeleteWorkspaceDialog } from '@/components/settings/delete-workspace-dialog'
+import { HistoryExportSection } from '@/components/settings/history-export-section'
 import { LanguageSelect } from '@/components/settings/language-select'
 import { SettingsLinkRow } from '@/components/settings/settings-link-row'
 import { RouteError } from '@/components/shared/route-error'
@@ -23,6 +24,7 @@ import {
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import { getStoredActor } from '@/lib/auth'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { type Theme, useTheme } from '@/lib/theme'
 import { browserTimezone, timezoneOptions } from '@/lib/timezones'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -51,7 +53,7 @@ function GeneralPage() {
 				{ name },
 				{
 					onSuccess: () => toast.success(t('settings.general.nameSaved')),
-					onError: () => toast.error(t('settings.general.nameSaveFailed')),
+					onError: (err) => toast.error(errorSentence(err, t('settings.general.nameSaveFailed'))),
 				},
 			)
 		}
@@ -92,6 +94,7 @@ function GeneralPage() {
 			<ThemePicker />
 			<PrivacySection />
 			<WorkspaceToolsSection />
+			<HistoryExportSection />
 			{getStoredActor()?.type === 'human' && <DevicesSection />}
 
 			{getStoredActor()?.type === 'human' && (
@@ -256,7 +259,7 @@ function DefaultWorkspaceSection() {
 							? t('settings.defaultWorkspace.updated')
 							: t('settings.defaultWorkspace.cleared'),
 					),
-				onError: () => toast.error(t('settings.defaultWorkspace.failed')),
+				onError: (err) => toast.error(errorSentence(err, t('settings.defaultWorkspace.failed'))),
 			},
 		)
 	}
@@ -315,7 +318,7 @@ function TimezoneSection() {
 							{ timezone: next },
 							{
 								onSuccess: () => toast.success(t('settings.timezone.saved')),
-								onError: () => toast.error(t('settings.timezone.failed')),
+								onError: (err) => toast.error(errorSentence(err, t('settings.timezone.failed'))),
 							},
 						)
 					}
@@ -362,7 +365,7 @@ function PrivacySection() {
 		if (!canWrite) return
 		updateWorkspace.mutate(
 			{ settings: { ...settings, privacy: next } },
-			{ onError: () => toast.error(t('settings.privacy.failed')) },
+			{ onError: (err) => toast.error(errorSentence(err, t('settings.privacy.failed'))) },
 		)
 	}
 

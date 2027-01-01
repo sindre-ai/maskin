@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import {
-	events,
 	type MarketplaceLoop,
 	type MarketplaceLoopItem,
 	actors,
@@ -28,6 +27,8 @@ import {
 	workspaces,
 } from '@maskin/db/schema'
 import { type SQL, and, asc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm'
+import { clearRemovedDrivers } from '../lib/clear-removed-drivers'
+import { guardEdit } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
@@ -54,6 +55,7 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		actorType: string
 		agentStorage: AgentStorageManager
 		sessionManager: SessionManager
 	}
@@ -630,6 +632,16 @@ app.openapi(uninstallItemRoute, (async (c) => {
 	}
 
 	const { entityId } = localEntity
+	// A locked agent or trigger is not removed by an agent, even through its marketplace item.
+	if (type === 'actor' || type === 'trigger') {
+		const lock = await guardEdit(db, {
+			kind: type === 'actor' ? 'agent' : 'trigger',
+			id: entityId,
+			caller: { actorId: c.get('actorId'), actorType: c.get('actorType'), workspaceId },
+			operation: 'delete',
+		})
+		if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
+	}
 	const agentStorage = c.get('agentStorage')
 	// Set only on the skill hard-delete branch below; cleaned up from S3 after
 	// the tx commits (see the post-commit block), mirroring installed-loops.ts.
@@ -732,7 +744,6 @@ app.openapi(uninstallItemRoute, (async (c) => {
 								eq(notifications.targetActorId, entityId),
 							),
 						)
-					await tx.delete(events).where(eq(events.actorId, entityId))
 					await tx.delete(relationships).where(eq(relationships.createdBy, entityId))
 					await tx.delete(subscriptions).where(eq(subscriptions.actorId, entityId))
 					await tx.delete(readState).where(eq(readState.actorId, entityId))
@@ -749,7 +760,11 @@ app.openapi(uninstallItemRoute, (async (c) => {
 					await tx
 						.delete(conversationParticipants)
 						.where(eq(conversationParticipants.actorId, entityId))
-					await tx.update(objects).set({ driver: null }).where(eq(objects.driver, entityId))
+					await clearRemovedDrivers(tx, {
+						removedActorIds: [entityId],
+						byActorId: actorId,
+						reason: 'agent_deleted',
+					})
 					await tx
 						.update(objects)
 						.set({ createdBy: actorId })

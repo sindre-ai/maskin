@@ -18,10 +18,13 @@ public struct LinkedObject: Equatable, Sendable {
 	public var updatedAt: Date?
 	/// The whole text, for the card that edits it. Nil when the object has none.
 	public var content: String?
+	/// Whether an agent has a session running on the object right now (the card shows the Working mark).
+	public var isWorking: Bool
 
 	public init(
 		target: LinkedTarget, type: String, kindLabel: String, title: String?, summary: String? = nil, status: String,
-		priority: String? = nil, ownerID: String? = nil, updatedAt: Date? = nil, content: String? = nil
+		priority: String? = nil, ownerID: String? = nil, updatedAt: Date? = nil, content: String? = nil,
+		isWorking: Bool = false
 	) {
 		self.target = target
 		self.type = type
@@ -33,6 +36,7 @@ public struct LinkedObject: Equatable, Sendable {
 		self.ownerID = ownerID
 		self.updatedAt = updatedAt
 		self.content = content
+		self.isWorking = isWorking
 	}
 
 	public init(object: WorkObject, kindLabel: String) {
@@ -42,7 +46,7 @@ public struct LinkedObject: Equatable, Sendable {
 			target: LinkedTarget(kind: .object, uuid: object.id), type: object.type, kindLabel: kindLabel,
 			title: title.isEmpty ? nil : title, summary: Self.summary(from: object.content),
 			status: object.status, priority: priority.isEmpty ? nil : priority, ownerID: object.driverId,
-			updatedAt: object.updatedAt, content: object.content)
+			updatedAt: object.updatedAt, content: object.content, isWorking: object.hasActiveSession)
 	}
 
 	/// Types that are people or organisations to point at, not text to read or change.

@@ -12,6 +12,7 @@ import {
 } from '../factories'
 import { jsonRequest } from '../helpers'
 import { db, getTestActorId } from './global-setup'
+import { withHistoryUnlocked } from './history-unlock'
 
 type Env = { Variables: Record<string, unknown> }
 
@@ -198,10 +199,12 @@ describe('An agent deleting another agent needs a person’s approval', () => {
 	it('lets the approval lapse after 24 hours', async () => {
 		const cardId = ((await (await postCard()).json()) as { id: number }).id
 		await tap(cardId)
-		await db
-			.update(events)
-			.set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
-			.where(and(eq(events.entityId, targetId), eq(events.action, 'deletion_approved')))
+		await withHistoryUnlocked(db, () =>
+			db
+				.update(events)
+				.set({ createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000) })
+				.where(and(eq(events.entityId, targetId), eq(events.action, 'deletion_approved'))),
+		)
 
 		expect((await del(askerId)).status).toBe(403)
 		expect(await exists(targetId)).toBe(true)

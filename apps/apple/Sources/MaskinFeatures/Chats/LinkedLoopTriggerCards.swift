@@ -3,8 +3,7 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// A loop a message links to, as a card: its rung, what it is for, how many agents work it and how
-/// busy it is. The body opens the flow; the chevron folds the card to one row.
+/// A loop a message links to, as a card: its rung, what it is for, how busy it is and who runs it. The body opens the flow; the chevron folds the card to one row.
 struct LinkedLoopCard: View {
 	let loop: LinkedLoop
 	var startsFolded = false
@@ -13,20 +12,18 @@ struct LinkedLoopCard: View {
 
 	var body: some View {
 		LinkedKindCard(
-			symbol: LinkedKindSymbol.loop, eyebrow: L10n.tr("Loop"), badge: loop.badge,
+			symbol: LinkedKindSymbol.loop, eyebrow: L10n.tr("Flow"), badge: loop.badge,
 			badgeColors: MaskinStatus.colors(for: loop.pill.isLive ? "active" : "paused"), title: loop.displayName,
-			summary: loop.summary, facts: facts, person: person, updatedAt: loop.updatedAt,
-			accessibilityName: L10n.tr("Loop, {{badge}}: {{name}}", ["badge": loop.badge, "name": loop.displayName]),
+			summary: loop.summary, facts: facts, person: person,
+			accessibilityName: L10n.tr("Flow, {{badge}}: {{name}}", ["badge": loop.badge, "name": loop.displayName]),
 			open: { open(loop.target) },
 			startsFolded: startsFolded)
 	}
 
-	/// Agents and Activity, left out when the loop is not in the loaded list.
+	/// Activity, left out when the loop is not in the loaded list. The owner row names the agent.
 	private var facts: [LinkedKindCard.Fact] {
-		var facts: [LinkedKindCard.Fact] = []
-		if let agents = loop.agentsFact { facts.append(.init(label: L10n.tr("Agents"), value: agents)) }
-		if let activity = loop.activity { facts.append(.init(label: L10n.tr("Activity"), value: activity)) }
-		return facts
+		guard let activity = loop.activity else { return [] }
+		return [.init(label: L10n.tr("Activity"), value: activity)]
 	}
 
 	/// The first agent. Nothing for a loop with no agents or one that is not in the list.
@@ -36,8 +33,8 @@ struct LinkedLoopCard: View {
 	}
 }
 
-/// A trigger a message links to, as a card: whether it is on, when it fires in words and which agent
-/// it wakes. Never its instruction text or its raw schedule.
+/// A trigger a message links to, as a card: whether it is on and when it fires in words, with the agent
+/// it wakes named once in the owner row. Never its instruction text or its raw schedule.
 struct LinkedTriggerCard: View {
 	let trigger: LinkedTrigger
 	var startsFolded = false
@@ -48,19 +45,14 @@ struct LinkedTriggerCard: View {
 		LinkedKindCard(
 			symbol: trigger.kind.symbol, eyebrow: L10n.tr("Trigger"), badge: trigger.badge,
 			badgeColors: MaskinStatus.colors(for: trigger.isOn ? "active" : "paused"), title: trigger.displayName,
-			summary: trigger.whenItFires, facts: facts, person: person, updatedAt: nil,
+			summary: trigger.whenItFires, facts: [], person: person,
 			accessibilityName: L10n.tr(
 				"Trigger, {{badge}}: {{name}}", ["badge": trigger.badge, "name": trigger.displayName]),
 			open: { open(trigger.target) },
 			startsFolded: startsFolded)
 	}
 
-	/// Wakes: the agent's name, once the workspace's people are read.
-	private var facts: [LinkedKindCard.Fact] {
-		guard let name = person?.name, !name.isEmpty else { return [] }
-		return [.init(label: L10n.tr("Wakes"), value: name)]
-	}
-
+	/// The agent it wakes, once.
 	private var person: LinkedKindCard.Person? {
 		guard !trigger.agentID.isEmpty else { return nil }
 		return LinkedKindCard.Person(
@@ -74,8 +66,8 @@ enum LinkedKindSymbol {
 }
 
 /// The card face for a kind that is not an object: tile and eyebrow, a state badge, title, summary,
-/// up to three facts, and a footer with one person and a time. The same face as `LinkedObjectCard`,
-/// built from plain values so each kind only decides what goes in it.
+/// an optional fact, and one owner row. The same face as `LinkedObjectCard`, built from plain values so
+/// each kind only decides what goes in it.
 struct LinkedKindCard: View {
 	struct Fact: Identifiable {
 		var label: String
@@ -83,7 +75,7 @@ struct LinkedKindCard: View {
 		var id: String { label }
 	}
 
-	/// The person in the footer. The name is empty while the workspace's people are still loading, so
+	/// The person in the owner row. The name is empty while the workspace's people are still loading, so
 	/// "Unknown" does not flash.
 	struct Person {
 		var name: String
@@ -105,7 +97,6 @@ struct LinkedKindCard: View {
 	let summary: String?
 	let facts: [Fact]
 	let person: Person?
-	let updatedAt: Date?
 	let accessibilityName: String
 	let open: () -> Void
 	/// Opens as one row. The reader's own fold or unfold wins from then on.
@@ -144,11 +135,7 @@ struct LinkedKindCard: View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
 			HStack(spacing: MaskinSpace.s5) {
 				tile
-				Text(eyebrow.uppercased())
-					.maskinText(.microLabel)
-					.tracking(ChatType.mono11Tracking)
-					.foregroundStyle(MaskinColor.ink4)
-					.lineLimit(1)
+				LinkedEyebrow(text: eyebrow)
 				Spacer(minLength: 0)
 				badgeView
 				// Room for the fold button, which sits above this corner.
@@ -168,10 +155,7 @@ struct LinkedKindCard: View {
 				}
 			}
 			ForEach(facts) { fact in factRow(label: fact.label, value: fact.value) }
-			if person != nil || updatedAt != nil {
-				Rectangle().fill(MaskinSurface.line).frame(height: 1)
-				footer
-			}
+			personView
 		}
 		.padding(.leading, MaskinSpace.s7)
 		.padding(.trailing, MaskinSpace.s7)
@@ -222,22 +206,6 @@ struct LinkedKindCard: View {
 	private static let factLabelWidth: CGFloat = 90
 
 	@ViewBuilder
-	private var footer: some View {
-		if stacked {
-			VStack(alignment: .leading, spacing: MaskinSpace.s2) {
-				personView
-				updatedView
-			}
-		} else {
-			HStack(spacing: MaskinSpace.s4) {
-				personView
-				Spacer(minLength: 0)
-				updatedView
-			}
-		}
-	}
-
-	@ViewBuilder
 	private var personView: some View {
 		if let person {
 			HStack(spacing: MaskinSpace.s3) {
@@ -245,17 +213,6 @@ struct LinkedKindCard: View {
 				Text(person.name)
 					.maskinText(.caption).foregroundStyle(MaskinColor.ink3).lineLimit(1)
 			}
-		}
-	}
-
-	@ViewBuilder
-	private var updatedView: some View {
-		if let updatedAt {
-			HStack(spacing: MaskinSpace.s1) {
-				Text("Updated")
-				RelativeTime(updatedAt, style: .compact)
-			}
-			.maskinText(.caption).foregroundStyle(MaskinColor.ink5).lineLimit(1)
 		}
 	}
 

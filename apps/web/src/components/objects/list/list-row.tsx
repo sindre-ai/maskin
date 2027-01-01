@@ -1,13 +1,15 @@
 import { ActorAvatar } from '@/components/shared/actor-avatar'
+import { BetProgressCell, BetProgressLine } from '@/components/shared/bet-progress'
 import { IndicatorBadgeRow } from '@/components/shared/indicator-badge'
 import { RelativeTime } from '@/components/shared/relative-time'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { TypeBadge } from '@/components/shared/type-badge'
+import { WorkStatePopover, workStateLine } from '@/components/shared/work-state-popover'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useStar } from '@/hooks/use-star'
 import { isActive, isRunning } from '@/lib/agent-status'
 import type { ActorListItem, NotificationResponse, ObjectResponse } from '@/lib/api'
-import type { BetStatusResult } from '@/lib/bet-status'
+import type { BetProgress, BetStatusResult } from '@/lib/bet-status'
 import { cn } from '@/lib/cn'
 import { statusStage } from '@/lib/constants'
 import { statusPhrase } from '@/lib/items-filter-bar'
@@ -45,7 +47,11 @@ export interface ListRowProps {
 	 *  matching the "Waiting on you" pill's own ordering.  */
 	pendingAskCount?: number
 	betStatus?: BetStatusResult
+	/** Done-of-total for a bet row. Only passed with the work-state-roll-up flag on. */
+	betProgress?: BetProgress
 	showBetStatusIndicator?: boolean
+	/** Work-state popover flag, read once by the list. On: the work state is a button that opens the popover. */
+	workStatePopover?: boolean
 	columnVisibility: VisibilityState
 	/** True once any row in the list is selected. Flips the whole list from the
 	 *  resting star affordance to an explicit checkbox column (mockup 756–758's
@@ -70,7 +76,9 @@ export function ListRow({
 	ask,
 	pendingAskCount,
 	betStatus,
+	betProgress,
 	showBetStatusIndicator,
+	workStatePopover,
 	columnVisibility,
 	anySelected,
 	typeLabel,
@@ -98,6 +106,20 @@ export function ListRow({
 			? `${rawAskText.slice(0, ASK_LINE_TITLE_MAX).trimEnd()}…`
 			: rawAskText
 	const extraAskCount = hasPendingAsk ? Math.max(0, (pendingAskCount ?? 1) - 1) : 0
+	// The muted work state line under the title ("Developer, session running", "Silent for 2 days").
+	// An open ask line takes its place. A working task names its driver, who is the agent on it.
+	const showsWorkState =
+		!!workStatePopover &&
+		!!betStatus &&
+		!!showBetStatusIndicator &&
+		(betStatus.state !== 'idle' || !!betStatus.workState)
+	const baseWorkLine = betStatus ? (betStatus.mutedLine ?? workStateLine(betStatus)) : null
+	const workLine =
+		showsWorkState && !hasPendingAsk && baseWorkLine
+			? object.type !== 'bet' && betStatus?.state === 'progressing' && driver
+				? `${driver.name}, ${baseWorkLine.charAt(0).toLowerCase()}${baseWorkLine.slice(1)}`
+				: baseWorkLine
+			: null
 	// D2 · Working ring. The ring is present for any active session (isActive) so a
 	// queued agent never reads idle, but it only spins for isRunning; pending and
 	// queued draw the dashed static ring. `activeSessionId != null` is not enough
@@ -285,9 +307,14 @@ export function ListRow({
 					>
 						{object.title ? highlightText(object.title, query) : t('list.row.untitled')}
 					</Link>
-					{betStatus && showBetStatusIndicator && betStatus.state !== 'idle' && (
-						<IndicatorBadgeRow result={betStatus} className="shrink-0" />
-					)}
+					{betStatus &&
+						showBetStatusIndicator &&
+						(betStatus.state !== 'idle' || betStatus.workState) &&
+						(workStatePopover ? (
+							<WorkStatePopover result={betStatus} object={object} workspaceId={workspaceId} />
+						) : (
+							<IndicatorBadgeRow result={betStatus} className="shrink-0" />
+						))}
 				</div>
 				{hasPendingAsk && (
 					// Ask line under the title (v16): the asking agent's avatar, then the
@@ -311,6 +338,25 @@ export function ListRow({
 						)}
 					</p>
 				)}
+				{workLine ? (
+					<p
+						data-testid="work-state-line"
+						className="truncate text-xs leading-snug text-muted-foreground"
+					>
+						{workLine}
+						{betProgress && betProgress.total > 0 && (
+							<span className="tabular-nums sm:hidden">
+								{' · '}
+								{t('list.row.progressDone', {
+									done: betProgress.done,
+									total: betProgress.total,
+								})}
+							</span>
+						)}
+					</p>
+				) : (
+					betProgress && <BetProgressLine progress={betProgress} />
+				)}
 				{priorStatus && (
 					<p className="truncate text-xs leading-snug text-muted-foreground">
 						{t('list.row.was', { status: statusPhrase(priorStatus) })}
@@ -321,6 +367,7 @@ export function ListRow({
 			    group header when grouped by status. A status the ring has no stage for
 			    (a custom one) keeps its word beside the ring from `sm` up, so it never
 			    reads as a stage it isn't. */}
+			{betProgress && <BetProgressCell progress={betProgress} />}
 			{showTag && (
 				<>
 					{statusStage(object.status) === 'unknown' && (

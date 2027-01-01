@@ -135,6 +135,8 @@ struct WaitingAsk: Identifiable {
 struct WaitingForYouCard: View {
 	let agent: ChatParticipant
 	let question: ChatMessage
+	/// A send in flight, a failed send or a refused tap on this card.
+	var status: ChatQuestionCardStatus = .none
 	let onAnswer: ([Int: [String]]) -> Void
 	var onDismiss: (() -> Void)?
 
@@ -150,7 +152,8 @@ struct WaitingForYouCard: View {
 			.accessibilityElement(children: .combine)
 			.accessibilityLabel("\(agent.name), waiting for you")
 			QuestionOptionsView(
-				questions: question.questions, answers: nil, onSubmit: onAnswer, onDismiss: onDismiss)
+				questions: question.questions, answers: nil, status: status, onSubmit: onAnswer,
+				onDismiss: onDismiss)
 		}
 		.padding(MaskinSpace.s7)
 		.frame(maxWidth: .infinity, alignment: .leading)

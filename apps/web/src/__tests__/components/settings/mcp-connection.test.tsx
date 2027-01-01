@@ -118,11 +118,11 @@ describe('McpConnectionSection', () => {
 
 		await user.click(screen.getByRole('tab', { name: 'Other' }))
 		expect(screen.getByText('Headers')).toBeInTheDocument()
-		expect(screen.getByText('Server URL')).toBeInTheDocument()
+		expect(screen.getByText('Server address')).toBeInTheDocument()
 		expect(screen.getByText(/X-Workspace-Id: ws-1/)).toBeInTheDocument()
 	})
 
-	it('keeps the key out of the plain Server URL block', async () => {
+	it('keeps the key out of the plain Server address block', async () => {
 		const user = userEvent.setup()
 		render(<McpConnectionSection workspaceId="ws-1" />)
 		await user.click(screen.getByRole('tab', { name: 'Other' }))
@@ -140,7 +140,7 @@ describe('McpConnectionSection', () => {
 		expect(screen.getByText('claude_desktop_config.json').className).toContain('normal-case!')
 
 		await user.click(screen.getByRole('tab', { name: 'Other' }))
-		expect(screen.getByText('Server URL').className).not.toContain('normal-case!')
+		expect(screen.getByText('Server address').className).not.toContain('normal-case!')
 	})
 
 	it('builds the Claude Desktop config around mcp-remote with both headers', async () => {
@@ -244,7 +244,7 @@ describe('McpConnectionSection', () => {
 			render(<McpConnectionSection workspaceId="ws-1" />)
 			await user.click(screen.getByRole('tab', { name: 'Other' }))
 
-			const serverUrlBlock = screen.getByText('Server URL').closest('div')
+			const serverUrlBlock = screen.getByText('Server address').closest('div')
 				?.parentElement as HTMLElement
 			await user.click(within(serverUrlBlock).getByRole('button', { name: 'Copy' }))
 
@@ -288,7 +288,7 @@ describe('McpConnectionSection', () => {
 			expect(screen.getByRole('button', { name: 'Add to VS Code' })).toBeDisabled()
 		})
 
-		it('keeps the plain Server URL copyable on the Other tab', async () => {
+		it('keeps the plain Server address copyable on the Other tab', async () => {
 			const user = userEvent.setup()
 			render(<McpConnectionSection workspaceId="ws-1" />)
 			await user.click(screen.getByRole('tab', { name: 'Other' }))
@@ -336,7 +336,7 @@ describe('McpConnectionSection', () => {
 
 			const manual = screen.getByRole('button', { name: 'Or add it manually' })
 			expect(manual).toHaveAttribute('aria-expanded', 'false')
-			expect(screen.queryByText('Server URL')).not.toBeInTheDocument()
+			expect(screen.queryByText('Server address')).not.toBeInTheDocument()
 			await user.click(manual)
 			expect(manual).toHaveAttribute('aria-expanded', 'true')
 			expect(screen.getByText('https://app.example/mcp')).toBeInTheDocument()

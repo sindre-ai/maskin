@@ -5,6 +5,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useUpdateActor } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
 import type { ActorResponse } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
 import { useState } from 'react'
@@ -36,7 +37,8 @@ export function PersonAgentContext({
 			{ id: person.id, data: { system_prompt: draft } },
 			{
 				onSuccess: () => setEditing(false),
-				onError: () => toast.error(t('home.people.context.saveFailed', { firstName })),
+				onError: (err) =>
+					toast.error(errorSentence(err, t('home.people.context.saveFailed', { firstName }))),
 			},
 		)
 	}

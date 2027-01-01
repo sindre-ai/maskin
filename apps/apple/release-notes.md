@@ -1,3 +1,28 @@
+# 1.7.1
+
+- Chats: a denser list with one row per chat, and a Live button next to dictation in the message box.
+- Cards are simpler: chat, file and link cards show only the essential rows, and chips use the same colours and icons as the web.
+- Answering a question card that has a recommended option now works, and closed questions show as one row.
+- Chat lists scroll more smoothly.
+
+# 1.7.0
+
+- Siri and Spotlight can find your decisions and tasks.
+- Tag agents into teams, and use the new Display panel on Chats to filter and group.
+- Files is now a filter on Items instead of a separate page.
+- Chat: people show as circles and agents as squares, chips and cards show a status ring, and files you attach show upload progress.
+- Handoff rows show Waiting when an agent needs you.
+- Settings and Profile look cleaner, HTML previews are readable in dark mode, and on iPad For you is one column.
+- Fixes cases where chat lists could freeze the app.
+- Members page: make someone the billing owner.
+
+# 1.6.1
+
+- The For You filters feel faster.
+- The agent page is simpler: it shows what the agent is doing now, its queue and its recent runs.
+- Chat: the reply line under the message box is gone.
+- Chat: the header has an Agents button, Live is black, and the chat name is easier to tap. The Threads button and avatars are gone.
+
 # 1.6.0
 
 - Chat has a new look: questions fold into cards, answered questions become one short row, and the message box and header are calmer.

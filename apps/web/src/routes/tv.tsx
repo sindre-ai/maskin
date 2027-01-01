@@ -14,7 +14,7 @@ export const Route = createFileRoute('/tv')({
 	validateSearch: (search: Record<string, unknown>) => ({
 		code: typeof search.code === 'string' ? search.code : '',
 	}),
-	head: () => ({ meta: [{ title: 'Sign in a device — Maskin' }] }),
+	head: () => ({ meta: [{ title: 'Sign in on Apple TV — Maskin' }] }),
 	component: TvSignInPage,
 })
 

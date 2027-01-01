@@ -32,7 +32,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('WebLinkCard', () => {
-	it('is one link that opens a new tab, with the title, description, domain and address', () => {
+	it('is one link that opens a new tab, with the title, description and domain, and no address footer', () => {
 		draw({ previews: [ready] })
 		const card = screen.getByRole('link', {
 			name: 'Open A page about things on example.com, opens in a new tab',
@@ -41,7 +41,7 @@ describe('WebLinkCard', () => {
 		expect(card.getAttribute('target')).toBe('_blank')
 		expect(card.getAttribute('rel')).toContain('noopener')
 		expect(screen.getByText('What it says.')).toBeTruthy()
-		expect(screen.getByText('example.com/a')).toBeTruthy()
+		expect(screen.queryByText('example.com/a')).toBeNull()
 		expect(card.querySelector('img')?.getAttribute('src')).toBe('/files/pic.png')
 	})
 

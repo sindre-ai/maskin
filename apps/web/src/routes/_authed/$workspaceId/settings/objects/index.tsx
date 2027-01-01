@@ -22,6 +22,7 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useUpdateWorkspace } from '@/hooks/use-workspaces'
 import { ApiError } from '@/lib/api'
 import { relationshipTypeLabel } from '@/lib/constants'
+import { errorSentence } from '@/lib/error-sentence'
 import { PILL_BUTTON } from '@/lib/pill-button'
 import { useWorkspace } from '@/lib/workspace-context'
 import { viewerReadOnlyMessage } from '@/lib/workspace-role'
@@ -129,10 +130,7 @@ function ObjectsPage() {
 			{ settings: { ...settings, field_definitions: updatedDefs } },
 			{
 				// The server refuses a property past the type's limit and says so.
-				onError: (err) =>
-					toast.error(
-						err instanceof ApiError ? err.message : t('skills.objects.addPropertyFailed'),
-					),
+				onError: (err) => toast.error(errorSentence(err, t('skills.objects.addPropertyFailed'))),
 			},
 		)
 		resetForm()

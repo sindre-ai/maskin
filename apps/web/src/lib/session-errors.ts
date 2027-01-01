@@ -1,14 +1,33 @@
-import { ApiError } from '@/lib/api'
+import { ApiError, type BillingUsageResponse } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
+import { getFlag } from '@/lib/feature-flags'
 import i18n from '@/lib/i18n'
+import { queryClient } from '@/lib/query'
+import { queryKeys } from '@/lib/query-keys'
 import { isViewerRefusal } from '@/lib/workspace-role'
 import type { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 
 type Navigate = ReturnType<typeof useNavigate>
 
+// The toast names a top-up only when the flag is on and the last billing read says one can be
+// bought here. Read from the cache: a stop toast must never wait on a request.
+function topUpOffered(workspaceId: string): boolean {
+	if (!getFlag('stop-screen-topup')) return false
+	const usage = queryClient.getQueryData<BillingUsageResponse>(queryKeys.billing.usage(workspaceId))
+	return usage?.credit_topup_available === true
+}
+
 function showPlanLimitToast(navigate: Navigate, workspaceId: string, isTrial: boolean): void {
+	const topUp = topUpOffered(workspaceId)
 	toast.error(
-		isTrial ? i18n.t('agents:sessionErrors.trialLimit') : i18n.t('agents:sessionErrors.planLimit'),
+		isTrial
+			? topUp
+				? i18n.t('leftovers:mergechat.trialLimitTopUp')
+				: i18n.t('agents:sessionErrors.trialLimit')
+			: topUp
+				? i18n.t('leftovers:mergechat.planLimitTopUp')
+				: i18n.t('agents:sessionErrors.planLimit'),
 		{
 			action: {
 				label: i18n.t('agents:sessionErrors.goToBilling'),
@@ -54,7 +73,7 @@ export function toastSessionCreateError(
 		toast.error(fallbackMessage)
 		return
 	}
-	toast.error(err instanceof Error ? err.message : i18n.t('agents:sessionErrors.startFailed'))
+	toast.error(errorSentence(err, i18n.t('agents:sessionErrors.startFailed')))
 }
 
 /**

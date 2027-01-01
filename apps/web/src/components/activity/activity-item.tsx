@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { ActorAvatar } from '../shared/actor-avatar'
 import { AiBadge } from '../shared/ai-badge'
 import { RelativeTime } from '../shared/relative-time'
+import { ViaChip } from '../shared/via-chip'
 import { Badge } from '../ui/badge'
 import { UndoWriteChip } from './undo-write-chip'
 
@@ -109,9 +110,12 @@ export function ActivityItemView({
 							<AiBadge />
 						</span>
 					) : (
-						<span className="font-medium text-foreground">
-							{actor?.name ?? t('related.comments.unknownActor')}
-						</span>
+						<>
+							<span className="font-medium text-foreground">
+								{actor?.name ?? t('related.comments.unknownActor')}
+							</span>
+							<ViaChip via={event.data?.via} />
+						</>
 					)}
 					<span className="font-normal text-muted-foreground break-words min-w-0">
 						{description}

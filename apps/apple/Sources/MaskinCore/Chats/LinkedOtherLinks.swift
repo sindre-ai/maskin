@@ -7,7 +7,7 @@ public struct LinkedOtherWorkspace: Equatable, Sendable {
 	public var target: LinkedTarget
 	/// The workspace the address names.
 	public var workspaceID: String
-	/// "Object" or "File": all an address says about the kind. An object's type is not known
+	/// "Item" or "File": all an address says about the kind. An object's type is not known
 	/// without reading it.
 	public var kindLabel: String
 	/// Where a tap goes: the `maskin://` link a push notification carries, so the app's own link
@@ -19,20 +19,20 @@ public struct LinkedOtherWorkspace: Equatable, Sendable {
 		self.workspaceID = workspaceID
 		switch target.kind {
 		case .object:
-			kindLabel = L10n.tr("Object")
+			kindLabel = L10n.tr("Item")
 			url = DeepLink.object(workspaceId: workspaceID, id: target.uuid).url
 		case .file:
 			kindLabel = L10n.tr("File")
 			url = DeepLink.file(workspaceId: workspaceID, id: target.uuid).url
 		case .agent, .chat, .loop, .trigger:
 			// Never built for these: a link names its workspace only for an object or a file.
-			kindLabel = L10n.tr("Object")
+			kindLabel = L10n.tr("Item")
 			url = DeepLink.object(workspaceId: workspaceID, id: target.uuid).url
 		}
 	}
 
-	/// "Object in Acme Studio" when the reader belongs to that workspace (`workspaceName` is its name
-	/// from the workspace switcher list), else "Object in another workspace".
+	/// "Item in Acme Studio" when the reader belongs to that workspace (`workspaceName` is its name
+	/// from the workspace switcher list), else "Item in another workspace".
 	public func title(workspaceName: String?) -> String {
 		let name = workspaceName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 		return L10n.tr(

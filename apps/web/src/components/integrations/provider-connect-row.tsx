@@ -7,6 +7,8 @@ import { ProviderCard } from '@/components/integrations/provider-card'
 import {
 	ApiKeyDialog,
 	DeepdotsConnectDialog,
+	ICloudConnectDialog,
+	ICloudRevokeNote,
 	InstallGithubOrgButton,
 	LinkGithubDialog,
 	OwnAppDialog,
@@ -26,7 +28,6 @@ import { Spinner } from '@/components/ui/spinner'
 import { useActors } from '@/hooks/use-actors'
 import { useAuth } from '@/hooks/use-auth'
 import { useCanWrite } from '@/hooks/use-can-write'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIdentityAddonPricing } from '@/hooks/use-identity-addon-pricing'
 import {
 	useConnectIntegration,
@@ -37,7 +38,6 @@ import {
 import type { IntegrationResponse, ProviderInfo, ToolServerHealth } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { DRIVE_PROVIDER } from '@/lib/drive-humans'
-import { formatMoney } from '@/lib/format-number'
 import { categoryFor, descriptionFor, logoDomainFor } from '@/lib/integration-catalog'
 import type { IntegrationToolState } from '@/lib/integration-tool-state'
 import { PILL_BUTTON } from '@/lib/pill-button'
@@ -62,15 +62,6 @@ const INTRO_SUBTITLE_KEYS: Record<IntegrationToolState, string> = {
 	missing: 'connect.row.introMissing',
 }
 
-// The per-identity add-on price, written in the reader's own number format ($49 in English).
-const IDENTITY_ADDON_PRICE_USD = 49
-function identityAddonPrice(): string {
-	return formatMoney(IDENTITY_ADDON_PRICE_USD, 'USD', {
-		minimumFractionDigits: 0,
-		maximumFractionDigits: 0,
-	})
-}
-
 export function ProviderRow({
 	provider,
 	integration,
@@ -79,6 +70,7 @@ export function ProviderRow({
 	onRequestSkjaldConnect,
 	onRequestResendConnect,
 	onRequestDeepdotsConnect,
+	onRequestICloudConnect,
 	onRequestWordPressConnect,
 	onRequestOwnApp,
 	ownAppSaved = false,
@@ -107,6 +99,8 @@ export function ProviderRow({
 	onRequestDeepdotsConnect?: () => void
 	/** A self-hosted WordPress site signs in with its address and an application password. */
 	onRequestWordPressConnect?: () => void
+	/** iCloud signs in with an Apple ID and an app-specific password made on the Apple Account page. */
+	onRequestICloudConnect?: () => void
 	/** The tool signs in with the workspace's own app (customerApp). Opens the paste form. */
 	onRequestOwnApp?: () => void
 	/** The workspace already saved that app, so Connect goes straight to the sign-in. */
@@ -130,18 +124,14 @@ export function ProviderRow({
 	focused?: boolean
 }) {
 	const { t } = useTranslation('area')
-	const showReadme = useFeatureFlag('integration-readme')
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
-	const ownerEnabled = useFeatureFlag('integration-owner-card')
 	const isConnected = !!integration
 	const { data: ownerActors } = useActors(workspaceId, {
-		enabled: ownerEnabled && !!integration?.ownerActorId,
+		enabled: !!integration?.ownerActorId,
 	})
-	const ownerName = ownerEnabled
-		? (ownerActors ?? []).find((a) => a.id === integration?.ownerActorId)?.name
-		: undefined
+	const ownerName = (ownerActors ?? []).find((a) => a.id === integration?.ownerActorId)?.name
 	// The Drive card carries a pill, a one-line pitch and a link to its detail page
 	// in Settings; the chat card stays the plain row every provider gets.
 	const isDrive = provider.name === DRIVE_PROVIDER && variant === 'settings'
@@ -171,6 +161,10 @@ export function ProviderRow({
 		}
 		if (provider.name === 'wordpress-self-hosted' && onRequestWordPressConnect) {
 			onRequestWordPressConnect()
+			return
+		}
+		if (provider.name === 'icloud' && onRequestICloudConnect) {
+			onRequestICloudConnect()
 			return
 		}
 		if (onRequestOwnApp && !ownAppSaved) {
@@ -209,7 +203,7 @@ export function ProviderRow({
 		provider.name === 'slack' &&
 		integration?.missingScopes?.some((scope) => SLACK_HISTORY_SCOPES.includes(scope))
 
-	// The $49/identity price has to be stated before the click that incurs it, on
+	// The per-identity charge has to be stated before the click that incurs it, on
 	// the card in both states — see useIdentityAddonPricing for the rules.
 	const { isFree: isFreeIdentityAddon, isPaid: isPaidIdentityAddon } = useIdentityAddonPricing(
 		workspaceId,
@@ -333,8 +327,8 @@ export function ProviderRow({
 					{isPaidIdentityAddon && (
 						<p className="text-xs text-muted-foreground">
 							{isConnected
-								? t('connect.row.identityPriceBilledStop', { price: identityAddonPrice() })
-								: t('connect.row.identityPriceAdded', { price: identityAddonPrice() })}
+								? t('connect.row.identityPriceBilledStop')
+								: t('connect.row.identityPriceAdded')}
 						</p>
 					)}
 				</>
@@ -367,6 +361,7 @@ export function ProviderRow({
 								<DisconnectControl
 									name={provider.displayName}
 									billingNote={isPaidIdentityAddon}
+									note={provider.name === 'icloud' ? <ICloudRevokeNote /> : undefined}
 									pending={disconnect.isPending}
 									onDisconnect={(onSettled) => disconnect.mutate(integration.id, { onSettled })}
 								/>
@@ -419,15 +414,13 @@ export function ProviderRow({
 				// Who can use it is managed in Settings, not from the chat card.
 				isConnected && variant === 'settings' ? (
 					<>
-						{ownerEnabled && (
-							<IntegrationOwner integration={integration} workspaceId={workspaceId} />
-						)}
+						<IntegrationOwner integration={integration} workspaceId={workspaceId} />
 						<AgentAccess
 							integration={integration}
 							workspaceId={workspaceId}
 							defaultOpen={focused}
 						/>
-						{showReadme && integration && (
+						{integration && (
 							<IntegrationReadme workspaceId={workspaceId} integrationId={integration.id} />
 						)}
 						{provider.name === 'dinero' && <DineroIntegrationPanel workspaceId={workspaceId} />}
@@ -509,7 +502,7 @@ export function GroupedProviderRow({
 		return !latest || health.at > latest.at ? health : latest
 	}, null)
 
-	// Same $49/identity disclosure ProviderRow makes, which a workspace on its
+	// Same per-identity disclosure ProviderRow makes, which a workspace on its
 	// second LinkedIn account would otherwise never see again.
 	const { isFree: isFreeIdentityAddon, isPaid: isPaidIdentityAddon } = useIdentityAddonPricing(
 		workspaceId,
@@ -539,7 +532,7 @@ export function GroupedProviderRow({
 						)}
 						{isPaidIdentityAddon && (
 							<p className="text-xs text-muted-foreground">
-								{t('connect.row.identityPriceBilled', { price: identityAddonPrice() })}
+								{t('connect.row.identityPriceBilled')}
 							</p>
 						)}
 					</>
@@ -600,7 +593,7 @@ export function GroupedProviderRow({
 					)}
 					{isPaidIdentityAddon && (
 						<p className="text-xs text-muted-foreground">
-							{t('connect.row.identityPriceBilledStop', { price: identityAddonPrice() })}
+							{t('connect.row.identityPriceBilledStop')}
 						</p>
 					)}
 				</div>
@@ -710,7 +703,6 @@ function NestedInstallationRow({
 	agentAccessOpen?: boolean
 }) {
 	const { t } = useTranslation('area')
-	const showReadme = useFeatureFlag('integration-readme')
 	const canWrite = useCanWrite()
 	// Same rule as the single row: a token that predates a scope the provider now asks for
 	// keeps working for what it was granted, so the install stays listed but says so.
@@ -788,9 +780,7 @@ function NestedInstallationRow({
 					workspaceId={workspaceId}
 					defaultOpen={agentAccessOpen}
 				/>
-				{showReadme && (
-					<IntegrationReadme workspaceId={workspaceId} integrationId={integration.id} />
-				)}
+				<IntegrationReadme workspaceId={workspaceId} integrationId={integration.id} />
 			</div>
 		</div>
 	)
@@ -905,6 +895,7 @@ export function ProviderConnectRow({
 	const [resendOpen, setResendOpen] = useState(false)
 	const [deepdotsOpen, setDeepdotsOpen] = useState(false)
 	const [wordpressOpen, setWordpressOpen] = useState(false)
+	const [icloudOpen, setIcloudOpen] = useState(false)
 
 	// GitHub only installs its App once per org, so a workspace that wants an org
 	// someone already connected elsewhere binds to the existing installation.
@@ -958,6 +949,9 @@ export function ProviderConnectRow({
 							}
 							onRequestWordPressConnect={
 								provider.name === 'wordpress-self-hosted' ? () => setWordpressOpen(true) : undefined
+							}
+							onRequestICloudConnect={
+								provider.name === 'icloud' ? () => setIcloudOpen(true) : undefined
 							}
 							{...ownApp}
 							linkableCount={linkableCount}
@@ -1013,6 +1007,13 @@ export function ProviderConnectRow({
 					workspaceId={workspaceId}
 					open={wordpressOpen}
 					onClose={() => setWordpressOpen(false)}
+				/>
+			)}
+			{provider.name === 'icloud' && (
+				<ICloudConnectDialog
+					workspaceId={workspaceId}
+					open={icloudOpen}
+					onClose={() => setIcloudOpen(false)}
 				/>
 			)}
 			{provider.name === 'resend' && (

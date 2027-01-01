@@ -548,6 +548,18 @@ describe('withSharedProperties', () => {
 		expect(out?.properties).toMatchObject({ actor_type: 'agent', surface: 'web' })
 	})
 
+	it('lets a card answer from the daily mail say surface email, and nothing else override web', () => {
+		const email = withSharedProperties({
+			event: 'foryou_card_action',
+			properties: { surface: 'email' },
+		})
+		expect(email?.properties).toMatchObject({ surface: 'email' })
+		for (const other of ['iphone', 'backend', 'anything']) {
+			const out = withSharedProperties({ event: 'x', properties: { surface: other } })
+			expect(out?.properties).toMatchObject({ surface: 'web' })
+		}
+	})
+
 	it('passes a dropped event through', () => {
 		expect(withSharedProperties(null)).toBeNull()
 	})

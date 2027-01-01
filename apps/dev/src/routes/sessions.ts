@@ -76,12 +76,14 @@ import { requestedModelConfig } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
 import {
 	errorSchema,
+	sessionCreatedResponseSchema,
 	sessionListRowSchema,
 	sessionLogResponseSchema,
 	sessionNotifyResponseSchema,
 	sessionResponseSchema,
 	workspaceIdHeader,
 } from '../lib/openapi-schemas'
+import { failureOf } from '../lib/retry-context'
 import { serialize, serializeArray } from '../lib/serialize'
 import {
 	canControlSession,
@@ -94,6 +96,7 @@ import {
 import { loadSessionActivity } from '../lib/session-activity-query'
 import { redactSessionConfig } from '../lib/session-config-redaction'
 import { sessionFailureReason, shortFailureReason } from '../lib/session-failure-reason'
+import { registerStream } from '../lib/sse-registry'
 import { createTtlCache } from '../lib/ttl-cache'
 import { assertWorkspaceWriterRole, isWorkspaceWriter } from '../lib/workspace-auth'
 import { assertInWorkspace } from '../lib/workspace-scope'
@@ -108,6 +111,7 @@ import { findDirectChatQuestion } from '../services/direct-chat-question'
 import { resolveSpawnLink } from '../services/helper-link'
 import { type HelperReturnOutcome, returnToSender } from '../services/helper-return'
 import { openTurnLastStepMs } from '../services/live-activity-push'
+import { planRetry } from '../services/retry-prompt'
 import { ensureChatForSession } from '../services/session-chat'
 import { continueEndedSession } from '../services/session-continue'
 import { TERMINAL_STATUSES, startSession } from '../services/session-lifecycle'
@@ -197,8 +201,9 @@ const createSessionRoute = createRoute({
 	},
 	responses: {
 		201: {
-			content: { 'application/json': { schema: sessionResponseSchema } },
-			description: 'Session created',
+			content: { 'application/json': { schema: sessionCreatedResponseSchema } },
+			description:
+				'Session created. work says what the start did to the attempt record: its id and state, the session it runs in and the attempt it was queued behind. A start dropped because the agent already has a live session on the object returns that live session with work.session_id null.',
 		},
 		400: {
 			content: { 'application/json': { schema: errorSchema } },
@@ -337,7 +342,11 @@ app.openapi(createSessionRoute, (async (c) => {
 		}
 		session = row
 	}
-	const created = serializeSession(session) as z.infer<typeof sessionResponseSchema>
+	const created = {
+		...serializeSession(session),
+		// Absent on an idempotency hit whose lookup failed; callers treat it as unknown.
+		...(handle.work ? { work: handle.work } : {}),
+	} as z.infer<typeof sessionCreatedResponseSchema>
 	// The work still runs when the chain is too deep; the caller is told nothing
 	// will be sent back, so it does not wait for a return that cannot come.
 	if (!link.linked && link.reason === 'hop_cap') {
@@ -1554,6 +1563,77 @@ app.openapi(continueSessionRoute, (async (c) => {
 	})
 	return c.json({ session_id: handle.sessionId }, 201)
 }) as RouteHandler<typeof continueSessionRoute, Env>)
+
+// POST /:id/restart - Run a session again, told what happened the first time
+//
+// What the Restart button does: a fresh run of the same prompt by the same agent and trigger.
+// The prompt now starts with what ended the earlier run and the progress note it left (the same
+// block the retry scheduler and the restart sweep add), so the new run does not begin blind.
+const restartSessionRoute = createRoute({
+	method: 'post',
+	path: '/{id}/restart',
+	'x-viewer-policy': 'writer',
+	tags: ['Sessions'],
+	summary: 'Start a fresh run of a session, with the failure and its progress note in front',
+	request: { headers: workspaceIdHeader, params: sessionParamsSchema },
+	responses: {
+		201: {
+			content: { 'application/json': { schema: sessionResponseSchema } },
+			description: 'New session started',
+		},
+		400: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'Nothing to run',
+		},
+		404: { content: { 'application/json': { schema: errorSchema } }, description: 'Not found' },
+	},
+})
+
+app.openapi(restartSessionRoute, (async (c) => {
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { id } = c.req.valid('param')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+
+	const session = await loadSessionWithAuth(db, id, workspaceId)
+	if (!session) return c.json(createApiError('NOT_FOUND', 'Session not found'), 404)
+	const prompt = session.actionPrompt?.trim() ?? ''
+	if (!prompt)
+		return c.json(
+			createApiError('VALIDATION_ERROR', 'This session has no prompt to run again'),
+			400,
+		)
+
+	const plan = await planRetry(db, {
+		sessionId: session.id,
+		workspaceId,
+		actorId: session.actorId,
+		actionPrompt: prompt,
+		failure: failureOf(session.result, session.status),
+	})
+	const handle = await startSession({
+		workspaceId,
+		actorId: session.actorId,
+		callerKind: 'rest',
+		actionPrompt: plan.actionPrompt,
+		retryOfWorkItemId: plan.retryOfWorkItemId,
+		triggerId: session.triggerId ?? undefined,
+		createdBy: actorId,
+		initiatedFromObjectId: null,
+		await: 'none',
+	})
+
+	let started = handle.session
+	if (!started) {
+		const [row] = await db.select().from(sessions).where(eq(sessions.id, handle.sessionId)).limit(1)
+		if (!row) {
+			throw new Error(`Session ${handle.sessionId} vanished immediately after startSession`)
+		}
+		started = row
+	}
+	return c.json(serializeSession(started) as z.infer<typeof sessionResponseSchema>, 201)
+}) as RouteHandler<typeof restartSessionRoute, Env>)
 
 // POST /:id/ask - Surface an agent's AskUserQuestion into the chat it is in
 //
@@ -3384,10 +3464,20 @@ app.get('/:id/logs/stream', async (c) => {
 		// than waiting up to 30 s for the next sleep to complete. Without this,
 		// the zombie handler holds the HTTP connection open, preventing
 		// fetchEventSource from detecting the disconnect and reconnecting.
+		// A copy of the app that is stopping ends this stream without a "done" frame, so the viewer
+		// reconnects with its last log id and the new copy replays what it missed (see
+		// lib/sse-registry.ts).
+		const unregister = registerStream(() => {
+			closed = true
+			sessionManager.off('log', handler)
+			resolveClose()
+			void stream.close()
+		})
 		stream.onAbort(() => {
 			closed = true
 			sessionManager.off('log', handler)
 			resolveClose()
+			unregister()
 		})
 
 		// Keep connection alive, but stop if session reached terminal state or
@@ -3408,6 +3498,7 @@ app.get('/:id/logs/stream', async (c) => {
 				break
 			}
 		}
+		unregister()
 	})
 })
 

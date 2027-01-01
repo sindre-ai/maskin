@@ -1,7 +1,7 @@
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { useWebPush } from '@/hooks/use-web-push'
-import { ApiError } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -29,14 +29,13 @@ export function BrowserNotificationsToggle() {
 					}
 				},
 				onError: (err) =>
-					toast.error(
-						err instanceof ApiError ? err.message : t('home.profile.notifications.turnOnFailed'),
-					),
+					toast.error(errorSentence(err, t('home.profile.notifications.turnOnFailed'))),
 			})
 		} else {
 			disable.mutate(undefined, {
 				onSuccess: () => toast.success(t('home.profile.notifications.off')),
-				onError: () => toast.error(t('home.profile.notifications.turnOffFailed')),
+				onError: (err) =>
+					toast.error(errorSentence(err, t('home.profile.notifications.turnOffFailed'))),
 			})
 		}
 	}

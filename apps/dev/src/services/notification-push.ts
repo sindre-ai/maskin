@@ -10,7 +10,6 @@ import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { FOR_YOU_KIND, parseCommentDecision } from '@maskin/shared'
 import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm'
 import { trackNotificationSent } from '../lib/analytics/notification-events'
-import { FLAGS, isFlagEnabled } from '../lib/feature-flags'
 import { languageOfActor } from '../lib/i18n/language'
 import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
@@ -297,7 +296,6 @@ export class NotificationPushFanout {
 			now,
 			recentPushes,
 			hasDecision: earlyDecision !== null,
-			dayCap: isFlagEnabled(targetActorId, FLAGS.PUSH_DAY_CAP),
 		})
 
 		if (verdict.action === 'skip') {

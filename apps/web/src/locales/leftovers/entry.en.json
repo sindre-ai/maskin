@@ -271,7 +271,7 @@
 	"entry.tv.signInFailed": "Could not sign in",
 	"entry.tv.signInFirst": "Sign in to Maskin here first, then approve your device.",
 	"entry.tv.signingIn": "Signing in…",
-	"entry.tv.title": "Sign in a device",
+	"entry.tv.title": "Sign in on Apple TV",
 	"entry.tv.tooMany": "Too many attempts. Wait a minute, then try again.",
 	"entry.tv.typeCode": "Type the code shown on your Apple TV or Mac. You're signed in as <who>{{who}}</who>.",
 	"entry.tv.usesAccount": "It will use your account, <who>{{who}}</who>.",

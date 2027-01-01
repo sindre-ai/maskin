@@ -8,9 +8,15 @@ import {
 import i18n from 'i18next'
 import { toast } from 'sonner'
 import { trackSindreMessageSent } from '../lib/analytics'
-import type { MessageResponse, MessagesListResponse, PostMessageInput } from '../lib/api'
+import type {
+	MessageResponse,
+	MessagesListResponse,
+	PostMessageInput,
+	ReplyThreadListResponse,
+} from '../lib/api'
 import { api } from '../lib/api'
 import { getStoredActor } from '../lib/auth'
+import { errorSentence } from '../lib/error-sentence'
 import { threadRootOfQueryKey } from '../lib/message-threads'
 import { queryKeys } from '../lib/query-keys'
 import { isViewerRefusal } from '../lib/workspace-role'
@@ -129,6 +135,21 @@ export function useMarkThreadRead(id: string, workspaceId: string) {
 					})),
 				})
 			}
+			// The Threads list and everything counted from it (strip, header count) drop at once too.
+			queryClient.setQueriesData<ReplyThreadListResponse>(
+				{ queryKey: queryKeys.conversations.replyThreads(workspaceId) },
+				(cache) =>
+					cache
+						? {
+								...cache,
+								threads: cache.threads.map((t) =>
+									t.root.id === rootId && t.thread.unreadCount > 0
+										? { ...t, thread: { ...t.thread, unreadCount: 0 } }
+										: t,
+								),
+							}
+						: cache,
+			)
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.replyThreads(workspaceId) })
@@ -217,10 +238,10 @@ export function useSendMessage(hookConversationId: string, hookWorkspaceId: stri
 			}
 			return { tempId, snapshots }
 		},
-		onError: (_err, _vars, ctx) => {
+		onError: (err, _vars, ctx) => {
 			if (!ctx) return
 			for (const [key, cache] of ctx.snapshots) queryClient.setQueryData(key, cache)
-			toast.error(i18n.t('chats:useConversation.failedToSendMessage'))
+			toast.error(errorSentence(err, i18n.t('chats:useConversation.failedToSendMessage')))
 		},
 		onSuccess: (message, vars, ctx) => {
 			const { id } = targetOf(vars)
@@ -294,10 +315,10 @@ export function useEditMessage(id: string, workspaceId: string) {
 			}
 			return { snapshots }
 		},
-		onError: (_err, _vars, ctx) => {
+		onError: (err, _vars, ctx) => {
 			if (!ctx) return
 			for (const [key, cache] of ctx.snapshots) queryClient.setQueryData(key, cache)
-			toast.error(i18n.t('chats:useConversation.failedToEditMessage'))
+			toast.error(errorSentence(err, i18n.t('chats:useConversation.failedToEditMessage')))
 		},
 		onSuccess: (message) => {
 			const snapshots = queryClient.getQueriesData<InfiniteData<MessagesListResponse>>({
@@ -329,7 +350,8 @@ export function useRetryMessage(id: string, workspaceId: string) {
 		},
 		onError: (error) => {
 			// A viewer's refused retry already got the shared message.
-			if (!isViewerRefusal(error)) toast.error(i18n.t('chats:useConversation.failedToRetry'))
+			if (!isViewerRefusal(error))
+				toast.error(errorSentence(error, i18n.t('chats:useConversation.failedToRetry')))
 		},
 	})
 }
@@ -339,8 +361,8 @@ export function useAddConversationParticipants(id: string, workspaceId: string) 
 	return useMutation({
 		mutationFn: (actorIds: string[]) =>
 			api.conversations.addParticipants(id, workspaceId, actorIds),
-		onError: () => {
-			toast.error(i18n.t('chats:useConversation.failedToAddParticipants'))
+		onError: (err) => {
+			toast.error(errorSentence(err, i18n.t('chats:useConversation.failedToAddParticipants')))
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.detail(id) })
@@ -352,8 +374,8 @@ export function useRemoveConversationParticipant(id: string, workspaceId: string
 	const queryClient = useQueryClient()
 	return useMutation({
 		mutationFn: (actorId: string) => api.conversations.removeParticipant(id, actorId, workspaceId),
-		onError: () => {
-			toast.error(i18n.t('chats:useConversation.failedToRemoveParticipant'))
+		onError: (err) => {
+			toast.error(errorSentence(err, i18n.t('chats:useConversation.failedToRemoveParticipant')))
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: queryKeys.conversations.detail(id) })

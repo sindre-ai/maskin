@@ -8,6 +8,7 @@ import { useCallback } from 'react'
 import { toast } from 'sonner'
 import type { MessagesListResponse } from '../lib/api'
 import { api } from '../lib/api'
+import { errorSentence } from '../lib/error-sentence'
 import i18n from '../lib/i18n'
 import { queryKeys } from '../lib/query-keys'
 import { isViewerRefusal, viewerReadOnlyMessage } from '../lib/workspace-role'
@@ -74,7 +75,7 @@ export function useLinkPreviewStatus(conversationId: string, workspaceId: string
 		onError: (error, { messageId, url }, context) => {
 			if (context) applyStatus(queryClient, conversationId, messageId, url, context.undo)
 			if (isViewerRefusal(error)) toast.error(viewerReadOnlyMessage(), { id: 'viewer-read-only' })
-			else toast.error(i18n.t('leftovers:sweep.toast.previewFailed'))
+			else toast.error(errorSentence(error, i18n.t('leftovers:sweep.toast.previewFailed')))
 		},
 	})
 	const { mutate } = mutation

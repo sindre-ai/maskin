@@ -28,7 +28,7 @@
 	"integrations.connectError.post_install_failed": "The sign-in worked, but setting up the connection failed. Try connecting again.",
 	"integrations.connectError.token_exchange_failed": "We couldn't finish connecting. The provider didn't accept the sign-in, so nothing was connected. Try again.",
 	"integrations.disconnect.action": "Disconnect",
-	"integrations.disconnect.billingNote": "Disconnecting stops the {{amount}}/month charge at the end of the current period.",
+	"integrations.disconnect.billingNote": "Disconnecting stops the per-identity charge at the end of the current period.",
 	"integrations.disconnect.groupLabel": "Disconnect {{name}}",
 	"integrations.disconnect.keep": "Keep",
 	"integrations.disconnect.question": "Disconnect {{name}}? Agents lose access.",

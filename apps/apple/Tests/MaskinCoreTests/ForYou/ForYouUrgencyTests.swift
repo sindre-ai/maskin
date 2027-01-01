@@ -27,6 +27,36 @@ struct ForYouUrgencyTests {
 		#expect(u?.isHot == true)
 	}
 
+	@Test func theBlockingCheckLeavesTheTextAlone() {
+		let blocked = card(status: "blocked", summary: "The note is due 15 Oct.")
+		#expect(ForYouUrgency.blocking(for: blocked, agent: "Forge")?.text == "Holding up Forge")
+		#expect(ForYouUrgency.blocking(for: card(summary: "The note is due 15 Oct."), agent: "Forge") == nil)
+	}
+
+	@Test func aRebuildReusesWhatTheTextHeld() {
+		let cache = ForYouDueDateCache()
+		let due = card(summary: "The note is due 15 Oct, before the call.")
+		let first = ForYouUrgency.make(for: due, agent: "Forge", dueDates: cache)
+		let again = ForYouUrgency.make(for: due, agent: "Forge", dueDates: cache)
+		#expect(first == again)
+		#expect(first?.text == "Due 15 Oct")
+		#expect(cache.searchCount == 1)
+		// A card with no due date is remembered too, and a changed text is searched again.
+		let plain = card(summary: "Nothing dated here, an issue to review.")
+		#expect(ForYouUrgency.make(for: plain, agent: nil, dueDates: cache)?.kind != .due)
+		#expect(ForYouUrgency.make(for: plain, agent: nil, dueDates: cache)?.kind != .due)
+		#expect(cache.searchCount == 2)
+		let edited = card(summary: "Now due 3 Nov.")
+		#expect(ForYouUrgency.make(for: edited, agent: nil, dueDates: cache)?.text == "Due 3 Nov")
+		#expect(cache.searchCount == 3)
+	}
+
+	@Test func textWithoutDueIsNotSearchedWithTheRegex() {
+		#expect(ForYouUrgency.dueDate(in: "Nothing to see") == nil)
+		#expect(ForYouUrgency.dueDate(in: "Due 15 Oct") == "15 Oct")
+		#expect(ForYouUrgency.dueDate(in: "it is due 3 Nov.") == "3 Nov")
+	}
+
 	@Test func aDueDateInTheAgentsWordsBecomesTheChip() {
 		let u = ForYouUrgency.make(for: card(summary: "The note is due 15 Oct, before the call."), agent: "Forge")
 		#expect(u?.kind == .due)
@@ -38,6 +68,13 @@ struct ForYouUrgencyTests {
 		#expect(u?.kind == .waiting)
 		#expect(u?.text == "Asked 2 days ago")
 		#expect(u?.isHot == false)
+	}
+
+	@Test func aWaitShowsNoWordsButBlockingAndDueDo() {
+		// The card already says "Chief of Staff \u{00B7} 2d ago", so a plain wait keeps only its dot.
+		#expect(ForYouUrgency.make(for: card(age: 2 * 86_400 + 60), agent: "Forge")?.shownText == nil)
+		#expect(ForYouUrgency.make(for: card(status: "blocked"), agent: "Forge")?.shownText == "Holding up Forge")
+		#expect(ForYouUrgency.make(for: card(summary: "The note is due 15 Oct."), agent: "Forge")?.shownText == "Due 15 Oct")
 	}
 
 	@Test func anAskUnderTwoDaysOldHasNoChip() {
@@ -73,5 +110,12 @@ struct ForYouUrgencyTests {
 		let blocked = ForYouUrgency.make(for: card(status: "blocked"), agent: nil)
 		#expect(ForYouIntent.blocking.matches(decision, urgency: blocked))
 		#expect(!ForYouIntent.blocking.matches(decision, urgency: nil))
+	}
+
+	@Test func onlyTheAskedAgoChipStatesAnAge() {
+		let waiting = ForYouUrgency.make(for: card(age: 2 * 86_400 + 60), agent: nil)
+		#expect(waiting?.kind == .waiting)
+		#expect(waiting?.statesAge == true)
+		#expect(ForYouUrgency.make(for: card(status: "blocked"), agent: nil)?.statesAge == false)
 	}
 }

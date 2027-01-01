@@ -93,6 +93,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Closing a link is not exposed as an MCP tool yet, so a mat_ token does not get it in v1.
 	'POST /api/relationships/:id/close',
 
+	// Feeds the structured Timeline rows in the web app. Not called by any MCP tool, so not offered to a mat_ token in v1.
+	'GET /api/objects/:id/session-activity',
+
 	// Not called by any MCP tool, so not offered to a mat_ token in v1. Rehearsal is a person's
 	// switch and verdict, and a delegated model credential must not read or judge its own run.
 	'GET /api/rehearsal/summary',
@@ -124,6 +127,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// The "Not useful" link under a Marketplace pick: opened signed out and authenticated by its own signed token.
 	'GET /api/email/pick-dismiss',
 	'POST /api/email/pick-dismiss',
+	// The Yes or No under "Was this useful?" in the daily mail: opened signed out and authenticated by its own signed token.
+	'GET /api/email/digest-feedback',
+	'POST /api/email/digest-feedback',
 	// A held YouTube change is decided only by a person's own tap. A connected Claude client is a model holding a person's key, so it never decides one (and no MCP tool reads the status).
 	'GET /api/youtube/actions/:id',
 	'POST /api/youtube/actions/:id/decision',
@@ -146,6 +152,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/conversations/:id/participants',
 	'DELETE /api/conversations/:id/participants/:actorId',
 	'GET /api/events',
+	// The whole history of a workspace as one file, for an owner or admin to keep. Not called by any MCP tool, so a mat_ token does not get it.
+	'GET /api/events/export',
 	'PATCH /api/events/:id',
 	'GET /api/feature-flags',
 	'GET /api/files/:id/comments',
@@ -153,6 +161,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/files/:id/comments',
 	'PATCH /api/files/:id/comments/:cid',
 	'POST /api/files/:id/comments/rounds',
+	// Signing is a person's own act on their own screen. A connected Claude client is a model holding a person's key, so it never signs, and no MCP tool calls it.
+	'POST /api/files/:id/sign',
 	'GET /api/imports',
 	'POST /api/imports',
 	'GET /api/imports/:id',
@@ -249,6 +259,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/integrations/:provider/connect',
 	'POST /api/integrations/deepdots/connect',
 	'POST /api/integrations/wordpress-self-hosted/connect',
+	'POST /api/integrations/icloud/connect',
+	'POST /api/integrations/icloud/connect-started',
 	'POST /api/integrations/github/link',
 	'GET /api/integrations/github/linkable',
 	'GET /api/integrations/github/pending-selection/:id',
@@ -270,6 +282,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/auth/reset-password',
 	'GET /api/health',
 	'GET /api/health/db',
+	'GET /api/ready',
 	'GET /api/integrations/:provider/callback',
 	'GET /api/integrations/linkedin-unipile/callback',
 	'POST /api/integrations/linkedin-unipile/webhook',
@@ -292,6 +305,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/webhooks/slack-interactive',
 	'POST /api/webhooks/stripe',
 	'POST /api/webhooks/receipt-intake/email',
+	'POST /api/webhooks/mail-events',
 
 	// Receipt intake: the command route is authenticated by its own receipt key, and the owner
 	// settings (email address, command keys) are not for a connected Claude client to change.
@@ -302,6 +316,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'DELETE /api/receipt-intake/:loopId/keys/:keyId',
 
 	// Billing is account-level.
+	'POST /api/billing/ask-owner',
 	'POST /api/billing/cancel',
 	'POST /api/billing/checkout',
 	'POST /api/billing/credits/checkout',
@@ -347,6 +362,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'DELETE /api/integrations/:provider/gateway/:integrationId',
 	'DELETE /api/integrations/deepdots/mcp',
 	'DELETE /api/integrations/wordpress-self-hosted/mcp',
+	'DELETE /api/integrations/icloud/mcp',
 	'DELETE /api/integrations/google-drive/mcp',
 	'DELETE /api/integrations/google-drive/watched-folders/:folderId',
 	'DELETE /api/integrations/google-search-console/mcp',
@@ -360,6 +376,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/actors/:id/access',
 	'GET /api/actors/:id/avatar',
 	'GET /api/link-previews/:token',
+	'GET /api/github-link-lookup',
 	'GET /api/actors/:id/objects',
 	'GET /api/actors/:id/working-now',
 	'GET /api/billing/daily-budget',
@@ -383,6 +400,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/extensions/:id/grants',
 	'GET /api/extensions/recipes',
 	'GET /api/files/:id/proposals',
+	'GET /api/files/:id/raw',
 	'GET /api/for-you',
 	'GET /api/for-you/recap',
 	'GET /api/gate-records',
@@ -397,6 +415,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/integrations/:provider/native-launch',
 	'GET /api/integrations/deepdots/mcp',
 	'GET /api/integrations/wordpress-self-hosted/mcp',
+	'GET /api/integrations/icloud/mcp',
 	'GET /api/integrations/google-drive/mcp',
 	'GET /api/integrations/google-drive/watched-folders',
 	'GET /api/integrations/google-search-console/mcp',
@@ -407,6 +426,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/search',
 	'GET /api/sessions/:id/activity',
 	'GET /api/sessions/:id/keychain-credentials',
+	'GET /api/work',
+	'GET /api/work/:id',
 	'GET /api/sessions/active',
 	'GET /api/sessions/stats',
 	'GET /api/triggers/models',
@@ -448,6 +469,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/files/:id/proposals/:pid/changes/reject',
 	'POST /api/files/tags/merge',
 	'POST /api/files/tags/rename',
+	'POST /api/files/upload',
 	'POST /api/files/uploads',
 	'POST /api/files/uploads/:id/complete',
 	'POST /api/for-you/dismissals',
@@ -468,6 +490,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/integrations/chat-capture',
 	'POST /api/integrations/deepdots/mcp',
 	'POST /api/integrations/wordpress-self-hosted/mcp',
+	'POST /api/integrations/icloud/mcp',
 	'POST /api/integrations/gmail/end-state',
 	'POST /api/integrations/gmail/archive-threads',
 	'POST /api/integrations/gmail/save-attachment',
@@ -486,6 +509,11 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/held-sends/:id/not-gone',
 	'GET /api/held-sends/digest',
 	'POST /api/held-sends/:id/put-back',
+	// A person's yes to a change an agent asked for on a locked item: never from a connector token.
+	'GET /api/pending-item-changes',
+	'GET /api/pending-item-changes/count',
+	'POST /api/pending-item-changes/:id/approve',
+	'POST /api/pending-item-changes/:id/reject',
 	'POST /api/live-activities/follows',
 	'POST /api/live-activities/tokens',
 	'POST /api/objects/:id/approval',
@@ -513,6 +541,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/sessions/:id/keychain-access-card',
 	'POST /api/sessions/:id/keychain-card',
 	'POST /api/sessions/:id/mcp-server-card',
+	// The web Restart button: no MCP tool calls it, so a Claude connector token stays refused.
+	'POST /api/sessions/:id/restart',
 	'POST /api/transcriptions',
 	'POST /api/transcriptions/files/:id',
 	'POST /api/voice-sessions',
@@ -521,6 +551,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/web-push/subscriptions',
 	'POST /api/webhooks/google-drive',
 	'POST /api/webhooks/x/:token',
+	// report_work: the attempt is the caller's own session, which a Claude connector token does not have.
+	'POST /api/work/report',
 	'POST /api/workspaces/:id/delete',
 	'PUT /api/billing/daily-budget',
 	'PUT /api/conversations/:id/messages/:messageId/reactions',
@@ -528,6 +560,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'PUT /api/custom-mcp-servers/:id',
 	'PUT /api/extensions/:id/grants/:agentId',
 	'PUT /api/extensions/:id/grants/:agentId/tools/:toolName',
+	'PUT /api/files/:id/upload',
 	'PUT /api/integrations/:id/default-access',
 	'PUT /api/integrations/:id/grants',
 	'PUT /api/integrations/:id/owner',

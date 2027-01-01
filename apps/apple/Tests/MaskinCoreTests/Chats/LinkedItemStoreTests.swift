@@ -181,6 +181,14 @@ struct LinkedItemStoreTests {
 		#expect(card.displayTitle == "Untitled")
 	}
 
+	@Test("a card knows an agent is running on the item, so it can show the Working mark")
+	func working() {
+		let running = WorkObject(id: one, type: "task", title: "Ship it", status: "in_progress", hasActiveSession: true)
+		let idle = WorkObject(id: one, type: "task", title: "Ship it", status: "in_progress")
+		#expect(LinkedObject(object: running, kindLabel: "Task").isWorking)
+		#expect(!LinkedObject(object: idle, kindLabel: "Task").isWorking)
+	}
+
 	@Test("one lookup gives the card and the link their record, once per target")
 	func oneLookupPerTarget() async {
 		let (store, objects, _, _) = make()
@@ -490,14 +498,17 @@ struct LinkedItemStoreTests {
 	@Test("a second tap while approving does nothing")
 	func approveOnce() async {
 		let objects = FakeDraftsRemote()
-		objects.delay = .milliseconds(80)
 		let (store, _, _, _) = make(objects: objects)
 		objects.set(.success(draft(one, preview: preview())), for: one)
 		await store.resolve([LinkedTarget(kind: .object, uuid: one)])
+		// Set after resolve so only the approval is held open. Long enough that a stalled runner
+		// cannot finish it before the second tap; the test waits for the first tap to be in
+		// flight instead of sleeping a fixed time.
+		objects.delay = .milliseconds(500)
 		objects.queueApproval(.success(preview(hash: "h2", delivery: .approved)))
 		async let first = store.approve(objectID: one, preview: preview())
-		try? await Task.sleep(for: .milliseconds(20))
-		#expect(store.phase(of: one) == .approving)
+		let inFlight = await eventually { store.phase(of: one) == .approving }
+		#expect(inFlight)
 		let second = await store.approve(objectID: one, preview: preview())
 		_ = await first
 		if case .approved = second { Issue.record("second approval went through") }

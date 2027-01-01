@@ -86,7 +86,7 @@ test.describe('Chat — a linked agent draws like an object and a loop', () => {
 			const agentCard = thread.locator('[data-linked-card]', { hasText: agentName })
 			await expect(agentCard).toBeVisible({ timeout: 10_000 })
 			await expect(agentCard).toContainText('Agent')
-			await expect(agentCard).toContainText('Working now')
+			await expect(agentCard).toContainText('Working')
 			await expect(thread.getByText('the agent', { exact: true })).toHaveCount(0)
 
 			// The loop card sits next to it, drawn the same way.
@@ -95,7 +95,7 @@ test.describe('Chat — a linked agent draws like an object and a loop', () => {
 			await expect(loopCard).toContainText('Flow')
 
 			// The agent linked inside the sentence is a chip, with the state in its name.
-			const chip = thread.getByRole('link', { name: `Agent, Working now: ${agentName}` }).first()
+			const chip = thread.getByRole('link', { name: `Agent, Working: ${agentName}` }).first()
 			await expect(chip).toBeVisible()
 			// The object linked inside the sentence is a chip too.
 			await expect(
@@ -117,7 +117,7 @@ test.describe('Chat — a linked agent draws like an object and a loop', () => {
 				await chip.hover()
 				await expect(preview).toBeVisible()
 				await expect(preview).toContainText(agentName)
-				await expect(preview).toContainText('Working now')
+				await expect(preview).toContainText('Working')
 				await picture(page, testInfo, `linked-agent-${vp.width}-light`)
 				await page.evaluate(() => document.documentElement.classList.add('dark'))
 				await picture(page, testInfo, `linked-agent-${vp.width}-dark`)
@@ -130,6 +130,16 @@ test.describe('Chat — a linked agent draws like an object and a loop', () => {
 				await page.evaluate(() => document.documentElement.classList.add('dark'))
 				await picture(page, testInfo, `linked-agent-${vp.width}-dark`)
 			}
+
+			// A tap on the open card shows the fuller card in a sheet: the small card leaves out when
+			// the agent was last active, the sheet has it.
+			await agentCard.getByRole('button', { name: /^Unfold card/ }).click()
+			await expect(agentCard).not.toContainText('Last active')
+			await agentCard.getByRole('button', { name: /Opens details/ }).click()
+			const details = page.getByRole('dialog', { name: 'Item preview' })
+			await expect(details).toContainText(agentName)
+			await expect(details).toContainText('Last active')
+			await expect(details.getByRole('link', { name: 'Open' })).toBeVisible()
 		})
 	}
 })

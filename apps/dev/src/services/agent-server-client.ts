@@ -101,6 +101,18 @@ export type StartSessionRequest = {
 	sessionId: string
 	image: string
 	env?: Record<string, string>
+	/**
+	 * Keys the box must hold only a stand-in for (hidden saved keys). Each is declared to the
+	 * sandbox engine with the sites its real value may go to, and is NOT in `env`. Omitted when
+	 * empty, so an agent-server that predates the field gets the request it always got.
+	 */
+	secrets?: Array<{
+		name: string
+		value: string
+		hosts: string[]
+		query?: boolean
+		body?: boolean
+	}>
 	memoryMib?: number
 	cpus?: number
 	sourceSessionId?: string

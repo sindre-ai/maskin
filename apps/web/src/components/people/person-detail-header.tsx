@@ -6,6 +6,7 @@ import { useUpdateActor } from '@/hooks/use-actors'
 import { useWorkspaceMembers } from '@/hooks/use-workspaces'
 import type { ActorResponse, MemberResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { useWorkspace } from '@/lib/workspace-context'
 import { ACTOR_DESCRIPTION_MAX_LENGTH } from '@maskin/shared'
 import { useTranslation } from 'react-i18next'
@@ -79,8 +80,13 @@ export function PersonDetailHeader({
 							updateActor.mutate(
 								{ id: person.id, data: { description: next } },
 								{
-									onError: () =>
-										toast.error(t('home.people.header.focusSaveFailed', { name: person.name })),
+									onError: (err) =>
+										toast.error(
+											errorSentence(
+												err,
+												t('home.people.header.focusSaveFailed', { name: person.name }),
+											),
+										),
 								},
 							)
 						}
