@@ -346,6 +346,73 @@ describe('SessionDispatcher.pickLeastLoadedServer with health checks', () => {
 		await expect(dispatcher.dispatch('sess-1', 'key-1')).resolves.toEqual({ kind: 'no_capacity' })
 	})
 
+	it('reports every red server to onNoEligibleServer when none can start a session', async () => {
+		const onNoEligibleServer = vi.fn(async () => {})
+		const dispatcher = new SessionDispatcher({
+			// biome-ignore lint/suspicious/noExplicitAny: fake DB
+			db: fakeDb(twoServers(), []) as any,
+			buildStartRequest: async () => null,
+			checkServerHealth: async (s) => ({ status: 'red', reason: `disk_low on ${s.id}` }),
+			onNoEligibleServer,
+		})
+		await expect(dispatcher.dispatch('sess-1', 'key-1')).resolves.toEqual({ kind: 'no_capacity' })
+		expect(onNoEligibleServer).toHaveBeenCalledWith({
+			sessionId: 'sess-1',
+			idempotencyKey: 'key-1',
+			red: [
+				{ id: 'a', url: 'https://a.test', reason: 'disk_low on a' },
+				{ id: 'b', url: 'https://b.test', reason: 'disk_low on b' },
+			],
+		})
+	})
+
+	it('does not call onNoEligibleServer when one server is red and one is green', async () => {
+		const onNoEligibleServer = vi.fn(async () => {})
+		const dispatcher = new SessionDispatcher({
+			// biome-ignore lint/suspicious/noExplicitAny: fake DB
+			db: fakeDb(twoServers(), []) as any,
+			buildStartRequest: async () => null,
+			checkServerHealth: async (s) =>
+				s.id === 'a' ? { status: 'red', reason: 'disk_low' } : { status: 'green' },
+			onNoEligibleServer,
+		})
+		await dispatcher.dispatch('sess-1', 'key-1')
+		expect(onNoEligibleServer).not.toHaveBeenCalled()
+	})
+
+	it('does not call onNoEligibleServer when the pool is simply full', async () => {
+		const onNoEligibleServer = vi.fn(async () => {})
+		const full = Array.from({ length: 4 }, (_, i) => ({
+			id: `pin-${i}`,
+			status: 'running',
+			agentServerId: 'a',
+			containerId: null,
+			startedAt: null,
+		}))
+		const dispatcher = new SessionDispatcher({
+			// biome-ignore lint/suspicious/noExplicitAny: fake DB
+			db: fakeDb([twoServers()[0]], full) as any,
+			buildStartRequest: async () => null,
+			checkServerHealth: async () => ({ status: 'red', reason: 'disk_low' }),
+			onNoEligibleServer,
+		})
+		await expect(dispatcher.dispatch('sess-1', 'key-1')).resolves.toEqual({ kind: 'no_capacity' })
+		expect(onNoEligibleServer).not.toHaveBeenCalled()
+	})
+
+	it('still parks the start when onNoEligibleServer throws', async () => {
+		const dispatcher = new SessionDispatcher({
+			// biome-ignore lint/suspicious/noExplicitAny: fake DB
+			db: fakeDb(twoServers(), []) as any,
+			buildStartRequest: async () => null,
+			checkServerHealth: async () => ({ status: 'red', reason: 'disk_low' }),
+			onNoEligibleServer: async () => {
+				throw new Error('boom')
+			},
+		})
+		await expect(dispatcher.dispatch('sess-1', 'key-1')).resolves.toEqual({ kind: 'no_capacity' })
+	})
+
 	it('does not ask a server that is already full', async () => {
 		const seen: string[] = []
 		const servers = twoServers()
