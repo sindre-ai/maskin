@@ -464,6 +464,50 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 			expect(registry.get(WS_A, AGENT_A)?.status).toBe('running')
 		})
 
+		it('removes the partial archive and its msb temp file when the snapshot fails', async () => {
+			const { msb, clock } = makeSnapshotMsb({ failSnapshot: true })
+			const registry = registryWithHome(msb)
+			await registry.ensure(WS_A, AGENT_A)
+			await mkdir(snapDir, { recursive: true })
+			const partial = join(snapDir, `${NAME()}.partial.msb`)
+			await writeFile(partial, 'half')
+			await writeFile(`${partial}.tmp`, 'half')
+			clock.t += IDLE_MS
+			expect(await registry.suspend(WS_A, AGENT_A)).toBe(false)
+			expect(await exists(partial)).toBe(false)
+			expect(await exists(`${partial}.tmp`)).toBe(false)
+		})
+
+		it('trims stale checkpoints of a running desktop on the periodic trim, at most every 10 minutes', async () => {
+			const { msb, clock } = makeSnapshotMsb()
+			const registry = registryWithHome(msb)
+			await registry.ensure(WS_A, AGENT_A)
+			await seedCheckpoints()
+			await registry.trimGrowth()
+			expect(await remaining()).toEqual(['checkpoint_cp3', 'checkpoint_cp4'])
+			// Inside the interval nothing runs again.
+			await seedCheckpoints()
+			clock.t += 60_000
+			await registry.trimGrowth()
+			expect(await remaining()).toHaveLength(5)
+			clock.t += 10 * 60_000
+			await registry.trimGrowth()
+			expect(await remaining()).toEqual(['checkpoint_cp3', 'checkpoint_cp4'])
+		})
+
+		it('leaves a suspended desktop and a desktop with no sandbox folder alone on the trim', async () => {
+			const { msb, clock } = makeSnapshotMsb()
+			const registry = registryWithHome(msb)
+			await registry.ensure(WS_A, AGENT_A)
+			await registry.ensure(WS_B, AGENT_A)
+			await seedCheckpoints()
+			clock.t += IDLE_MS
+			await registry.suspend(WS_A, AGENT_A)
+			await seedCheckpoints()
+			await registry.trimGrowth()
+			expect(await remaining()).toHaveLength(5)
+		})
+
 		it('leaves checkpoints alone when the suspend succeeds', async () => {
 			// A successful suspend removes the sandbox, which frees its checkpoints itself.
 			const { msb, clock } = makeSnapshotMsb()
@@ -616,6 +660,9 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 			archiveFor(WS_A, AGENT_B),
 			join(snapDir, `${DESKTOP_PREFIX}${WS_A}.msb`),
 			join(snapDir, `${desktopName(WS_B, AGENT_A)}.partial.msb`),
+			// What msb leaves when a snapshot process dies mid-write (1 to 2 GB each on the host).
+			join(snapDir, `${desktopName(WS_B, AGENT_A)}.partial.msb.tmp`),
+			join(snapDir, `${desktopName(WS_A, AGENT_A)}.partial.msb.tmp`),
 		]
 		for (const file of stray) await writeFile(file, 'old machine')
 
