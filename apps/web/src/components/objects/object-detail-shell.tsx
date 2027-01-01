@@ -55,7 +55,7 @@ import { ObjectDetailBody } from './object-detail-body'
 import { getAsk } from './object-detail-fixtures'
 import { ObjectDetailBarActions, ObjectDetailIdentity } from './object-detail-header'
 import { DeleteConfirmDialog } from './object-document'
-import { ObjectLockControls } from './object-lock-controls'
+import { ObjectLockControls, ObjectLockedBadge } from './object-lock-controls'
 import { ObjectPropertiesSidebar } from './object-properties-sidebar'
 import { ObjectStateBanner, WorkStateChip } from './object-state-banner'
 import { ObjectTasksSection } from './object-tasks-section'
@@ -675,14 +675,17 @@ export function ObjectDetailShell({
 							// System-written lineage — renders NOTHING when the object has no
 							// produced_by ancestor (absence contract). Needs the graph query above.
 							metaEnd={
-								<Origin
-									object={object}
-									relationships={graph?.relationships ?? []}
-									workspaceId={workspaceId}
-									variant="text"
-									expanded={originOpen}
-									onToggle={() => setOriginOpen((open) => !open)}
-								/>
+								<>
+									<ObjectLockedBadge object={object} />
+									<Origin
+										object={object}
+										relationships={graph?.relationships ?? []}
+										workspaceId={workspaceId}
+										variant="text"
+										expanded={originOpen}
+										onToggle={() => setOriginOpen((open) => !open)}
+									/>
+								</>
 							}
 						/>
 
@@ -694,7 +697,7 @@ export function ObjectDetailShell({
 							onToggle={() => setOriginOpen((open) => !open)}
 						/>
 
-						<ObjectLockControls object={object} workspaceId={workspaceId} />
+						<ObjectLockControls object={object} />
 
 						{/* The top of the page, in this order: the open question (with Answer), the Now
 						    card with the next step, then one Done when row that carries the go-ahead. An
