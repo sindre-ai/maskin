@@ -662,7 +662,18 @@ async function gateway(c: import('hono').Context<{ Variables: Env['Variables'] }
 						if (!listed) return null
 						const found = judgeListed(server, listed)
 						await judged(found).catch(() => undefined)
-						return { changed: found.changed, added: found.added }
+						// On a trusted server only a tool with a pin (or the older fingerprint a pin is written
+						// from) was approved. A call to any other name is refused as new.
+						const approved =
+							server.trusted && server.tool_pins
+								? [
+										...new Set([
+											...Object.keys(server.tool_pins),
+											...Object.keys(server.tool_fingerprints ?? {}),
+										]),
+									]
+								: undefined
+						return { changed: found.changed, added: found.added, approved }
 					}
 				: undefined,
 		onJudged: (found) => judged(found),

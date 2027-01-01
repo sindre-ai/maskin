@@ -92,10 +92,15 @@ describe('a tap on the card', () => {
 
 	it('resolves only on a card Maskin posted, with the tools that card named', async () => {
 		const tap = await resolveToolChangeCardTap(
-			fakeDb({ integration_id: 'int', tools: ['get_report'] }),
+			fakeDb({ integration_id: 'int', tools: ['get_report'], shown_hashes: { get_report: 'h1' } }),
 			reply(APPROVE_CHANGE_LABEL),
 		)
-		expect(tap).toMatchObject({ integrationId: 'int', tools: ['get_report'], answer: 'approve' })
+		expect(tap).toMatchObject({
+			integrationId: 'int',
+			tools: ['get_report'],
+			shownHashes: { get_report: 'h1' },
+			answer: 'approve',
+		})
 		expect(await resolveToolChangeCardTap(fakeDb(null), reply(APPROVE_CHANGE_LABEL))).toBeNull()
 	})
 
@@ -118,6 +123,8 @@ describe('a tap on the card', () => {
 			entityId: 'anchor',
 			integrationId: 'int',
 			tools: ['get_report'],
+			shownHashes: { get_report: 'h1' },
+			agentId: 'agent',
 			answer,
 		},
 	})
@@ -133,8 +140,18 @@ describe('a tap on the card', () => {
 		expect(await applyToolChangeCardTap({} as never, tap('approve'))).toEqual({ ok: true })
 		expect(approve).toHaveBeenCalledWith(
 			{},
-			{ workspaceId: 'w', integrationId: 'int', callerId: 'p' },
+			{ workspaceId: 'w', integrationId: 'int', callerId: 'p', only: { get_report: 'h1' } },
 		)
+	})
+
+	it('approves nothing from a card that did not store what it showed', async () => {
+		const bare = tap('approve')
+		bare.tap.shownHashes = {}
+		expect(await applyToolChangeCardTap({} as never, bare)).toMatchObject({
+			ok: false,
+			code: 'CONFLICT',
+		})
+		expect(approve).not.toHaveBeenCalled()
 	})
 
 	it('refuses an approval from anyone who is not a human admin or owner', async () => {

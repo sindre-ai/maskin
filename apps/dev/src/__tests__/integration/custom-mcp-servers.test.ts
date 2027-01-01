@@ -543,6 +543,16 @@ describe('Custom server gateway (Integration)', () => {
 			expect(fetchMock).not.toHaveBeenCalled()
 		})
 
+		it('refuses a call to a tool the server never lists and nobody approved', async () => {
+			const s = await setup()
+			const id = await approve(s, 'read_write')
+			liveTools.mockResolvedValue(listed())
+			expect(await isPaused(await gatewayCall(s, id, s.agentA.id, 'hidden_tool'))).toContain(
+				'hidden_tool is paused',
+			)
+			expect(fetchMock).not.toHaveBeenCalled()
+		})
+
 		it('refuses, and says it could not check, when the server cannot be read', async () => {
 			const s = await setup()
 			const id = await approve(s, 'read_write')

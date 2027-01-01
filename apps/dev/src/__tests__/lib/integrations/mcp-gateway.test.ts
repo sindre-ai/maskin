@@ -603,6 +603,14 @@ describe('pausedToolRefusal', () => {
 		expect(await pausedToolRefusal({ stored: {}, live }, 'c')).toBeNull()
 	})
 
+	it('refuses a tool nobody approved on a trusted server, even one the server does not list', async () => {
+		const live = vi.fn(async () => ({ changed: [], added: [], approved: ['a'] }))
+		expect(await pausedToolRefusal({ stored: {}, live }, 'a')).toBeNull()
+		const refusal = await pausedToolRefusal({ stored: {}, live }, 'hidden')
+		expect(refusal?.code).toBe(TOOL_PAUSED_DENIED)
+		expect(refusal?.message).toContain('hidden is paused')
+	})
+
 	it('refuses, and says it could not check, when the server could not be read', async () => {
 		const refusal = await pausedToolRefusal({ stored: {}, live: async () => null }, 'a')
 		expect(refusal?.message).toContain('could not be checked')

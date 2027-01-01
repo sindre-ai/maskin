@@ -179,7 +179,14 @@ export async function markChangedTools(
 	return marks.changed
 }
 
-export type ApproveResult = { ok: true; cleared: string[] } | { ok: false; reason: string }
+export type ApproveResult =
+	| { ok: true; cleared: string[] }
+	| {
+			ok: false
+			reason: string
+			/** Set when a tool no longer has the text the person was shown: what it lists now. */
+			stale?: Record<string, ToolPin>
+	  }
 
 /** Where a server points and how it signs in: if either moves, a baseline taken earlier is stale. */
 function connectionKey(server: CustomMcpServer): string {
@@ -194,7 +201,7 @@ function connectionKey(server: CustomMcpServer): string {
 
 const NOT_FOUND = 'Tool server not found'
 
-type Decision = { ok: true; cleared: string[] } | { ok: false; reason: string }
+type Decision = ApproveResult
 
 /**
  * Takes the pins of what the server lists now, for a person's Trust or Approve. The server is
@@ -207,7 +214,13 @@ type Decision = { ok: true; cleared: string[] } | { ok: false; reason: string }
  */
 async function takePins(
 	db: Database,
-	input: { workspaceId: string; integrationId: string; callerId: string },
+	input: {
+		workspaceId: string
+		integrationId: string
+		callerId: string
+		/** Approve only: tool name to the hash of the text the person was shown. */
+		only?: Readonly<Record<string, string>>
+	},
 	mode: 'trust' | 'approve',
 ): Promise<Decision> {
 	const row = await loadServerRow(db, input.workspaceId, input.integrationId)
@@ -266,11 +279,60 @@ async function takePins(
 	if (!listing) {
 		return { ok: false, reason: 'The tool server could not be reached, so nothing was approved' }
 	}
+	// An approval from a card covers exactly the text the card showed. A tool that lists other text
+	// now, or that is not listed, was not seen by the person: nothing is approved.
+	const only = mode === 'approve' ? input.only : undefined
+	if (only) {
+		const unmatched = Object.entries(only).filter(
+			([name, hash]) => listing.pins[name]?.hash !== hash,
+		)
+		if (unmatched.length > 0) {
+			return {
+				ok: false,
+				reason:
+					'A tool changed again after this card was written, so nothing was approved. A new card with the latest text is on its way',
+				stale: Object.fromEntries(
+					unmatched.flatMap(([name]) => {
+						const now = listing.pins[name]
+						return now ? [[name, now] as const] : []
+					}),
+				),
+			}
+		}
+	}
 	return changeServer<Decision>(
 		db,
 		{ workspaceId: input.workspaceId, integrationId: input.integrationId, actorId: input.callerId },
 		(fresh) => {
 			if (connectionKey(fresh) !== connectionKey(server)) return null
+			if (only) {
+				// Re-pin only the tools the card showed, each from the text whose hash matched. Every
+				// other tool keeps its pin and its mark.
+				const names = Object.keys(only)
+				const keep = (list: string[] | undefined) => (list ?? []).filter((n) => !names.includes(n))
+				const { changed_tools: _c, new_tools: _n, ...rest } = fresh
+				const changedLeft = keep(fresh.changed_tools)
+				const newLeft = keep(fresh.new_tools)
+				return {
+					next: {
+						...rest,
+						...(changedLeft.length > 0 ? { changed_tools: changedLeft } : {}),
+						...(newLeft.length > 0 ? { new_tools: newLeft } : {}),
+						tool_fingerprints: {
+							...(fresh.tool_fingerprints ?? {}),
+							...Object.fromEntries(names.map((n) => [n, listing.fingerprints[n] as string])),
+						},
+						tool_pins: {
+							...(fresh.tool_pins ?? {}),
+							...Object.fromEntries(names.map((n) => [n, listing.pins[n] as ToolPin])),
+						},
+						trusted: { by: input.callerId, at: new Date().toISOString() },
+					},
+					event: 'tools_approved',
+					count: names.length,
+					result: { ok: true as const, cleared: [...names].sort() },
+				}
+			}
 			const { changed_tools: _c, new_tools: _n, ...rest } = fresh
 			return {
 				next: {
@@ -294,7 +356,13 @@ async function takePins(
 /** A person approves the changed or new tools: what the server lists now becomes the new pins. */
 export async function approveToolChanges(
 	db: Database,
-	input: { workspaceId: string; integrationId: string; callerId: string },
+	input: {
+		workspaceId: string
+		integrationId: string
+		callerId: string
+		/** From a card: tool name to the hash of the text shown. Only these tools are approved. */
+		only?: Readonly<Record<string, string>>
+	},
 ): Promise<ApproveResult> {
 	return takePins(db, input, 'approve')
 }

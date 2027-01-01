@@ -168,6 +168,10 @@ export async function postToolChangeCard(
 					card_event_id: String(comment.comment.id),
 					integration_id: input.integrationId,
 					tools: names,
+					// What the card showed, by hash. Approve covers exactly these texts and no others.
+					shown_hashes: Object.fromEntries(
+						names.flatMap((n) => (input.seen[n] ? [[n, input.seen[n].hash] as const] : [])),
+					),
 				},
 			})
 			posted = true
@@ -218,6 +222,10 @@ export interface ToolChangeCardTap {
 	entityId: string
 	integrationId: string
 	tools: string[]
+	/** The hash of the text the card showed for each tool. Empty for a card that predates it. */
+	shownHashes: Record<string, string>
+	/** The agent whose call raised the card, used when a stale card is replaced. */
+	agentId: string | null
 	answer: 'approve' | 'flag' | 'keep'
 }
 
@@ -241,7 +249,7 @@ export async function resolveToolChangeCardTap(
 	const answer = ANSWER_OF[params.content.trim()]
 	if (!answer) return null
 	const [card] = await db
-		.select({ data: events.data })
+		.select({ data: events.data, actorId: events.actorId })
 		.from(events)
 		.where(
 			and(
@@ -252,21 +260,26 @@ export async function resolveToolChangeCardTap(
 			),
 		)
 		.limit(1)
-	const data = card?.data as { integration_id?: string; tools?: string[] } | null | undefined
+	const data = card?.data as
+		| { integration_id?: string; tools?: string[]; shown_hashes?: Record<string, string> }
+		| null
+		| undefined
 	if (!data?.integration_id) return null
 	return {
 		cardEventId: params.parentEventId,
 		entityId: params.entityId,
 		integrationId: data.integration_id,
 		tools: data.tools ?? [],
+		shownHashes: data.shown_hashes ?? {},
+		agentId: card?.actorId ?? null,
 		answer,
 	}
 }
 
 /**
- * Runs what the person chose. Approve reads the server again, so it is never the card text that is
- * approved but what the server says at that moment, and it refuses when the server cannot be
- * reached. A refusal keeps the card.
+ * Runs what the person chose. Approve reads the server again and re-pins only the tools the card
+ * showed, and only if each still lists the text whose hash the card stored. If a tool changed again,
+ * or the server cannot be reached, nothing is approved. A changed-again card is replaced by a new one.
  */
 export async function applyToolChangeCardTap(
 	db: Database,
@@ -290,12 +303,64 @@ export async function applyToolChangeCardTap(
 		})
 		return out.ok ? { ok: true } : { ok: false, code: 'CONFLICT', message: out.reason }
 	}
+	// Approve covers exactly the text the card showed. A card with no recorded hashes cannot say what
+	// was shown, so it approves nothing.
+	if (Object.keys(tap.shownHashes).length === 0) {
+		return {
+			ok: false,
+			code: 'CONFLICT',
+			message: 'This card does not say which text it showed, so nothing was approved.',
+		}
+	}
 	const out = await approveToolChanges(db, {
 		workspaceId: params.workspaceId,
 		integrationId: tap.integrationId,
 		callerId: params.personId,
+		only: tap.shownHashes,
 	})
-	return out.ok ? { ok: true } : { ok: false, code: 'CONFLICT', message: out.reason }
+	if (out.ok) return { ok: true }
+	if (out.stale && tap.agentId)
+		await replaceStaleCard(db, params.workspaceId, params.personId, tap, out.stale)
+	return { ok: false, code: 'CONFLICT', message: out.reason }
+}
+
+/**
+ * The card no longer matches what the server lists. It is closed, and a new card with the latest
+ * old and new text is posted, so the person is never stuck on a card that cannot be approved.
+ */
+async function replaceStaleCard(
+	db: Database,
+	workspaceId: string,
+	personId: string,
+	tap: ToolChangeCardTap,
+	current: Record<string, ToolPin>,
+): Promise<void> {
+	try {
+		await recordToolChangeCardAnswer(db, { workspaceId, personId, tap: { ...tap, answer: 'keep' } })
+		const [row] = await db
+			.select()
+			.from(integrations)
+			.where(and(eq(integrations.id, tap.integrationId), eq(integrations.workspaceId, workspaceId)))
+			.limit(1)
+		const server = row ? readCustomServer(row) : null
+		if (!row || !server || !tap.agentId) return
+		const names = tap.tools.filter((n) => current[n])
+		await postToolChangeCard(db, {
+			workspaceId,
+			integrationId: tap.integrationId,
+			agentId: tap.agentId,
+			sessionId: null,
+			serverName: row.displayName ?? 'Tool server',
+			changed: names.filter((n) => server.tool_pins?.[n] !== undefined),
+			added: names.filter((n) => server.tool_pins?.[n] === undefined),
+			seen: current,
+		})
+	} catch (err) {
+		logger.warn('Could not replace a stale tool change card', {
+			workspaceId,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+	}
 }
 
 /** Records the answer, in the same transaction as the person's reply. */

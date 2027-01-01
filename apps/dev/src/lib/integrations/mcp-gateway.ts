@@ -598,7 +598,15 @@ export interface ToolTrustCheck {
 	 * A fresh look at the server's own listing, so a call is judged on the text the server has now
 	 * even when the agent never listed tools first. Null result: it could not be checked.
 	 */
-	live?: () => Promise<{ changed: string[]; added: string[] } | null>
+	live?: () => Promise<{
+		changed: string[]
+		added: string[]
+		/**
+		 * Set for a trusted server: every tool name a person approved. A call to a name outside it is
+		 * refused as new, even if the server does not list it.
+		 */
+		approved?: readonly string[]
+	} | null>
 }
 
 /**
@@ -624,6 +632,11 @@ export async function pausedToolRefusal(
 		return { code: TOOL_PAUSED_DENIED, message: blockMessage('changed', toolName) }
 	}
 	if (seen.added.includes(toolName)) {
+		return { code: TOOL_PAUSED_DENIED, message: blockMessage('added', toolName) }
+	}
+	// A server can accept a call to a tool it never lists. On a trusted server a name nobody
+	// approved is new, whatever the listing says.
+	if (seen.approved && !seen.approved.includes(toolName)) {
 		return { code: TOOL_PAUSED_DENIED, message: blockMessage('added', toolName) }
 	}
 	return null
