@@ -520,6 +520,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/objects/:id/chat-approval',
 	'POST /api/objects/:id/check-result',
 	'PUT /api/actors/:id/checker-role',
+	'PUT /api/actors/:id/work-role',
 	'POST /api/objects/:id/chat-rejection',
 	'POST /api/objects/:id/done-when/skip',
 	'PATCH /api/objects/:id/done-when/lines/:lineId',
