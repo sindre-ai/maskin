@@ -31,6 +31,11 @@ name: Apple App Store screenshots (manual)
 # or watch so just that job runs. One capture plus at most one retake is the budget for this
 # one-off.
 #
+# A red iPhone or iPad test saves its result bundle (.xcresult), a simulator screenshot and the
+# simulator log in the artifact diag-ios (14 days). "only: iphone" runs the ios job without the iPad
+# simulator and the iPad tour. Note: publish force-pushes the scratch branch with what this run
+# produced, so an iphone or ios run replaces the Watch PNGs on it (they stay in the older artifact).
+#
 # A screen the tour cannot reach is skipped and logged, never a failure: the step summary lists
 # every expected shot that is missing, and the skipped-*.txt files in the logs artifacts say why.
 
@@ -38,13 +43,14 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: Which job to run. Use ios or watch for a retake, so only the Mac job that is needed is paid for.
+        description: Which job to run. Use ios or watch for a retake, so only the Mac job that is needed is paid for. iphone runs the ios job with the iPhone tours only (no iPad simulator boot, no iPad tour).
         required: false
         default: all
         type: choice
         options:
           - all
           - ios
+          - iphone
           - watch
 
 permissions:
@@ -68,6 +74,8 @@ jobs:
       OUT: ${{ github.workspace }}/shots-ios
       VIDEO: ${{ github.workspace }}/video-iphone
       LOGS: ${{ github.workspace }}/logs-ios
+      # Only for a red test: result bundles, simulator screenshots and the simulator log.
+      DIAG: ${{ github.workspace }}/diag-ios
       DERIVED: ${{ github.workspace }}/maskin-shots-dd
       # One test may run 10 minutes at most (xcodebuild stops it and goes on to the next step).
       TEST_CAP: -test-timeouts-enabled YES -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600
@@ -101,7 +109,7 @@ jobs:
         id: sim
         run: |
           set -euo pipefail
-          mkdir -p "$OUT" "$LOGS"
+          mkdir -p "$OUT" "$LOGS" "$DIAG"
           runtime_id() {
             xcrun simctl list -j runtimes available |
               jq -r '[.runtimes[] | select(.platform == "iOS" or (.identifier | test("SimRuntime.iOS")))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier // empty'
@@ -171,7 +179,9 @@ jobs:
       - name: Boot the simulators with a clean status bar
         run: |
           set -euo pipefail
-          for udid in "${{ steps.sim.outputs.phone }}" "${{ steps.sim.outputs.pad }}"; do
+          udids=("${{ steps.sim.outputs.phone }}")
+          if [ "${{ inputs.only }}" != "iphone" ]; then udids+=("${{ steps.sim.outputs.pad }}"); fi
+          for udid in "${udids[@]}"; do
             xcrun simctl boot "$udid" 2>/dev/null || true
             xcrun simctl bootstatus "$udid" -b >/dev/null
             # Light mode, 9:41, full battery, full bars: no runner clock or carrier in the shots.
@@ -194,12 +204,18 @@ jobs:
             -destination "id=${{ steps.sim.outputs.phone }}" -configuration Debug \
             -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO \
             "MASKIN_API_BASE_URL=http://localhost:$PORT" \
-            $TEST_CAP -only-testing:MaskinUITests/ScreenTourTests/testSettings \
+            $TEST_CAP -resultBundlePath "$DIAG/iphone-testSettings.xcresult" \
+            -only-testing:MaskinUITests/ScreenTourTests/testSettings \
             test-without-building >"$LOGS/test-iphone-testSettings.log" 2>&1
-          echo "iPhone testSettings exit code: $?"
+          rc=$?
+          echo "iPhone testSettings exit code: $rc"
+          if [ "$rc" -ne 0 ]; then
+            xcrun simctl io "${{ steps.sim.outputs.phone }}" screenshot "$DIAG/iphone-testSettings-red.png" || true
+          fi
           ls -l /tmp/tour-iphone-settings
 
       - name: Tour on the iPad
+        if: ${{ inputs.only != 'iphone' }}
         working-directory: apps/apple
         run: |
           set -uo pipefail
@@ -208,9 +224,14 @@ jobs:
             -destination "id=${{ steps.sim.outputs.pad }}" -configuration Debug \
             -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO \
             "MASKIN_API_BASE_URL=http://localhost:$PORT" \
-            $TEST_CAP -only-testing:MaskinUITests/ScreenTourTests/testTour \
+            $TEST_CAP -resultBundlePath "$DIAG/ipad-testTour.xcresult" \
+            -only-testing:MaskinUITests/ScreenTourTests/testTour \
             test-without-building >"$LOGS/test-ipad-testTour.log" 2>&1
-          echo "iPad testTour exit code: $?"
+          rc=$?
+          echo "iPad testTour exit code: $rc"
+          if [ "$rc" -ne 0 ]; then
+            xcrun simctl io "${{ steps.sim.outputs.pad }}" screenshot "$DIAG/ipad-testTour-red.png" || true
+          fi
           ls -l /tmp/tour-ipad
 
       # Best effort: a recorder that does not start is a warning, never a failure. set -m gives the
@@ -240,10 +261,39 @@ jobs:
             -destination "id=${{ steps.sim.outputs.phone }}" -configuration Debug \
             -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO \
             "MASKIN_API_BASE_URL=http://localhost:$PORT" \
-            $TEST_CAP -only-testing:MaskinUITests/ScreenTourTests/testTour \
+            $TEST_CAP -resultBundlePath "$DIAG/iphone-testTour.xcresult" \
+            -only-testing:MaskinUITests/ScreenTourTests/testTour \
             test-without-building >"$LOGS/test-iphone-testTour.log" 2>&1
-          echo "iPhone testTour exit code: $?"
+          rc=$?
+          echo "iPhone testTour exit code: $rc"
+          if [ "$rc" -ne 0 ]; then
+            xcrun simctl io "${{ steps.sim.outputs.phone }}" screenshot "$DIAG/iphone-testTour-red.png" || true
+          fi
           ls -l /tmp/tour-iphone
+
+      # Runs also when a tour ended red or the job is cancelled at its limit. Saves the simulator
+      # log (the app and test runner processes, the last 90 minutes) and a last screenshot of each
+      # simulator, so a stuck screen can be seen. The result bundles and the per-test screenshots
+      # are already in the same folder. Each command is bounded: none of this may hold the job.
+      - name: Save the simulator log and a last screenshot
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p "$DIAG"
+          udids=("${{ steps.sim.outputs.phone }}")
+          names=(iphone)
+          if [ "${{ inputs.only }}" != "iphone" ]; then udids+=("${{ steps.sim.outputs.pad }}"); names+=(ipad); fi
+          for i in "${!udids[@]}"; do
+            udid=${udids[$i]}; name=${names[$i]}
+            xcrun simctl io "$udid" screenshot "$DIAG/$name-last.png" || true
+            xcrun simctl spawn "$udid" log show --last 90m --style compact >"$DIAG/$name-sim-log.txt" 2>&1 &
+            lp=$!
+            for _ in $(seq 1 120); do kill -0 "$lp" 2>/dev/null || break; sleep 1; done
+            if kill -0 "$lp" 2>/dev/null; then echo "log show for $name still running after 120 s, stopped"; kill "$lp" || true; fi
+            cp "$HOME/Library/Logs/CoreSimulator/$udid/system.log" "$DIAG/$name-system.log" 2>/dev/null || true
+          done
+          cp "$HOME"/Library/Logs/DiagnosticReports/Maskin* "$DIAG/" 2>/dev/null || true
+          ls -l "$DIAG"
 
       # Runs also when the tour ended red. SIGINT lets the recorder close the file properly; wait
       # for it to exit before the file is uploaded.
@@ -346,6 +396,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+      # Outside the shots-* pattern, like the video. 14 days.
+      - name: Upload the diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diag-ios
+          path: ${{ env.DIAG }}
+          if-no-files-found: warn
+          retention-days: 14
+
       # always(): a timeout cancel is exactly when the logs are needed.
       - name: Upload logs
         if: always()
@@ -358,7 +418,7 @@ jobs:
 
   watch:
     name: watch (Series 11)
-    if: ${{ inputs.only != 'ios' }}
+    if: ${{ inputs.only != 'ios' && inputs.only != 'iphone' }}
     runs-on: macos-26
     timeout-minutes: 45
     env:
