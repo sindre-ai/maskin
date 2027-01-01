@@ -22,6 +22,9 @@ contain renders. A row passing is necessary, not sufficient. Each row below stat
    from the Actions tab when your PR touches none of those, or run `apps/apple/scripts/run-must-keep.sh` on a Mac
    (starts the demo server on a free port, runs the tests, stops it). A red nightly run is listed under Actions >
    Apple must-keep UI tests (filter: event schedule); see rule 9.
+   The script runs a row that failed once more on a fresh demo server (a slow Mac runner fails different rows from run to
+   run), so a red run means a row failed twice; the log shows a RETRY line when that happened. A row that needs the retry
+   to pass often is still a flaky row: fix it (rule 9).
 2. **A redesign PR must not make any row fail.**
 3. **Never delete or loosen a test to get a PR through.** If a feature is removed or moved on
    purpose, change its row here **and** its test in the same PR, and say so in the PR description
