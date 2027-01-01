@@ -1,27 +1,41 @@
 /**
- * digest-email-data.ts — what the digest email lists for one person, read from the database.
+ * digest-email-data.ts — what the daily mail says for one person, read from the database.
  *
- * Two parts, as in the mail:
+ * Per workspace the person belongs to ("section"):
  *
- * Needs you: what waits on the person at send time. The cards come from `buildForYouItems`, the
- * one function the For You screen and the push read, once per workspace the person belongs to, so
- * the count matches the app. On top of that, chats where an agent asked the person a question
- * that is still unanswered (pending or seen `needs_input` rows with `push_category: needs_you` and
- * a conversation id, the rows the app clears on a reply). Not limited to the lookback window: an
- * item stays until it is answered. Muted workspaces still show here, as the push lets needs_you
- * through a mute.
+ * Questions that wait: the cards from `buildForYouItems`, the one function the For You screen and
+ * the push read, plus chats where an agent asked the person a question that is still unanswered
+ * (pending or seen `needs_input` rows with `push_category: needs_you` and a conversation id, the
+ * rows the app clears on a reply). Both are counted and listed only inside the 14 day cap (see
+ * CAP_DAYS): an older one is neither counted nor shown. The number in "{n} more waiting in
+ * {workspace}" is what is left of that count after the questions the mail names, so it is the
+ * number of cards and chat questions the person finds after the tap, as far as the screen also
+ * leaves out what is older than the cap. Muted workspaces still show here, as the push lets
+ * needs_you through a mute.
  *
- * Updates: the person's own notifications (rows targeted at them, so mentions, handoffs and
- * reviews, never a bare status change) created inside the lookback window and still unread at send
- * time, not already in Needs you and not caused by the person. Unread is `pending` for a normal
- * row; a chat reply is stored `seen` with `push_only`, so it counts as unread while the push's own
- * read check (`hasReadThrough`) says the person has not read up to it. A flow-activity row is
- * `seen` + `push_only` too and has no read state, so it counts while inside the window. Rows group
- * by what they point to: a chat (one row per chat), a flow (one row per flow), any other object.
- * A row that points to none of these is left out. Muted workspaces are left out.
+ * Which of them the mail names: a card marked `metadata.security` goes first and is never printed
+ * (the mail only says a security item needs the person). Then up to two cards created inside the
+ * look-back window ("new"), then up to two others in For You order ("waiting"). A card that headed
+ * the last mail and still says the same (same key, same fingerprint) is not shown again in full: it
+ * becomes one grey "same as yesterday" line. What headed the mail is kept in
+ * notification_preferences.lifecycle_sent under the key digest_headed (a JSON string), written when the mail is claimed.
  *
- * Nothing here reads message text. A chat row carries the chat's title and a count, never a message.
+ * Mentions: the person's own notifications (rows targeted at them) created inside the window and
+ * still unread, one line for the whole workspace. Identical rows (same sender, same text, same
+ * minute) count once, and an approval of a tool call reads as plain words, never the raw tool name.
+ * Muted workspaces are left out, and so is anything the person caused.
+ *
+ * Getting started: for a person's first 3 weeks in a workspace, up to 2 waiting chats that the
+ * Chief of Staff started (found by who started the chat, no marker) are lifted out of "new" and
+ * "waiting" into their own block, newest first. They are still counted once in `total`.
+ *
+ * Nothing here reads message text. A chat question is the chat's stored title (the ask, cut at 80
+ * characters), or "{agent} is waiting for your reply" when the title is empty, the generic
+ * "{agent} has a question", or holds an address, a link or 5 or more digits. The first words of a
+ * message are never a fallback. A card's answers are the labels the agent wrote on the card, not
+ * message text either.
  */
+import { createHash } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import {
 	actors,
@@ -32,92 +46,148 @@ import {
 	workspaces,
 } from '@maskin/db/schema'
 import { FOR_YOU_KIND } from '@maskin/shared'
-import { and, asc, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm'
+import { CHIEF_OF_STAFF_NAME } from '../lib/chief-of-staff'
 import { buildForYouItems } from '../lib/for-you-items'
 import { logger } from '../lib/logger'
+import { type AutoActionsBlock, loadAutoActions } from './briefing-auto-actions-data'
+import { type BriefingBlocks, loadBriefingBlocks } from './briefing-blocks-data'
 import { clipAtWord as clip } from './email-layout'
-import { hasReadThrough } from './notification-push'
 
-/** Most waiting items shown in the mail; the rest fold into one "N more waiting" link. */
-export const MAX_WAITING_ROWS = 3
-/** Most rows per Updates group; the rest fold into one "N more in Maskin" link. */
-export const MAX_GROUP_ROWS = 5
+/** Questions older than this are neither counted nor shown (CTO ruling, 24 Dec). */
+export const CAP_DAYS = 14
+/** Most "new since yesterday" cards named per workspace. */
+export const MAX_NEW_ROWS = 2
+/** Most "waiting on you" cards named per workspace. */
+export const MAX_WAITING_ROWS = 2
+/** Most "same as yesterday" lines per workspace. */
+export const MAX_SAME_ROWS = 2
+/** With more than one workspace in the mail, each shows this many cards in all. */
+export const MAX_ROWS_MULTI = 2
+/** Most workspace sections in one mail; the rest become one line. */
+export const MAX_SECTIONS = 5
+/** Most chats in the "Getting started" block, and how long a person counts as new (CTO ruling, 28 Dec). */
+export const MAX_GETTING_STARTED = 2
+export const GETTING_STARTED_DAYS = 21
+/** A chat's stored title is cut here (CTO ruling, 28 Dec). */
+export const CHAT_TITLE_MAX = 80
 const MAX_WORKSPACES = 25
 /** How many notification rows one person's digest reads at most; keeps a flooded inbox cheap. */
 const MAX_UPDATE_ROWS_READ = 300
 const MAX_QUESTION_ROWS_READ = 200
+/** A button carries the card's own answer only when it is this short. */
+const MAX_ANSWER_WORDS = 4
+const MAX_ANSWERS = 3
 /** The push category a flow's activity banner carries (the same string as flow-activity.ts, not imported: that file imports the email scheduler, which imports this one). */
 const FLOW_ACTIVITY_CATEGORY = 'flow_activity'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const DAY_MS = 86_400_000
 
-export type GroupKind = 'objects' | 'flows' | 'chats'
-
-export interface DigestWaitingRow {
-	workspaceId: string
-	title: string
-	/** What is asked, one line; null leaves it out. */
-	line: string | null
-	/** "Bet", "Task", "Chat" and so on. */
-	typeLabel: string
-	/** Colour key for the label: bet, task, flow, chat, insight or anything else. */
-	typeKind: string
-	/** When it was asked. */
-	at: Date
-	/** When the person must decide by, if the card says so. */
-	dueAt: Date | null
-	/** App path without host or query, like /<workspace>/objects/<id>. */
-	path: string
-	buttonLabel: 'Review' | 'Reply'
+export interface DigestAnswer {
+	/** The id the app reads from the link to mark that answer; same slug the web card uses. */
+	id: string
+	label: string
 }
 
-export interface DigestUpdateRow {
+/** One question that waits on the person: a card, or a chat where an agent asked something. */
+export interface DigestQuestion {
+	/** Stable across days: n:<notification id>, d:<comment id> or chat:<conversation id>. */
+	key: string
+	/** Short fingerprint of what the card says now; a changed card is not "the same as yesterday". */
+	sig: string
 	workspaceId: string
+	kind: 'card' | 'chat'
+	/** The card's headline, or a chat's stored title (cut at 80), or "{agent} is waiting for your reply". */
 	title: string
-	/** Who did what, without a time. The mail adds the time. */
-	line: string
+	/** Chats only: who asked, for the grey line under the ask. Left out when the row is generic. */
+	askedBy?: string
+	/** Chats only: the Chief of Staff started this chat. */
+	fromChief?: boolean
+	/** When it was raised: the row's creation time (re-ranking never moves it). */
 	at: Date
+	/** App path without host or query. */
+	path: string
+	/** The card's own answers when it has 1 to 3 of 4 words or fewer; empty means a plain button. */
+	answers: DigestAnswer[]
+	security: boolean
+}
+
+export interface DigestSameRow {
+	title: string
+	/** Whole days since it was raised, at least 1. */
+	days: number
 	path: string
 }
 
-export interface DigestGroup {
-	kind: GroupKind
-	/** Every row in the group, not only the shown ones. */
-	count: number
-	/** Newest first, at most MAX_GROUP_ROWS. */
-	rows: DigestUpdateRow[]
+/** Mentions of one workspace as the mail words them. */
+export interface DigestMentions {
+	/** "Approve 2 calendar changes", one per kind of tool. */
+	approvals: Array<{ count: number; what: string }>
+	/** Everything else, after the same-minute merge. */
+	other: number
+}
+
+export interface DigestSection {
+	workspaceId: string
+	workspaceName: string
+	/** Every question inside the cap, shown or not. */
+	total: number
+	/** Marked security cards (how many exist; the mail names none of them). */
+	securityCount: number
+	/** The oldest marked card's date, for "waiting since". */
+	securitySince: Date | null
+	/** Where the security button lands: the card itself when there is one, else the workspace. */
+	securityPath: string | null
+	/** Chats from the Chief of Staff in the person's first weeks, at most MAX_GETTING_STARTED. */
+	gettingStarted: DigestQuestion[]
+	/** New cards, at most MAX_NEW_ROWS. */
+	fresh: DigestQuestion[]
+	/** How many new cards there are in all. */
+	freshCount: number
+	waiting: DigestQuestion[]
+	same: DigestSameRow[]
+	/** What is left of `total` after the questions the mail names. */
+	more: number
+	mentions: DigestMentions | null
 }
 
 export interface DigestData {
-	/** Everything waiting on the person, shown or not. */
+	/** Workspaces with something to say, security first, then most waiting. At most MAX_SECTIONS. */
+	sections: DigestSection[]
+	/** Workspaces that had something to say but did not fit. */
+	hiddenSections: number
+	/** Questions inside the cap over all workspaces, shown or not. */
 	waitingCount: number
-	/** The top MAX_WAITING_ROWS, in For You order, then chat questions newest first. */
-	waiting: DigestWaitingRow[]
-	/** Only groups with at least one row, in the order Objects, Flows, Chats. */
-	groups: DigestGroup[]
-	/** Rows over all groups. */
-	updatesCount: number
-	/** Workspace the mail's own button opens: the first waiting item's, else the newest update's. */
+	securityCount: number
+	/** New cards over all workspaces (security cards are not counted). */
+	freshCount: number
+	/** Mentions over all workspaces, after the merge. A quiet day has none. */
+	mentionsCount: number
+	/** What headed this mail: written to email_last_headed when the mail is claimed. */
+	headed: Record<string, string>
+	/** The workspace the mail's main button opens. */
 	anchorWorkspaceId: string | null
+	/**
+	 * Only when no section exists but the Last 24 hours block has something: the workspace that block
+	 * was mostly read from, so the mail can name it and open it. Absent whenever a section exists.
+	 */
+	movedAnchor?: { workspaceId: string; workspaceName: string } | null
+	/** The "Last 24 hours" and "Goals" blocks. Absent or empty parts are left out of the mail. */
+	briefing?: BriefingBlocks
+	/** What agents did on their own in the last 24 hours. Owners and admins only; null leaves the block out. */
+	autoActions?: AutoActionsBlock | null
 }
 
 export interface LoadDigestInput {
 	actorId: string
 	mutedWorkspaceIds: string[]
 	now: Date
-	/** How far back Updates look. */
+	/** How far back "new" and mentions look: a day, or since the last mail for a weekly person. */
 	lookbackMs: number
-}
-
-const TYPE_LABELS: Record<string, string> = { loop: 'Flow' }
-
-/** "bet" becomes "Bet", a loop is a "Flow". */
-export function typeLabelOf(objectType: string | null | undefined): string {
-	if (!objectType) return 'Card'
-	return TYPE_LABELS[objectType] ?? `${objectType.charAt(0).toUpperCase()}${objectType.slice(1)}`
-}
-
-function typeKindOf(objectType: string | null | undefined): string {
-	return objectType === 'loop' ? 'flow' : (objectType ?? 'task')
+	/** What headed the last mail, as read for this person: question key to fingerprint. */
+	lastHeaded?: Record<string, string>
+	/** The person's IANA timezone, for the Monday sample of the auto-actions digest. */
+	timezone?: string | null
 }
 
 type Meta = Record<string, unknown>
@@ -127,99 +197,280 @@ function conversationIdOf(meta: Meta): string | null {
 	return typeof id === 'string' && UUID_RE.test(id) ? id : null
 }
 
-function newMessages(count: number): string {
-	return `${count} new ${count === 1 ? 'message' : 'messages'}`
+function fingerprint(text: string): string {
+	return createHash('sha1').update(text).digest('hex').slice(0, 8)
 }
 
-/** Who did what for an object row: "Strategist mentioned you", "Strategist: Bet succeeded". */
-function objectLine(args: {
-	sourceName: string
-	title: string
-	objectTitle: string | null
-	meta: Meta
-}): string {
-	const { sourceName, title, objectTitle, meta } = args
-	if (meta.source === 'comment_mention') return `${sourceName} mentioned you`
-	// Bet notifications are titled "Bet succeeded: <bet title>"; the row already shows the title.
-	const what =
-		objectTitle && title.endsWith(objectTitle)
-			? title.slice(0, title.length - objectTitle.length).replace(/[\s:–—-]+$/, '')
-			: title
-	return what ? `${sourceName}: ${clip(what, 60)}` : sourceName
+/**
+ * The same slug the web card derives from an option label ("7-day window" becomes 7_day_window),
+ * so a mail link can name the answer. Mirrors actionIdFromLabel in apps/web/src/lib/foryou-card-kind.ts.
+ */
+export function answerIdOf(label: string): string {
+	return (
+		label
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, '_')
+			.replace(/^_+|_+$/g, '') || 'option'
+	)
+}
+
+/** The card's own answers for the mail's buttons: 1 to 3 options, each 4 words or fewer, else none. */
+export function answersFor(options: ReadonlyArray<{ label: string }> | undefined): DigestAnswer[] {
+	if (!options || options.length < 1 || options.length > MAX_ANSWERS) return []
+	const fits = options.every((o) => {
+		const words = o.label.trim().split(/\s+/).filter(Boolean).length
+		return words >= 1 && words <= MAX_ANSWER_WORDS
+	})
+	return fits ? options.map((o) => ({ id: answerIdOf(o.label), label: o.label.trim() })) : []
+}
+
+/** A stored chat title that says nothing of its own, or may carry personal data. */
+const GENERIC_HAS_QUESTION = /^.{1,80}\s+has a question\.?$/i
+const HAS_ADDRESS = /\S+@\S+\.\S+/
+const HAS_LINK = /https?:\/\/|www\./i
+// 5 or more digits in a row, also when spaces, dots or dashes sit between them (a phone number).
+const HAS_DIGITS = /\d(?:[\s.-]?\d){4,}/
+
+/**
+ * The ask a chat row shows. The stored title, cut at 80 characters, unless it is empty, the
+ * generic "{agent} has a question", or holds an email address, a link or 5 or more digits: then
+ * "{agent} is waiting for your reply". Message text is never used.
+ */
+export function chatAsk(
+	storedTitle: string | null | undefined,
+	agentName: string | null | undefined,
+): { title: string; generic: boolean } {
+	const agent = agentName?.trim() || 'An agent'
+	const t = (storedTitle ?? '').replace(/\s+/g, ' ').trim()
+	const generic =
+		t === '' ||
+		GENERIC_HAS_QUESTION.test(t) ||
+		HAS_ADDRESS.test(t) ||
+		HAS_LINK.test(t) ||
+		HAS_DIGITS.test(t)
+	return generic
+		? { title: `${agent} is waiting for your reply`, generic: true }
+		: { title: clip(t, CHAT_TITLE_MAX), generic: false }
+}
+
+const TOOL_NOUNS: Record<string, string> = {
+	'google-calendar': 'calendar',
+	'google-drive': 'Drive',
+	'google-meet': 'Meet',
+	gmail: 'email',
+	slack: 'Slack',
+	linkedin: 'LinkedIn',
+	github: 'GitHub',
+}
+const TOOL_ACTIONS: Array<[RegExp, string]> = [
+	[/^(create|add|insert|publish|post|send)/, 'new items'],
+	[/^(update|edit|modify|move|rename|label|archive)/, 'changes'],
+	[/^(delete|remove|trash)/, 'removals'],
+]
+
+/**
+ * A raw tool name like google-calendar__update_event as plain words: "calendar changes". A name we
+ * cannot read becomes "tool requests", never the raw name.
+ */
+export function plainToolName(tool: string): string {
+	const [provider, action] = tool.split('__')
+	const noun = provider ? TOOL_NOUNS[provider.toLowerCase()] : undefined
+	const kind = action ? TOOL_ACTIONS.find(([re]) => re.test(action.toLowerCase()))?.[1] : undefined
+	if (noun && kind) return `${noun} ${kind}`
+	if (noun) return `${noun} requests`
+	return 'tool requests'
+}
+
+const APPROVAL_RE = /^approve\s+([a-z0-9_-]+__[a-z0-9_-]+)/i
+
+type MentionRow = { workspaceId: string; sourceKey: string; title: string; at: Date }
+
+/** Pure: the mentions line facts for one workspace. Same sender, same text, same minute counts once. */
+export function summariseMentions(rows: MentionRow[]): DigestMentions | null {
+	const seen = new Set<string>()
+	const approvals = new Map<string, number>()
+	let other = 0
+	for (const r of rows) {
+		const key = `${r.sourceKey}|${r.title}|${Math.floor(r.at.getTime() / 60_000)}`
+		if (seen.has(key)) continue
+		seen.add(key)
+		const tool = APPROVAL_RE.exec(r.title)?.[1]
+		if (tool) {
+			const what = plainToolName(tool)
+			approvals.set(what, (approvals.get(what) ?? 0) + 1)
+		} else {
+			other++
+		}
+	}
+	if (approvals.size === 0 && other === 0) return null
+	return {
+		approvals: [...approvals.entries()]
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([what, count]) => ({ what, count })),
+		other,
+	}
 }
 
 export async function loadDigest(db: Database, input: LoadDigestInput): Promise<DigestData> {
 	const { actorId, now } = input
+	const lastHeaded = input.lastHeaded ?? {}
 	const since = new Date(now.getTime() - input.lookbackMs)
+	const capSince = new Date(now.getTime() - CAP_DAYS * DAY_MS)
 	const muted = new Set(input.mutedWorkspaceIds)
 
 	const memberships = await db
-		.select({ id: workspaces.id })
+		.select({
+			id: workspaces.id,
+			name: workspaces.name,
+			joinedAt: workspaceMembers.joinedAt,
+			role: workspaceMembers.role,
+		})
 		.from(workspaceMembers)
 		.innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
 		.where(eq(workspaceMembers.actorId, actorId))
 		.orderBy(asc(workspaces.createdAt), asc(workspaces.id))
 		.limit(MAX_WORKSPACES)
 	const workspaceIds = memberships.map((w) => w.id)
-	if (workspaceIds.length === 0) {
-		return { waitingCount: 0, waiting: [], groups: [], updatesCount: 0, anchorWorkspaceId: null }
+	const empty: DigestData = {
+		sections: [],
+		hiddenSections: 0,
+		waitingCount: 0,
+		securityCount: 0,
+		freshCount: 0,
+		mentionsCount: 0,
+		headed: {},
+		anchorWorkspaceId: null,
 	}
+	if (workspaceIds.length === 0) return empty
 
-	// ── Needs you: cards, in the order the For You screen shows them ──
-	const cardRows: DigestWaitingRow[] = []
+	// ── Cards, in the order the For You screen shows them, inside the cap ──
+	const questionsByWorkspace = new Map<string, DigestQuestion[]>()
 	for (const workspaceId of workspaceIds) {
 		const items = await buildForYouItems(db, workspaceId, actorId)
+		// Curated cards carry the security mark on the notification row; read it for the whole batch.
+		const notificationIds = items.flatMap((i) => (i.notification_id ? [i.notification_id] : []))
+		const marked = new Set<string>()
+		if (notificationIds.length > 0) {
+			const rows = await db
+				.select({ id: notifications.id })
+				.from(notifications)
+				.where(
+					and(
+						inArray(notifications.id, notificationIds),
+						sql`${notifications.metadata}->>'security' = 'true'`,
+					),
+				)
+			for (const r of rows) marked.add(r.id)
+		}
+		const list: DigestQuestion[] = []
 		for (const item of [...items].sort((a, b) => a.rank - b.rank)) {
+			const at = new Date(item.created_at ?? now)
+			if (at < capSince) continue
 			const decision = item.latest_mention?.decision
-			cardRows.push({
+			list.push({
+				key: item.notification_id
+					? `n:${item.notification_id}`
+					: `d:${item.latest_mention?.event_id ?? item.entity_id ?? item.headline}`,
+				sig: fingerprint(item.headline),
 				workspaceId,
+				kind: 'card',
 				title: clip(item.headline, 90),
-				line: clipOrNull(item.rationale ?? decision?.summary ?? decision?.ask ?? null, 120),
-				typeLabel: typeLabelOf(item.object?.type),
-				typeKind: typeKindOf(item.object?.type),
-				at: new Date(item.created_at ?? now),
-				dueAt: item.due_at ? new Date(item.due_at) : null,
+				at,
 				path: item.entity_id ? `/${workspaceId}/objects/${item.entity_id}` : `/${workspaceId}`,
-				buttonLabel: 'Review',
+				answers: answersFor(decision?.options),
+				security: item.notification_id ? marked.has(item.notification_id) : false,
 			})
 		}
+		questionsByWorkspace.set(workspaceId, list)
 	}
 
-	// ── Needs you: chats where an agent asked and nobody has answered ──
+	// ── Chats where an agent asked and nobody has answered, inside the cap ──
+	// The row's ask is the chat's stored title (never message text). The Chief of Staff of each
+	// workspace is found by name, and a chat is "from the Chief of Staff" when it started it.
+	const chiefRows = await db
+		.select({ workspaceId: workspaceMembers.workspaceId, actorId: actors.id })
+		.from(workspaceMembers)
+		.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
+		.where(
+			and(
+				inArray(workspaceMembers.workspaceId, workspaceIds),
+				eq(actors.name, CHIEF_OF_STAFF_NAME),
+				eq(actors.type, 'agent'),
+			),
+		)
+	const chiefActors = new Map<string, Set<string>>()
+	for (const r of chiefRows) {
+		const set = chiefActors.get(r.workspaceId) ?? new Set<string>()
+		set.add(r.actorId)
+		chiefActors.set(r.workspaceId, set)
+	}
 	const questionRows = await db
-		.select()
+		.select({
+			n: notifications,
+			sourceName: actors.name,
+			chatTitle: conversations.title,
+			chatStarter: conversations.createdBy,
+		})
 		.from(notifications)
+		.leftJoin(actors, eq(actors.id, notifications.sourceActorId))
+		.leftJoin(
+			conversations,
+			and(
+				sql`${conversations.id}::text = ${notifications.metadata}->>'conversation_id'`,
+				isNull(conversations.deletedAt),
+			),
+		)
 		.where(
 			and(
 				eq(notifications.targetActorId, actorId),
 				inArray(notifications.workspaceId, workspaceIds),
 				eq(notifications.type, 'needs_input'),
 				inArray(notifications.status, ['pending', 'seen']),
+				gt(notifications.createdAt, capSince),
 				sql`${notifications.metadata}->>'push_category' = 'needs_you'`,
 				sql`${notifications.metadata}->>'conversation_id' IS NOT NULL`,
 			),
 		)
 		.orderBy(desc(notifications.createdAt))
 		.limit(MAX_QUESTION_ROWS_READ)
-	const questionIds = new Set(questionRows.map((n) => n.id))
+	const questionIds = new Set(questionRows.map((r) => r.n.id))
+	const chatSeen = new Set<string>()
+	for (const { n, sourceName, chatTitle, chatStarter } of questionRows) {
+		const conversationId = conversationIdOf((n.metadata ?? {}) as Meta)
+		if (!conversationId || chatSeen.has(conversationId)) continue
+		chatSeen.add(conversationId)
+		const list = questionsByWorkspace.get(n.workspaceId) ?? []
+		const ask = chatAsk(chatTitle, sourceName)
+		list.push({
+			key: `chat:${conversationId}`,
+			sig: fingerprint(ask.title),
+			workspaceId: n.workspaceId,
+			kind: 'chat',
+			title: ask.title,
+			askedBy: ask.generic ? undefined : sourceName?.trim() || 'An agent',
+			fromChief: chatStarter ? (chiefActors.get(n.workspaceId)?.has(chatStarter) ?? false) : false,
+			at: n.createdAt ?? now,
+			path: `/${n.workspaceId}/chats/${conversationId}`,
+			answers: [],
+			security: false,
+		})
+		questionsByWorkspace.set(n.workspaceId, list)
+	}
 
-	// ── Updates: unread notifications inside the window ──
-	const updateWorkspaceIds = workspaceIds.filter((id) => !muted.has(id))
-	const candidates = updateWorkspaceIds.length
+	// ── Mentions: unread notifications inside the window, one line a workspace ──
+	const mentionWorkspaceIds = workspaceIds.filter((id) => !muted.has(id))
+	const candidates = mentionWorkspaceIds.length
 		? await db
 				.select({
 					n: notifications,
-					objectTitle: objects.title,
 					objectType: objects.type,
-					sourceName: actors.name,
 				})
 				.from(notifications)
 				.leftJoin(objects, eq(objects.id, notifications.objectId))
-				.innerJoin(actors, eq(actors.id, notifications.sourceActorId))
 				.where(
 					and(
 						eq(notifications.targetActorId, actorId),
-						inArray(notifications.workspaceId, updateWorkspaceIds),
+						inArray(notifications.workspaceId, mentionWorkspaceIds),
 						gt(notifications.createdAt, since),
 						ne(notifications.sourceActorId, actorId),
 						sql`(${notifications.status} = 'pending' OR (${notifications.status} = 'seen' AND ${notifications.metadata}->>'push_only' = 'true'))`,
@@ -229,145 +480,149 @@ export async function loadDigest(db: Database, input: LoadDigestInput): Promise<
 				.orderBy(desc(notifications.createdAt))
 				.limit(MAX_UPDATE_ROWS_READ)
 		: []
-
-	// Chats: every unread row of a conversation, waiting questions and plain replies together.
-	type ChatAcc = { workspaceId: string; count: number; latest: Date; fallbackTitle: string }
-	const chatWaiting = new Map<string, ChatAcc>()
-	const chatUpdates = new Map<string, ChatAcc>()
-	const bump = (map: Map<string, ChatAcc>, key: string, n: typeof notifications.$inferSelect) => {
-		const at = n.createdAt ?? now
-		const acc = map.get(key)
-		if (!acc) {
-			map.set(key, { workspaceId: n.workspaceId, count: 1, latest: at, fallbackTitle: n.title })
-		} else {
-			acc.count++
-			if (at > acc.latest) {
-				acc.latest = at
-				acc.fallbackTitle = n.title
-			}
-		}
-	}
-	for (const n of questionRows) {
-		const conversationId = conversationIdOf((n.metadata ?? {}) as Meta)
-		if (conversationId) bump(chatWaiting, conversationId, n)
-	}
-
-	const objectRows: DigestUpdateRow[] = []
-	type FlowAcc = { workspaceId: string; title: string; count: number; latest: Date }
-	const flowRows = new Map<string, FlowAcc>()
-	for (const { n, objectTitle, objectType, sourceName } of candidates) {
+	const mentionRowsByWorkspace = new Map<string, MentionRow[]>()
+	for (const { n, objectType } of candidates) {
 		if (questionIds.has(n.id)) continue
 		const meta = (n.metadata ?? {}) as Meta
-		const at = n.createdAt ?? now
-		const conversationId = conversationIdOf(meta)
-		if (conversationId) {
-			if (await hasReadThrough(db, actorId, meta)) continue
-			// A chat that is waiting is in Needs you; its unread replies only add to that count.
-			bump(chatWaiting.has(conversationId) ? chatWaiting : chatUpdates, conversationId, n)
-			continue
-		}
-		// A push-only row with no chat is a flow's activity banner; any other one is not an update.
+		// A chat reply or a flow's activity banner is not a mention, and neither is a row with no object.
+		if (conversationIdOf(meta)) continue
 		if (meta.push_only === true && meta.push_category !== FLOW_ACTIVITY_CATEGORY) continue
-		if (!n.objectId) continue
-		if (objectType === 'loop') {
-			const acc = flowRows.get(n.objectId)
-			if (acc) {
-				acc.count++
-				if (at > acc.latest) acc.latest = at
-			} else {
-				flowRows.set(n.objectId, {
-					workspaceId: n.workspaceId,
-					title: objectTitle ?? n.title,
-					count: 1,
-					latest: at,
-				})
-			}
-			continue
-		}
-		objectRows.push({
+		if (!n.objectId || objectType === 'loop') continue
+		const rows = mentionRowsByWorkspace.get(n.workspaceId) ?? []
+		rows.push({
 			workspaceId: n.workspaceId,
-			title: clip(objectTitle ?? n.title, 80),
-			line: objectLine({ sourceName, title: n.title, objectTitle, meta }),
-			at,
-			path: `/${n.workspaceId}/objects/${n.objectId}`,
+			sourceKey: n.sourceActorId ?? '',
+			title: n.title,
+			at: n.createdAt ?? now,
 		})
+		mentionRowsByWorkspace.set(n.workspaceId, rows)
 	}
 
-	// Chat titles for both lists in one read.
-	const chatIds = [...chatWaiting.keys(), ...chatUpdates.keys()]
-	const titleById = new Map<string, string>()
-	if (chatIds.length > 0) {
-		try {
-			const rows = await db
-				.select({ id: conversations.id, title: conversations.title })
-				.from(conversations)
-				.where(inArray(conversations.id, chatIds))
-			for (const r of rows) titleById.set(r.id, r.title)
-		} catch (err) {
-			// The names are a nicety: fall back to the notification's own title.
-			logger.warn('Digest chat titles failed', { actorId, error: String(err) })
+	// ── One section per workspace that has something to say ──
+	type Raw = {
+		id: string
+		name: string
+		questions: DigestQuestion[]
+		mentions: DigestMentions | null
+		joinedAt: Date | null
+	}
+	const raws: Raw[] = memberships.flatMap((w) => {
+		const questions = questionsByWorkspace.get(w.id) ?? []
+		const mentions = summariseMentions(mentionRowsByWorkspace.get(w.id) ?? [])
+		return questions.length > 0 || mentions
+			? [{ id: w.id, name: w.name, questions, mentions, joinedAt: w.joinedAt }]
+			: []
+	})
+	const multi = raws.length > 1
+
+	const shaped = raws.map((raw) => {
+		const security = raw.questions.filter((q) => q.security)
+		const notSecurity = raw.questions.filter((q) => !q.security)
+		// A person's first 3 weeks in the workspace: their Chief of Staff's waiting chats get their own block.
+		const isFirstWeeks =
+			raw.joinedAt !== null &&
+			now.getTime() - raw.joinedAt.getTime() < GETTING_STARTED_DAYS * DAY_MS
+		const gettingStarted = isFirstWeeks
+			? notSecurity
+					.filter((q) => q.kind === 'chat' && q.fromChief)
+					.sort((a, b) => b.at.getTime() - a.at.getTime())
+					.slice(0, MAX_GETTING_STARTED)
+			: []
+		const startedSet = new Set(gettingStarted.map((q) => q.key))
+		const rest = notSecurity.filter((q) => !startedSet.has(q.key))
+		const isNew = (q: DigestQuestion) => q.at >= since
+		const isSame = (q: DigestQuestion) => !isNew(q) && lastHeaded[q.key] === q.sig
+		const allFresh = rest.filter(isNew)
+		const sameAll = rest.filter(isSame)
+		const room = multi ? Math.max(MAX_ROWS_MULTI - gettingStarted.length, 0) : MAX_NEW_ROWS
+		const fresh = allFresh.slice(0, Math.min(MAX_NEW_ROWS, room))
+		const maxWaiting = multi ? Math.max(room - fresh.length, 0) : MAX_WAITING_ROWS
+		const freshSet = new Set(fresh.map((q) => q.key))
+		const sameSet = new Set(sameAll.map((q) => q.key))
+		const waiting = rest
+			.filter((q) => !freshSet.has(q.key) && !sameSet.has(q.key))
+			.slice(0, maxWaiting)
+		const sameShown = sameAll.slice(0, multi ? 1 : MAX_SAME_ROWS)
+		const named =
+			security.length + gettingStarted.length + fresh.length + waiting.length + sameShown.length
+		const oldestSecurity = [...security].sort((a, b) => a.at.getTime() - b.at.getTime())[0]
+		const section: DigestSection = {
+			workspaceId: raw.id,
+			workspaceName: raw.name,
+			total: raw.questions.length,
+			securityCount: security.length,
+			securitySince: oldestSecurity?.at ?? null,
+			securityPath: security.length === 1 ? (security[0]?.path ?? null) : null,
+			gettingStarted,
+			fresh,
+			freshCount: allFresh.length,
+			waiting,
+			same: sameShown.map((q) => ({
+				title: q.title,
+				days: Math.max(Math.floor((now.getTime() - q.at.getTime()) / DAY_MS), 1),
+				path: q.path,
+			})),
+			more: Math.max(raw.questions.length - named, 0),
+			mentions: raw.mentions,
 		}
-	}
-	const chatTitle = (id: string, acc: ChatAcc) =>
-		clip(titleById.get(id) || acc.fallbackTitle || 'Chat', 80)
+		const headed = [...fresh, ...waiting, ...sameShown]
+		return { section, headed }
+	})
 
-	const chatQuestionRows: DigestWaitingRow[] = [...chatWaiting.entries()]
-		.sort(([, a], [, b]) => b.latest.getTime() - a.latest.getTime())
-		.map(([id, acc]) => ({
-			workspaceId: acc.workspaceId,
-			title: chatTitle(id, acc),
-			line: newMessages(acc.count),
-			typeLabel: 'Chat',
-			typeKind: 'chat',
-			at: acc.latest,
-			dueAt: null,
-			path: `/${acc.workspaceId}/chats/${id}`,
-			buttonLabel: 'Reply' as const,
-		}))
-
-	const flows: DigestUpdateRow[] = [...flowRows.entries()].map(([id, acc]) => ({
-		workspaceId: acc.workspaceId,
-		title: clip(acc.title, 80),
-		line: acc.count === 1 ? 'Finished a run' : `Finished ${acc.count} runs`,
-		at: acc.latest,
-		path: `/${acc.workspaceId}/loops/${id}`,
-	}))
-	const chats: DigestUpdateRow[] = [...chatUpdates.entries()].map(([id, acc]) => ({
-		workspaceId: acc.workspaceId,
-		title: chatTitle(id, acc),
-		line: newMessages(acc.count),
-		at: acc.latest,
-		path: `/${acc.workspaceId}/chats/${id}`,
-	}))
-
-	const newestFirst = (a: DigestUpdateRow, b: DigestUpdateRow) => b.at.getTime() - a.at.getTime()
-	const groups: DigestGroup[] = (
-		[
-			['objects', objectRows],
-			['flows', flows],
-			['chats', chats],
-		] as const
+	// Security first, then the most waiting; workspace order keeps ties stable.
+	shaped.sort(
+		(a, b) =>
+			Number(b.section.securityCount > 0) - Number(a.section.securityCount > 0) ||
+			b.section.total - a.section.total,
 	)
-		.filter(([, rows]) => rows.length > 0)
-		.map(([kind, rows]) => ({
-			kind,
-			count: rows.length,
-			rows: [...rows].sort(newestFirst).slice(0, MAX_GROUP_ROWS),
-		}))
+	const shown = shaped.slice(0, MAX_SECTIONS)
+	const headed: Record<string, string> = {}
+	for (const { headed: list } of shown) for (const q of list) headed[q.key] = q.sig
+	const sections = shown.map((s) => s.section)
 
-	const allWaiting = [...cardRows, ...chatQuestionRows]
-	const newestUpdate = groups.flatMap((g) => g.rows).sort(newestFirst)[0]
+	const mentionCount = (m: DigestMentions | null) =>
+		m ? m.other + m.approvals.reduce((sum, a) => sum + a.count, 0) : 0
+	// Last 24 hours and Goals: counts and rules only, over the workspaces the person has not muted.
+	const briefing = await loadBriefingBlocks(db, {
+		actorId,
+		workspaceIds: mentionWorkspaceIds,
+		now,
+		since,
+	}).catch((err) => {
+		// The blocks are an extra: a failed read leaves them out and the mail still goes.
+		logger.warn('Digest briefing blocks failed', { actorId, error: String(err) })
+		return { lastDay: null, goals: [] } satisfies BriefingBlocks
+	})
+
+	// What agents did on their own: workspace-wide rows, so owners and admins only.
+	const autoActions = await loadAutoActions(db, {
+		workspaces: memberships.filter((w) => !muted.has(w.id)),
+		now,
+		timezone: input.timezone ?? null,
+	}).catch((err) => {
+		logger.warn('Digest auto-actions block failed', { actorId, error: String(err) })
+		return null
+	})
+
+	// Nothing waits and no mention, but agents moved work: the mail still goes, naming the busiest workspace.
+	const movedWorkspaceId = briefing.lastDay?.anchorWorkspaceId ?? null
+	const movedName = memberships.find((w) => w.id === movedWorkspaceId)?.name
+	const movedAnchor =
+		sections.length === 0 && movedWorkspaceId && movedName
+			? { workspaceId: movedWorkspaceId, workspaceName: movedName }
+			: null
+
 	return {
-		waitingCount: allWaiting.length,
-		waiting: allWaiting.slice(0, MAX_WAITING_ROWS),
-		groups,
-		updatesCount: groups.reduce((sum, g) => sum + g.count, 0),
-		anchorWorkspaceId: allWaiting[0]?.workspaceId ?? newestUpdate?.workspaceId ?? null,
+		sections,
+		hiddenSections: shaped.length - shown.length,
+		waitingCount: shaped.reduce((sum, s) => sum + s.section.total, 0),
+		securityCount: shaped.reduce((sum, s) => sum + s.section.securityCount, 0),
+		freshCount: shaped.reduce((sum, s) => sum + s.section.freshCount, 0),
+		mentionsCount: shaped.reduce((sum, s) => sum + mentionCount(s.section.mentions), 0),
+		headed,
+		anchorWorkspaceId: sections[0]?.workspaceId ?? movedAnchor?.workspaceId ?? null,
+		movedAnchor,
+		briefing,
+		autoActions,
 	}
-}
-
-function clipOrNull(text: string | null, max: number): string | null {
-	if (!text) return null
-	const clipped = clip(text, max)
-	return clipped || null
 }

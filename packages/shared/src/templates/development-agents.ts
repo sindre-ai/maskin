@@ -23,6 +23,13 @@ export interface SeedSkill {
 	 * skill for any agent that has access to that integration, without it being attached to the agent.
 	 */
 	integration?: string
+	/**
+	 * Names a saved key, saved login or custom tool server may carry to count as this integration.
+	 * Those have no provider key (a saved key is stored as "custom", a login as "login"), so the
+	 * skill is matched on the credential's name instead. The integration key itself always counts.
+	 * Compared without case, spaces, punctuation or a trailing "(...)" part.
+	 */
+	credentialNames?: string[]
 }
 
 export interface SeedAgent {

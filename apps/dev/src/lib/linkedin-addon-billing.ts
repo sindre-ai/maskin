@@ -3,10 +3,7 @@ import { workspaces } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import type Stripe from 'stripe'
 import { isEnterprise } from './enterprise'
-import {
-	LINKEDIN_IDENTITY_UNIT_PRICE_USD_CENTS,
-	getConnectedLinkedInIdentityCount,
-} from './linkedin-addon'
+import { getConnectedLinkedInIdentityCount } from './linkedin-addon'
 import { logger } from './logger'
 import {
 	type StripeEnv,
@@ -23,7 +20,7 @@ import {
  * that may have no subscription at all:
  *
  *   pro / team — a subscription ITEM on the existing plan subscription, so
- *     the $49/identity line lands on the same invoice, on the same
+ *     the per-identity line lands on the same invoice, on the same
  *     anniversary, as the plan. This is the common case.
  *   trial — its own single-line subscription, created by its own Checkout
  *     (there is no plan subscription to hang an item on).
@@ -240,6 +237,3 @@ export async function startLinkedInAddonCheckout(
 		return null
 	}
 }
-
-/** Re-exported so the plan surface and the disclosure copy read one constant. */
-export { LINKEDIN_IDENTITY_UNIT_PRICE_USD_CENTS }

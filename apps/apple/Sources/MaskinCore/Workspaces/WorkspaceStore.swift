@@ -15,10 +15,12 @@ public struct WorkspaceSummary: Identifiable, Sendable, Equatable, Codable {
 	/// person's name and email. The server's defaults are on and off.
 	public var shareUsage: Bool
 	public var anonymize: Bool
+	/// The actor who holds billing; nil when the server sent none.
+	public var billingOwnerId: String?
 
 	public init(
 		id: String, name: String, role: String, memberCount: Int, isDefault: Bool = false,
-		shareUsage: Bool = true, anonymize: Bool = false
+		shareUsage: Bool = true, anonymize: Bool = false, billingOwnerId: String? = nil
 	) {
 		self.id = id
 		self.name = name
@@ -27,6 +29,7 @@ public struct WorkspaceSummary: Identifiable, Sendable, Equatable, Codable {
 		self.isDefault = isDefault
 		self.shareUsage = shareUsage
 		self.anonymize = anonymize
+		self.billingOwnerId = billingOwnerId
 	}
 
 	/// Lists cached before these fields existed still decode.
@@ -39,6 +42,7 @@ public struct WorkspaceSummary: Identifiable, Sendable, Equatable, Codable {
 		isDefault = try c.decodeIfPresent(Bool.self, forKey: .isDefault) ?? false
 		shareUsage = try c.decodeIfPresent(Bool.self, forKey: .shareUsage) ?? true
 		anonymize = try c.decodeIfPresent(Bool.self, forKey: .anonymize) ?? false
+		billingOwnerId = try c.decodeIfPresent(String.self, forKey: .billingOwnerId)
 	}
 }
 
@@ -75,7 +79,8 @@ public struct APIWorkspaceSource: WorkspaceListing {
 				return WorkspaceSummary(
 					id: $0.id, name: $0.name, role: $0.role, memberCount: $0.memberCount,
 					isDefault: $0.isDefault, shareUsage: privacy?["share_usage"] as? Bool ?? true,
-					anonymize: privacy?["anonymize_workspace"] as? Bool ?? false)
+					anonymize: privacy?["anonymize_workspace"] as? Bool ?? false,
+					billingOwnerId: $0.billingOwnerId)
 			}
 		default:
 			throw WorkspaceListingError("Couldn't load workspaces.")

@@ -35,6 +35,7 @@ import {
 } from '../lib/analytics/integration-events'
 import { trackSlackMentionReceived } from '../lib/analytics/loop-events'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
+import { trackResendInboundSessionStarted } from '../lib/analytics/resend-events'
 import { markSlackMention } from '../lib/analytics/slack-attribution'
 import { decrypt, encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
@@ -4015,6 +4016,12 @@ webhookApp.post('/resend/:token', async (c) => {
 				email_id: emailId,
 				workspace_id: integration.workspaceId,
 			})
+			void trackResendInboundSessionStarted({
+				workspaceId: integration.workspaceId,
+				integrationId: integration.id,
+				bodyPresent: 'unknown',
+				duplicate: true,
+			})
 			return c.json({ ok: true, skipped: true })
 		}
 		claimRowId = rows[0]?.id ?? null
@@ -4083,6 +4090,12 @@ webhookApp.post('/resend/:token', async (c) => {
 				})
 			}
 		}
+		void trackResendInboundSessionStarted({
+			workspaceId: integration.workspaceId,
+			integrationId: integration.id,
+			bodyPresent: 'no',
+			duplicate: false,
+		})
 		return c.json({ ok: true, skipped: 'empty_body' })
 	}
 
@@ -4104,6 +4117,12 @@ webhookApp.post('/resend/:token', async (c) => {
 			workspace_id: integration.workspaceId,
 			email_id: emailId,
 			entity_type: 'resend.email',
+		})
+		void trackResendInboundSessionStarted({
+			workspaceId: integration.workspaceId,
+			integrationId: integration.id,
+			bodyPresent: 'yes',
+			duplicate: false,
 		})
 		return c.json({ ok: true })
 	} catch (err) {

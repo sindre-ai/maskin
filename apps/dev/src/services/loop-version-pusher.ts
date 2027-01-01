@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Database } from '@maskin/db'
 import {
-	events,
 	actors,
 	agentFiles,
 	agentSkills,
@@ -28,6 +27,8 @@ import {
 } from '@maskin/db/schema'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, inArray, ne, or, sql } from 'drizzle-orm'
+import { type PromptGuardCtx, guardSystemPromptWrite } from '../lib/actor-prompt-guard'
+import { clearRemovedDrivers } from '../lib/clear-removed-drivers'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
 import { loopIdentityPatch } from '../lib/marketplace-loops/loop-identity'
@@ -93,6 +94,9 @@ interface InstalledRow {
 	sourceItemId: string | null
 	type: ItemType
 	snapshot: Record<string, unknown>
+	// Actor rows only: the live actors.systemPrompt, which the prompt guard compares against
+	// (the snapshot is the last installed copy and misses an owner's later edit).
+	systemPrompt?: string | null
 }
 
 /**
@@ -396,7 +400,16 @@ export class LoopVersionPusher {
 						case 'actor':
 							await tx
 								.update(actors)
-								.set({ ...buildActorUpdate(rewritten), metadata, updatedAt: new Date() })
+								.set({
+									...buildActorUpdate(existing.systemPrompt ?? null, rewritten, {
+										writePath: 'loop_version_pusher_locked_install',
+										writerActorId: createdBy ?? undefined,
+										actorId: existing.id,
+										workspaceId: install.workspaceId,
+									}),
+									metadata,
+									updatedAt: new Date(),
+								})
 								.where(eq(actors.id, existing.id))
 							break
 						case 'trigger':
@@ -453,7 +466,16 @@ export class LoopVersionPusher {
 								// phantom add — the next tick diffs this row as owned.
 								await tx
 									.update(actors)
-									.set({ ...buildActorUpdate(rewritten), metadata, updatedAt: new Date() })
+									.set({
+										...buildActorUpdate(existing.systemPrompt, rewritten, {
+											writePath: 'loop_version_pusher_dedup',
+											writerActorId: createdBy ?? undefined,
+											actorId: existing.id,
+											workspaceId: install.workspaceId,
+										}),
+										metadata,
+										updatedAt: new Date(),
+									})
 									.where(eq(actors.id, existing.id))
 								newId = existing.id
 								wasReused = true
@@ -723,7 +745,6 @@ export class LoopVersionPusher {
 							inArray(notifications.targetActorId, removedActorIds),
 						),
 					)
-				await tx.delete(events).where(inArray(events.actorId, removedActorIds))
 				await tx.delete(relationships).where(inArray(relationships.createdBy, removedActorIds))
 				await tx.delete(subscriptions).where(inArray(subscriptions.actorId, removedActorIds))
 				await tx.delete(readState).where(inArray(readState.actorId, removedActorIds))
@@ -740,10 +761,11 @@ export class LoopVersionPusher {
 				await tx
 					.delete(orphanThreadDetections)
 					.where(inArray(orphanThreadDetections.expectedReplyActorId, removedActorIds))
-				await tx
-					.update(objects)
-					.set({ driver: null })
-					.where(inArray(objects.driver, removedActorIds))
+				await clearRemovedDrivers(tx, {
+					removedActorIds,
+					byActorId: createdBy,
+					reason: 'flow_update_removed_agent',
+				})
 				await tx
 					.update(objects)
 					.set({ createdBy })
@@ -1002,11 +1024,11 @@ export class LoopVersionPusher {
 		const out: InstalledRow[] = []
 
 		const actorRows = await this.db
-			.select({ id: actors.id, metadata: actors.metadata })
+			.select({ id: actors.id, metadata: actors.metadata, systemPrompt: actors.systemPrompt })
 			.from(actors)
 			.where(sql`${actors.metadata}->>'installed_loop_id' = ${installId}`)
 		for (const r of actorRows) {
-			out.push(toInstalledRow(r.id, 'actor', r.metadata))
+			out.push({ ...toInstalledRow(r.id, 'actor', r.metadata), systemPrompt: r.systemPrompt })
 		}
 
 		const triggerRows = await this.db
@@ -1143,11 +1165,22 @@ export function snapshotsEqual(a: unknown, b: unknown): boolean {
 	return canonicalJson(a) === canonicalJson(b)
 }
 
-function buildActorUpdate(snapshot: Record<string, unknown>): Partial<typeof actors.$inferInsert> {
+// The catalog copy must never empty an agent's saved prompt. When the guard blocks the prompt, the
+// update leaves systemPrompt out and every other field still writes, so the install still advances.
+function buildActorUpdate(
+	currentSystemPrompt: string | null,
+	snapshot: Record<string, unknown>,
+	ctx: PromptGuardCtx,
+): Partial<typeof actors.$inferInsert> {
+	const attemptedPrompt =
+		(snapshot.systemPrompt as string | null | undefined) ??
+		(snapshot.system_prompt as string | null | undefined) ??
+		null
+	const promptGuard = guardSystemPromptWrite(currentSystemPrompt, attemptedPrompt, ctx)
 	return {
 		name: (snapshot.name as string) ?? 'Untitled agent',
 		description: (snapshot.description as string) ?? null,
-		systemPrompt: (snapshot.systemPrompt as string) ?? (snapshot.system_prompt as string) ?? null,
+		...(promptGuard.ok && { systemPrompt: attemptedPrompt }),
 		llmProvider: (snapshot.llmProvider as string) ?? (snapshot.llm_provider as string) ?? null,
 		...mergeLlmConfig(snapshot),
 		// Same handling as buildActorInsert — see its comment.
@@ -1173,7 +1206,11 @@ function mergeLlmConfig(snapshot: Record<string, unknown>): Partial<typeof actor
 	}
 }
 
-function buildTriggerUpdate(
+// `enabled` and the dedup settings (dedup_scope, stale_after_ms, wait_for_blockers,
+// backfill_policy, concurrency) are deliberately left out: the workspace owns them after
+// install, so a template push must neither switch a trigger back on nor reset its dedup
+// settings. The insert path (buildTriggerInsert) still sets the initial `enabled`.
+export function buildTriggerUpdate(
 	snapshot: Record<string, unknown>,
 ): Partial<typeof triggers.$inferInsert> {
 	return {
@@ -1182,7 +1219,6 @@ function buildTriggerUpdate(
 		config: (snapshot.config as Record<string, unknown>) ?? {},
 		actionPrompt: (snapshot.actionPrompt as string) ?? (snapshot.action_prompt as string) ?? '',
 		targetActorId: (snapshot.targetActorId as string) ?? (snapshot.target_actor_id as string) ?? '',
-		enabled: typeof snapshot.enabled === 'boolean' ? snapshot.enabled : true,
 	}
 }
 

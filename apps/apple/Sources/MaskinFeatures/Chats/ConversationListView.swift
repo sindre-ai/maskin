@@ -45,6 +45,8 @@ struct ConversationListView: View {
 	@State private var undoOffer: UndoOffer?
 	@State private var expandedPeople: Set<String> = []
 	@State private var expandedSections: Set<String> = []
+	/// Sections folded behind their header's chevron (Pinned and Today), by group id.
+	@State private var foldedGroups: Set<String> = []
 	@State private var menuTarget: TeamRowMenuTarget?
 	@State private var deleteTarget: DeleteTarget?
 
@@ -311,7 +313,7 @@ struct ConversationListView: View {
 			($0.activityDate ?? .distantPast) > ($1.activityDate ?? .distantPast)
 		}
 		ForEach(rows) { c in
-			ChatListRowV2(conversation: c, currentActorID: currentActorID, now: now)
+			ChatListRowV2(conversation: c, currentActorID: currentActorID, now: now, showsTime: true)
 				.rowChrome()
 				.tag(c.id)
 		}
@@ -337,12 +339,23 @@ struct ConversationListView: View {
 			ChatListSkeleton().plainRow()
 		}
 		ForEach(groups) { group in
+			let folded = foldedGroups.contains(group.id)
 			Section {
-				ForEach(group.items) { c in
-					v2Row(c, isLast: c.id == groups.last?.items.last?.id, now: now)
+				if !folded {
+					ForEach(group.items) { c in
+						v2Row(c, isLast: c.id == groups.last?.items.last?.id, now: now)
+					}
 				}
 			} header: {
-				if !group.label.isEmpty { ChatListGroupHeader(label: group.label) }
+				if !group.label.isEmpty {
+					ChatListGroupHeader(
+						label: group.label, folds: ChatListLayout.isCollapsible(group), folded: folded
+					) {
+						withAnimation(MaskinMotion.standard) {
+							if folded { foldedGroups.remove(group.id) } else { foldedGroups.insert(group.id) }
+						}
+					}
+				}
 			}
 		}
 		if groups.isEmpty, store.phase == .loaded {
@@ -353,8 +366,9 @@ struct ConversationListView: View {
 	private func v2Row(_ c: ConversationSummary, isLast: Bool, now: Date) -> some View {
 		ChatListRowV2(
 			conversation: c, currentActorID: currentActorID, now: now,
-			threadUnread: store.threadUnreadByChat[c.id] ?? 0)
+			threadUnread: store.threadUnreadByChat[c.id] ?? 0, showsTime: store.listGroupBy != .date)
 			.rowChrome()
+			.listRowBackground(selectedPill(c.id))
 			.tag(c.id)
 			// Swipe right: Retry on a chat that stopped.
 			.swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -402,6 +416,18 @@ struct ConversationListView: View {
 				}
 			}
 			.onAppear { if isLast { Task { await store.loadMore() } } }
+	}
+
+	/// The open chat on the iPad is a rounded filled pill. An outline is for keyboard focus only.
+	@ViewBuilder
+	private func selectedPill(_ id: String) -> some View {
+		if ShellIdiom.isPad, selection == id, !picking.isActive {
+			RoundedRectangle(cornerRadius: MaskinRadius.card, style: .continuous)
+				.fill(MaskinSurface.fill)
+				.padding(.horizontal, MaskinSpace.s4)
+		} else {
+			Color.clear
+		}
 	}
 
 	/// Archive: the existing archive (still tracked as done, so past counts line up). The toast offers Undo for six seconds.
@@ -768,12 +794,12 @@ struct ChatsDisplaySheet: View {
 	var body: some View {
 		if chatListV2 {
 			DisplaySheet(canReset: store.listGroupBy != .date, onReset: { store.listGroupBy = .date }) {
-				DisplaySection(title: "Grouping", showsDivider: false) {
+				DisplaySection(showsDivider: false) {
 					DisplayChoice(
 						label: "Group by", options: ChatListGroupBy.allCases.map { ($0, $0.label) },
 						selection: $store.listGroupBy)
 				}
-				DisplaySection(title: "Filters") {
+				DisplaySection() {
 					DisplayChoice(
 						label: "Chats", options: [(false, "Active"), (true, "Archived")],
 						selection: $store.showsArchivedList)
@@ -786,7 +812,7 @@ struct ChatsDisplaySheet: View {
 
 	private var legacySheet: some View {
 		DisplaySheet(canReset: store.displayOptions.isCustomised, onReset: { store.displayOptions = .default }) {
-			DisplaySection(title: "Grouping", showsDivider: false) {
+			DisplaySection(showsDivider: false) {
 				DisplayChoice(
 					label: "Group by", options: [(true, "Sections"), (false, "None")],
 					selection: $store.displayOptions.isSectioned)
@@ -797,7 +823,7 @@ struct ChatsDisplaySheet: View {
 						selection: $store.displayOptions.grouping)
 				}
 			}
-			DisplaySection(title: "Filters") {
+			DisplaySection() {
 				DisplayChoice(
 					label: "Chats", options: [(false, "Active"), (true, "Archived")],
 					selection: $store.showsArchivedList)
@@ -808,7 +834,7 @@ struct ChatsDisplaySheet: View {
 					label: "Quick filters", options: [(false, "Hide"), (true, "Show")],
 					selection: $store.displayOptions.showsFilterChips)
 			}
-			DisplaySection(title: "Properties") {
+			DisplaySection() {
 				DisplayToggles(
 					label: "Show",
 					items: [

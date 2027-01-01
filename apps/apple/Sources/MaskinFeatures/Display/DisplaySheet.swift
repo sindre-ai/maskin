@@ -3,9 +3,9 @@ import MaskinUI
 import SwiftUI
 
 /// The one Display sheet Items, Flows, Chats and Agents share (handoff v15, item 2): a title with
-/// Reset in the header, then sections (ORDERING, GROUPING, FILTERS, PROPERTIES) of labelled chip
-/// rows. Chips, not segments. The content scrolls inside the sheet; a screen fills it with
-/// `DisplaySection`s and passes whether anything is off its default so Reset only shows then.
+/// Reset in the header, then sections of labelled chip rows (Sort by, Group by, Show). Chips, not
+/// segments. The content scrolls inside the sheet; a screen fills it with `DisplaySection`s and
+/// passes whether anything is off its default so Reset only shows then.
 struct DisplaySheet<Content: View>: View {
 	var canReset: Bool
 	var onReset: () -> Void
@@ -42,21 +42,23 @@ struct DisplaySheet<Content: View>: View {
 				.padding(.vertical, MaskinSpace.s5)
 			}
 		}
+		// A sheet that holds controls is an opaque card, so rows never show through it. The blur stays
+		// on the header and the tab bar.
+		.presentationBackground(MaskinSurface.card)
 		.presentationDetents([.medium, .large])
 		.presentationDragIndicator(.visible)
 	}
 }
 
-/// A titled run of chip rows with a hairline above it (the first section has none).
+/// A run of chip rows with a hairline above it (the first section has none). The rows carry their
+/// own label ("Sort by", "Group by", "Show"), so a section has no second heading over them.
 struct DisplaySection<Content: View>: View {
-	let title: String?
 	var showsDivider = true
 	@ViewBuilder var content: Content
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s7) {
 			if showsDivider { Divider().overlay(MaskinSurface.line) }
-			if let title { MonoLabel(title, color: MaskinColor.ink4, size: .section) }
 			content
 		}
 	}
@@ -70,7 +72,7 @@ struct DisplayChoice<Value: Hashable>: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-			Text(label).maskinText(.subhead).fontWeight(.medium).foregroundStyle(MaskinColor.ink4)
+			SectionLabel(label)
 			ChipFlow(spacing: MaskinSpace.s4) {
 				ForEach(options.indices, id: \.self) { index in
 					let option = options[index]
@@ -98,7 +100,7 @@ struct DisplayToggles: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s4) {
-			Text(label).maskinText(.subhead).fontWeight(.medium).foregroundStyle(MaskinColor.ink4)
+			SectionLabel(label)
 			ChipFlow(spacing: MaskinSpace.s4) {
 				ForEach(items) { item in
 					DisplayChip(title: item.title, isOn: item.isOn.wrappedValue) {

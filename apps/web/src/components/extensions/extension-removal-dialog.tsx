@@ -20,6 +20,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAvailableObjectTypes } from '@/hooks/use-available-object-types'
 import { useMigrateObjectType } from '@/hooks/use-objects'
 import { api } from '@/lib/api'
+import { errorSentence } from '@/lib/error-sentence'
 import { useQueries } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -134,7 +135,7 @@ export function ExtensionRemovalDialog({
 			await onConfirmed()
 			onOpenChange(false)
 		} catch (err) {
-			toast.error(err instanceof Error ? err.message : 'Failed to apply changes')
+			toast.error(errorSentence(err, 'Failed to apply changes'))
 		} finally {
 			setSubmitting(false)
 		}

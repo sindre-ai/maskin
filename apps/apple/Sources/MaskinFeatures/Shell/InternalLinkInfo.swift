@@ -4,12 +4,14 @@ import SwiftUI
 
 extension InternalLinkDirectory {
 	/// What an in-app link should look like: an icon and kind now, the thing's own name once the
-	/// directory has fetched it. A GitHub pull request or issue is described from its address alone,
-	/// and marked as leaving the app. Nil for anything else.
+	/// directory has fetched it. A GitHub pull request or issue is the chip its address gives
+	/// ("repo #n", marked as leaving the app), plus the state once the server has answered (the chip
+	/// keeps its words and width). Nil for anything else.
 	func info(for url: URL) -> MarkdownLinkInfo? {
 		if let github = GitHubLink(url: url) {
-			return MarkdownLinkInfo(
-				symbol: github.symbol, kindLabel: github.kindLabel, title: github.title, leavesApp: true)
+			var info = Self.plainInfo(for: github)
+			info.status = githubPreview(github)?.statusKey
+			return info
 		}
 		guard let link = DeepLink(url: url) else { return nil }
 		switch link {
@@ -20,11 +22,11 @@ extension InternalLinkDirectory {
 					symbol: MaskinObjectType.symbol(for: found.type) ?? "doc.text", kindLabel: Self.label(forType: found.type),
 					title: found.title, objectType: found.type, status: found.status)
 			case .loading:
-				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: "Object", phase: .loading)
+				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: "Item", phase: .loading)
 			case .deleted:
-				return MarkdownLinkInfo(symbol: "trash", kindLabel: "Object", phase: .deleted)
+				return MarkdownLinkInfo(symbol: "trash", kindLabel: "Item", phase: .deleted)
 			case .unreadable:
-				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: "Object")
+				return MarkdownLinkInfo(symbol: "doc.text", kindLabel: "Item")
 			}
 		case .chat, .thread:
 			return MarkdownLinkInfo(symbol: "bubble.left", kindLabel: "Chat")
@@ -37,7 +39,7 @@ extension InternalLinkDirectory {
 		case .agent:
 			return MarkdownLinkInfo(symbol: "person", kindLabel: "Agent")
 		case .loop(_, let id):
-			return namedInfo(.loop, id: id, symbol: LinkedKindSymbol.loop, kindLabel: "Loop")
+			return namedInfo(.loop, id: id, symbol: LinkedKindSymbol.loop, kindLabel: "Flow")
 		case .trigger(_, let id):
 			// A trigger that is not in the loaded list stays the kind word alone.
 			return namedInfo(.trigger, id: id, symbol: "bolt", kindLabel: "Trigger")
@@ -56,6 +58,12 @@ extension InternalLinkDirectory {
 		}
 	}
 
+	/// The chip a GitHub link draws from its address alone, with no lookup: what a link past the lookup cap, or one
+	/// the server cannot read, shows.
+	static func plainInfo(for github: GitHubLink) -> MarkdownLinkInfo {
+		MarkdownLinkInfo(symbol: github.symbol, kindLabel: github.kindLabel, title: github.title, leavesApp: true)
+	}
+
 	/// A loop's or trigger's chip: its name, "Deleted loop" if it is gone, else the kind word.
 	private func namedInfo(_ kind: LinkedTarget.Kind, id: String, symbol: String, kindLabel: String) -> MarkdownLinkInfo {
 		var title: String?
@@ -68,6 +76,6 @@ extension InternalLinkDirectory {
 	/// "bet" → "Bet", "customer_note" → "Customer note".
 	static func label(forType type: String) -> String {
 		let words = type.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-		return words.isEmpty ? "Object" : words.prefix(1).uppercased() + words.dropFirst()
+		return words.isEmpty ? "Item" : words.prefix(1).uppercased() + words.dropFirst()
 	}
 }

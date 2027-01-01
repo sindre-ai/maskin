@@ -1,6 +1,6 @@
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { conversationParticipants, messages, workspaceMembers } from '@maskin/db/schema'
+import { conversationParticipants, messages, sessions, workspaceMembers } from '@maskin/db/schema'
 import { eq } from 'drizzle-orm'
 import { vi } from 'vitest'
 import { createApiError, formatZodError } from '../../lib/errors'
@@ -10,6 +10,14 @@ import { routeThreadReplyToSubSession } from '../../services/thread-reply-routin
 import { insertActor, insertSession, insertWorkspace } from '../factories'
 import { jsonRequest } from '../helpers'
 import { db, getTestActorId } from './global-setup'
+
+// The chat responder is replaced by a spy: this file is about who a thread reply is routed to,
+// and the spy shows which agents the chat is told not to wake a second time.
+vi.mock('../../services/conversation-responder', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../services/conversation-responder')>()),
+	evaluateAndRespond: vi.fn().mockResolvedValue(undefined),
+}))
+const { evaluateAndRespond } = await import('../../services/conversation-responder')
 
 const { default: conversationsRoutes } = await import('../../routes/conversations')
 
@@ -86,6 +94,7 @@ describe('Thread replies reach the sub-chat in the thread', () => {
 	}
 
 	beforeEach(async () => {
+		vi.mocked(evaluateAndRespond).mockClear()
 		sessionManager = makeSessionManager()
 		ownerId = getTestActorId()
 		workspaceId = (await insertWorkspace(db, ownerId)).id
@@ -149,19 +158,30 @@ describe('Thread replies reach the sub-chat in the thread', () => {
 		expect(body.delivered_to_session?.session_id).toBe(newest?.id)
 	})
 
-	it('says so, and still posts, when the sub-chat cannot take a message yet', async () => {
+	it('holds the reply for a sub-chat that is still starting and delivers it once it runs', async () => {
 		const session = await subChat({ status: 'starting' })
 		const res = await reply(replierId, { content: 'hello?', thread_root_id: rootId })
 		expect(res.status).toBe(201)
 		const body = (await res.json()) as {
-			delivered_to_session?: { mode: string; session_id: string; reason: string }
+			delivered_to_session?: { mode: string; session_id: string }
 		}
-		expect(body.delivered_to_session).toMatchObject({
-			mode: 'not_delivered',
-			session_id: session?.id,
-		})
-		expect(body.delivered_to_session?.reason).toMatch(/starting/)
+		expect(body.delivered_to_session).toEqual({ mode: 'held', session_id: session?.id })
 		expect(sessionManager.writeInput).not.toHaveBeenCalled()
+
+		await db
+			.update(sessions)
+			.set({ status: 'running' })
+			.where(eq(sessions.id, session?.id as string))
+		await vi.waitFor(() => expect(sessionManager.writeInput).toHaveBeenCalledTimes(1), {
+			timeout: 8_000,
+		})
+		expect(sessionManager.writeInput).toHaveBeenCalledWith(
+			session?.id,
+			{ type: 'user', message: { role: 'user', content: 'hello?' } },
+			undefined,
+			undefined,
+			{ maskin_actor_id: replierId },
+		)
 	})
 
 	it('reports a failed write instead of failing the post', async () => {
@@ -220,9 +240,12 @@ describe('Thread replies reach the sub-chat in the thread', () => {
 			{ workspaceId, rootMessageId: rootId, actorId: replierId, content: 'one more thing' },
 		)
 		expect(delivery).toEqual({
-			mode: 'continued',
-			session_id: 'follow-up-id',
-			previous_session_id: ended.id,
+			agentId,
+			delivery: {
+				mode: 'continued',
+				session_id: 'follow-up-id',
+				previous_session_id: ended.id,
+			},
 		})
 		expect(continueSession).toHaveBeenCalledWith(expect.objectContaining({ id: ended.id }), {
 			workspaceId,
@@ -239,6 +262,93 @@ describe('Thread replies reach the sub-chat in the thread', () => {
 			{ db, sessionManager: sessionManager as unknown as SessionManager, continueSession },
 			{ workspaceId, rootMessageId: rootId, actorId: replierId, content: 'again' },
 		)
-		expect(delivery).toMatchObject({ mode: 'not_delivered', reason: 'over the cap' })
+		expect(delivery?.delivery).toMatchObject({ mode: 'not_delivered', reason: 'over the cap' })
+	})
+	describe('who the reply is for', () => {
+		let ccoId: string
+
+		// An agent a comment mention woke: hung from the message to show its card, never started
+		// as a sub-chat for this thread.
+		function commentWoken(overrides: Record<string, unknown> = {}) {
+			return subChat({
+				config: { mention: { object_id: crypto.randomUUID(), comment_event_id: 1 } },
+				...overrides,
+			})
+		}
+
+		beforeEach(async () => {
+			ccoId = (await insertActor(db, { type: 'agent' })).id
+		})
+
+		it('does not restart an ended run a comment woke when the reply tags someone else', async () => {
+			const designerRun = await commentWoken({ status: 'completed' })
+			const res = await reply(replierId, {
+				content: 'do we have the right fields in place?',
+				thread_root_id: rootId,
+				metadata: { mentions: [ccoId] },
+			})
+			expect(res.status).toBe(201)
+			const body = (await res.json()) as { delivered_to_session?: unknown }
+			expect(body.delivered_to_session).toBeUndefined()
+			const rows = await db.select().from(sessions).where(eq(sessions.actorId, agentId))
+			expect(rows.map((r) => r.id)).toEqual([designerRun?.id])
+			expect(sessionManager.writeInput).not.toHaveBeenCalled()
+		})
+
+		it('does not write an untagged reply into a run a comment woke', async () => {
+			await commentWoken()
+			const res = await reply(replierId, { content: 'thanks', thread_root_id: rootId })
+			const body = (await res.json()) as { delivered_to_session?: unknown }
+			expect(body.delivered_to_session).toBeUndefined()
+			expect(sessionManager.writeInput).not.toHaveBeenCalled()
+		})
+
+		it('does not feed a real sub-chat a reply that tags another agent', async () => {
+			await subChat()
+			const res = await reply(replierId, {
+				content: 'over to you',
+				thread_root_id: rootId,
+				metadata: { mentions: [ccoId] },
+			})
+			const body = (await res.json()) as { delivered_to_session?: unknown }
+			expect(body.delivered_to_session).toBeUndefined()
+			expect(sessionManager.writeInput).not.toHaveBeenCalled()
+		})
+
+		it('still reaches a real sub-chat when the reply tags its agent', async () => {
+			const session = await subChat()
+			const res = await reply(replierId, {
+				content: 'also check the invoices',
+				thread_root_id: rootId,
+				metadata: { mentions: [agentId] },
+			})
+			const body = (await res.json()) as { delivered_to_session?: unknown }
+			expect(body.delivered_to_session).toEqual({ mode: 'live', session_id: session?.id })
+			expect(sessionManager.writeInput).toHaveBeenCalledTimes(1)
+		})
+
+		it('tells the chat not to wake the agent the reply was already delivered to', async () => {
+			await subChat()
+			await reply(replierId, {
+				content: 'both of you',
+				thread_root_id: rootId,
+				metadata: { mentions: [agentId, ccoId] },
+			})
+			expect(sessionManager.writeInput).toHaveBeenCalledTimes(1)
+			expect(evaluateAndRespond).toHaveBeenCalledWith(
+				expect.objectContaining({ options: { skipAgentIds: [agentId] } }),
+			)
+		})
+
+		it('leaves the chat to wake everyone when nothing was delivered', async () => {
+			await reply(replierId, {
+				content: 'just people talking',
+				thread_root_id: rootId,
+				metadata: { mentions: [ccoId] },
+			})
+			expect(evaluateAndRespond).toHaveBeenCalledWith(
+				expect.not.objectContaining({ options: expect.anything() }),
+			)
+		})
 	})
 })

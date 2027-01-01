@@ -25,7 +25,6 @@ import { useCanWrite } from '@/hooks/use-can-write'
 import { useCustomExtensions } from '@/hooks/use-custom-extensions'
 import { useEnabledModules } from '@/hooks/use-enabled-modules'
 import { useEntityEvents } from '@/hooks/use-events'
-import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIntegrations, useProviders } from '@/hooks/use-integrations'
 import { useLoops } from '@/hooks/use-loops'
 import { useWorkspaceSessions } from '@/hooks/use-sessions'
@@ -529,8 +528,7 @@ export function TriggerForm({
 	const [targetsItemDriver, setTargetsItemDriver] = useState(savedItemDriver)
 	const [enabled, setEnabled] = useState(initialValues?.enabled ?? true)
 	// The model this trigger runs on. Empty is "Agent default": the field is left out of the config.
-	const showModelField = useFeatureFlag('trigger-model')
-	const { data: runnableModels } = useTriggerModels(workspaceId, { enabled: showModelField })
+	const { data: runnableModels } = useTriggerModels(workspaceId)
 	const [model, setModel] = useState(
 		typeof initConfig.model === 'string' ? initConfig.model : AGENT_DEFAULT_MODEL,
 	)
@@ -1456,7 +1454,7 @@ export function TriggerForm({
 			)}
 
 			{/* MODEL */}
-			{showModelField && agents.length > 0 && (
+			{agents.length > 0 && (
 				<section className="mt-5">
 					<h2 className="eyebrow">MODEL</h2>
 					<div className="mt-2.5 max-w-[280px]">

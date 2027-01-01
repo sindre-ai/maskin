@@ -89,7 +89,7 @@ public enum ChatStartedFrom: String, Codable, Sendable, Equatable {
 /// The client-supplied part of a message's `metadata`. Exactly the keys the API accepts, so the
 /// encoded form can go straight on the wire (and be stored in the outbox).
 public struct ChatSendMetadata: Codable, Sendable, Equatable {
-	public static let maxAttachments = 10
+	public static let maxAttachments = 30
 	public static let maxMentions = 50
 
 	public var attachments: [ChatAttachmentRef]?
@@ -167,15 +167,23 @@ public struct ChatQuestionItem: Sendable, Equatable, Identifiable {
 		/// The agent's suggested choice: `recommended: true` on the option, or the
 		/// "(Recommended)" suffix Claude's question tool conventionally appends to a label.
 		public var recommended = false
+		/// The label exactly as the agent wrote it, when `label` had a "(Recommended)" decoration
+		/// taken off. The server checks an answer against the card's own labels, so this is what
+		/// goes back on a tap on the card. Nil when the two are the same.
+		public var rawLabel: String?
 
-		public init(label: String, detail: String? = nil, recommended: Bool = false) {
+		public init(label: String, detail: String? = nil, recommended: Bool = false, rawLabel: String? = nil) {
 			self.label = label
 			self.detail = detail
 			self.recommended = recommended
+			self.rawLabel = rawLabel
 		}
 
+		/// What the server knows this option as.
+		public var serverLabel: String { rawLabel ?? label }
+
 		/// `label` without a trailing "(Recommended)" / "[recommended]" decoration.
-		static func strippingRecommended(_ label: String) -> String {
+		public static func strippingRecommended(_ label: String) -> String {
 			let pattern = #"\s*[\(\[]\s*recommended\s*[\)\]]\s*$"#
 			let stripped = label.replacingOccurrences(
 				of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
@@ -264,7 +272,8 @@ extension ChatMessage {
 				let label = ChatQuestionItem.Option.strippingRecommended(raw)
 				return .init(
 					label: label, detail: option["description"]?.stringValue,
-					recommended: option["recommended"]?.boolValue == true || label != raw)
+					recommended: option["recommended"]?.boolValue == true || label != raw,
+					rawLabel: label == raw ? nil : raw)
 			}
 			guard !options.isEmpty else { return nil }
 			return ChatQuestionItem(

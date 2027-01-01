@@ -16,6 +16,13 @@ struct ObjectOverviewView<Decision: View>: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: MaskinSpace.s8) {
+			// How often the agent ran on its own today and why it last stopped (tasks and bets).
+			if let line = store.continuation?.line {
+				Text(line)
+					.maskinText(.caption)
+					.foregroundStyle(MaskinColor.ink3)
+					.frame(maxWidth: .infinity, alignment: .leading)
+			}
 			// A social post draft shows as its network draws it, with its pictures, above the description
 			// that holds the copy and its header.
 			if let preview = store.postPreview, let network = preview.postNetwork {
@@ -189,8 +196,8 @@ struct ObjectPropertiesCard: View {
 			("Owner", store.ownerName),
 			("Priority", store.priority?.capitalized),
 			("Due", store.dueDate.map { Self.dueText($0) }),
-			("Created", object.createdAt?.formatted(date: .abbreviated, time: .omitted)),
-			("Last updated", object.updatedAt?.formatted(date: .abbreviated, time: .omitted)),
+			("Created", object.createdAt.map { RelativeTimeFormatter.date($0) }),
+			("Last updated", object.updatedAt.map { RelativeTimeFormatter.date($0) }),
 		]
 		core.removeAll { ($0.value ?? "").isEmpty }
 		let extra = object.metadata

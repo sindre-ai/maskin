@@ -3,6 +3,7 @@ import { AgentComposer } from '@/components/agents/agent-composer'
 import type { TagInputHandle } from '@/components/chat/tag-input'
 import { PageHeader } from '@/components/layout/page-header'
 import { LoopViewTab } from '@/components/loops/loop-view-tab'
+import { BetProgressCard } from '@/components/shared/bet-progress'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useActor, useActors } from '@/hooks/use-actors'
@@ -13,6 +14,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { useNotifications } from '@/hooks/use-notifications'
 import { useObjectFlow } from '@/hooks/use-object-flow'
 import { useObjectOpenedEvent } from '@/hooks/use-object-opened-event'
+import { useObjectWorkState } from '@/hooks/use-object-work-state'
 import {
 	useDeleteObject,
 	useObject,
@@ -33,7 +35,9 @@ import { useWorkspaceMembers } from '@/hooks/use-workspaces'
 import { deriveSidebarViewport, trackCreditLowShown, trackSidebarToggle } from '@/lib/analytics'
 import type { DisplaySettingsBody, ObjectResponse } from '@/lib/api'
 import { getStoredActor } from '@/lib/auth'
+import { computeBetProgress } from '@/lib/bet-status'
 import { typeLabel } from '@/lib/constants'
+import { errorSentence } from '@/lib/error-sentence'
 import type { ObjectDetailTab } from '@/lib/object-detail-tab'
 import { isUpdatedBucket } from '@/lib/objects-updated-buckets'
 import { objectViewTabs } from '@/lib/page-views'
@@ -43,6 +47,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { ChevronsUpDown, Pencil } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { AskForUpdateButton } from './ask-for-update-button'
 import { DoneWhenRow } from './done-when-row'
 import { NextStepBlock } from './next-step-block'
 import { ObjectAskBanner } from './object-ask-banner'
@@ -50,7 +55,10 @@ import { ObjectDetailBody } from './object-detail-body'
 import { getAsk } from './object-detail-fixtures'
 import { ObjectDetailBarActions, ObjectDetailIdentity } from './object-detail-header'
 import { DeleteConfirmDialog } from './object-document'
+import { ObjectLockControls } from './object-lock-controls'
 import { ObjectPropertiesSidebar } from './object-properties-sidebar'
+import { ObjectStateBanner, WorkStateChip } from './object-state-banner'
+import { ObjectTasksSection } from './object-tasks-section'
 import { Origin, OriginPanel } from './origin'
 import { PossibleDuplicateBanner } from './possible-duplicate-banner'
 import { PropertiesSidebarProvider, SIDEBAR_WIDTH } from './properties-sidebar-provider'
@@ -237,12 +245,23 @@ export function ObjectDetailShell({
 	)
 
 	// Possible duplicates: duplicates links still carrying the pending flag, shown as a line under
-	// the meta row with Confirm and Remove. Read once here, behind the flag.
-	const confirmDuplicateFlag = useFeatureFlag('confirm-duplicate')
+	// the meta row with Confirm and Remove.
 	const pendingDuplicates = useMemo(
-		() => (confirmDuplicateFlag ? pendingDuplicateRows(graph, allObjects, object.id) : []),
-		[confirmDuplicateFlag, graph, allObjects, object.id],
+		() => pendingDuplicateRows(graph, allObjects, object.id),
+		[graph, allObjects, object.id],
 	)
+
+	// Progress card on a bet page (work-state-roll-up flag): done-of-total over the bet's own
+	// breaks_into tasks, read from the graph this page already loads, so no extra query.
+	const betWorkState = useFeatureFlag('work-state-roll-up')
+	const betProgress = useMemo(() => {
+		if (!betWorkState || object.type !== 'bet' || !graph) return undefined
+		const childIds = new Set<string>()
+		for (const rel of graph.relationships) {
+			if (rel.type === 'breaks_into' && rel.sourceId === object.id) childIds.add(rel.targetId)
+		}
+		return computeBetProgress(graph.connected_objects.filter((o) => childIds.has(o.id)))
+	}, [betWorkState, object.type, object.id, graph])
 
 	const activityCount = graph?.events?.length ?? 0
 
@@ -273,6 +292,17 @@ export function ObjectDetailShell({
 		? actors?.find((a) => a.id === liveAsk.sourceActorId)
 		: undefined
 	const askText = liveAsk ? (liveAsk.content ?? liveAsk.title) : getAsk(object)
+
+	// Shared object page (state banner, work state chip, Tasks, work state rows in the drawer): the same
+	// work-state-roll-up flag as the bet progress card, read once above. Off, the hook fetches and
+	// computes nothing and every branch below draws what main draws.
+	const sharedPage = betWorkState
+	const workState = useObjectWorkState({
+		object,
+		workspaceId,
+		enabled: sharedPage,
+		openAsk: !!liveAsk,
+	})
 
 	// D6 credits chip predicate — workspace-scoped selector reacts to SSE
 	// invalidation on session lifecycle events (see `sse-invalidation.ts`).
@@ -485,7 +515,7 @@ export function ObjectDetailShell({
 		(status: string) => {
 			updateObject.mutate(
 				{ id: object.id, data: { status } },
-				{ onError: () => toast.error('Could not update status') },
+				{ onError: (err) => toast.error(errorSentence(err, 'Could not update status')) },
 			)
 		},
 		[object.id, updateObject],
@@ -500,7 +530,7 @@ export function ObjectDetailShell({
 				id: object.id,
 				data: { status: 'archived', metadata: { previous_status: object.status } },
 			},
-			{ onError: () => toast.error('Could not archive this bet') },
+			{ onError: (err) => toast.error(errorSentence(err, 'Could not archive this bet')) },
 		)
 	}, [object.id, object.status, object.type, updateObject])
 
@@ -538,7 +568,7 @@ export function ObjectDetailShell({
 		(driver: string | null) => {
 			updateObject.mutate(
 				{ id: object.id, data: { driver } },
-				{ onError: () => toast.error('Could not update owner') },
+				{ onError: (err) => toast.error(errorSentence(err, 'Could not update owner')) },
 			)
 		},
 		[object.id, updateObject],
@@ -628,6 +658,20 @@ export function ObjectDetailShell({
 							onStatusChange={handleUpdateStatus}
 							onDriverChange={handleUpdateDriver}
 							onTitleChange={handleUpdateTitle}
+							wrapMeta={sharedPage}
+							workStateChip={
+								sharedPage &&
+								(object.type === 'bet' ||
+									object.type === 'task' ||
+									workState.result?.state !== 'idle') ? (
+									<WorkStateChip
+										object={object}
+										workspaceId={workspaceId}
+										workState={workState}
+										onRetry={workState.retry}
+									/>
+								) : undefined
+							}
 							// System-written lineage — renders NOTHING when the object has no
 							// produced_by ancestor (absence contract). Needs the graph query above.
 							metaEnd={
@@ -650,21 +694,51 @@ export function ObjectDetailShell({
 							onToggle={() => setOriginOpen((open) => !open)}
 						/>
 
+						<ObjectLockControls object={object} workspaceId={workspaceId} />
+
 						{/* The top of the page, in this order: the open question (with Answer), the Now
 						    card with the next step, then one Done when row that carries the go-ahead. An
 						    item with none of them draws nothing here. The working agent is the Running
 						    chip on the meta line. */}
-						{askText && (
+						{sharedPage ? (
 							<div className="mt-3">
-								<ObjectAskBanner
-									question={askText}
-									onAnswerClick={handleAnswerLatestAsk}
-									actorName={askActor?.name}
-									actorId={askActor?.id}
-									actorType={askActor?.type}
-									variant="line"
+								<ObjectStateBanner
+									object={object}
+									workspaceId={workspaceId}
+									workState={workState}
+									ask={
+										askText
+											? {
+													text: askText,
+													actorName: askActor?.name,
+													actorId: askActor?.id,
+													actorType: askActor?.type,
+												}
+											: null
+									}
+									onAnswer={handleAnswerLatestAsk}
+									askForUpdateSlot={
+										<AskForUpdateButton
+											object={object}
+											workspaceId={workspaceId}
+											stalledMs={workState.result?.stalledMs ?? null}
+										/>
+									}
 								/>
 							</div>
+						) : (
+							askText && (
+								<div className="mt-3">
+									<ObjectAskBanner
+										question={askText}
+										onAnswerClick={handleAnswerLatestAsk}
+										actorName={askActor?.name}
+										actorId={askActor?.id}
+										actorType={askActor?.type}
+										variant="line"
+									/>
+								</div>
+							)
 						)}
 
 						<PossibleDuplicateBanner
@@ -673,7 +747,11 @@ export function ObjectDetailShell({
 							rows={pendingDuplicates}
 						/>
 
-						<NextStepBlock step={object.next_step} workspaceId={workspaceId} />
+						<NextStepBlock
+							step={object.next_step}
+							continuation={object.continuation}
+							workspaceId={workspaceId}
+						/>
 
 						<DoneWhenRow
 							doneWhen={object.done_when}
@@ -717,6 +795,10 @@ export function ObjectDetailShell({
 									workspaceId={workspaceId}
 									onContentChange={handleUpdateContent}
 								/>
+								{betProgress && <BetProgressCard progress={betProgress} className="mt-6" />}
+								{sharedPage && (
+									<ObjectTasksSection workspaceId={workspaceId} workState={workState} />
+								)}
 							</TabsContent>
 							<TabsContent value="related" className="mt-0">
 								<RelatedTab object={object} />
@@ -781,6 +863,7 @@ export function ObjectDetailShell({
 					relationships={sidebarRelationships}
 					members={members}
 					onUpdateDriver={handleUpdateDriver}
+					workState={sharedPage ? workState : undefined}
 				/>
 			</PropertiesSidebarProvider>
 

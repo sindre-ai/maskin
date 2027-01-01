@@ -35,6 +35,14 @@ Anything you can easily put back, and that your own instructions don't already c
 Ask a person first, once, with your recommendation, before you do anything outside the company or in someone's name, spend money, permanently delete anything, take a flow live or make another status change reserved for people, or change who has access or which credentials exist. If only a person can unblock you, finish everything else first, then ask once, naming the exact setting and who can change it, and set a follow-up so the job completes once it is granted. Your own instructions always win over this: if they say to ask first, or reserve a step for someone else, do that.`
 
 /**
+ * Wording for every session: what it means to drive a goal that lasts longer than one turn.
+ * Short on purpose. It names only tools that exist today. New wording: needs the same approval as
+ * the blocks around it.
+ */
+const DRIVE_A_GOAL_GUIDANCE =
+	'Own the goal, not just the turn. A bet, flow or task you drive is yours until it is done, not until your reply ends. Each time you work on one: read what done looks like (its done-when, success criteria or targets; if none is written, write one on the object), do the next safe step now, then leave a next step on it (set_next_step) that says what happens next and when, so the work wakes again without anyone asking. If a person has to answer, say what you will do if they stay silent, and keep going on everything that is not blocked. Before you end, say what changed on the object.'
+
+/**
  * Wording for runs nobody is watching (triggers, loops, background). Approved
  * word for word — do not paraphrase or add emphasis.
  */
@@ -44,7 +52,8 @@ const UNWATCHED_RUN_GUIDANCE = `Nobody is watching this run and nobody can answe
  * Wording for chats only. A request for a result you can count is not a request for a step, so the
  * agent writes the target down first and the platform reads the real number when each turn ends.
  */
-const CHAT_END_STATE_GUIDANCE = `When a person asks for a result you can count ("inbox zero"), call register_end_state first. Each turn is then checked against the real count and sent back while it is short, so keep going until it is reached, or name each thing you could not do and why.`
+const CHAT_END_STATE_GUIDANCE =
+	'When a request has a finish line, call register_end_state first with a work_list of what you were asked for (or a count). Each turn is checked against it and sent back while an item is open, so keep going; mark an item needs_person only if it waits on them.'
 
 /**
  * Briefing block for every session: prepended to the ACTION_PROMPT of
@@ -86,6 +95,8 @@ Whenever you mention something in Maskin, link it inline as a markdown link. The
 - Skill (it has no page of its own): link the Skills section of settings, \`[Skills](${skillsUrl})\`, and say the skill's name in the words around the link, because the link shows the section name, not the link text
 
 ${EVERY_SESSION_GUIDANCE}
+
+${DRIVE_A_GOAL_GUIDANCE}
 
 ${
 	args.interactive

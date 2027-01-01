@@ -3,7 +3,7 @@ import MaskinDesign
 import MaskinUI
 import SwiftUI
 
-/// Settings > Advanced > Native surfaces: the places Maskin shows up outside the app, with how to
+/// Account menu > Native surfaces: the places Maskin shows up outside the app, with how to
 /// turn each on. Widgets, the share extension, Siri and Apple TV are set up by the system or on
 /// another device, so each row opens a page that says how, plus the one action the app can take.
 struct NativeSurfacesPage: View {
@@ -46,7 +46,7 @@ struct NativeSurfacesPage: View {
 			summary: "Wall display and briefing player",
 			steps: [
 				"Install Maskin on the Apple TV.",
-				"The TV shows a short code. Open Settings > Sign in a device here and enter it to approve.",
+				"The TV shows a short code. Open Settings > Sign in on Apple TV here and enter it to approve.",
 			]),
 	]
 

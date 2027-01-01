@@ -54,8 +54,8 @@ struct KeysPage: View {
 				.background(MaskinSurface.card, in: RoundedRectangle(cornerRadius: MaskinRadius.tile, style: .continuous))
 			}
 			.buttonStyle(.maskinPressed)
-			PageFootnote(text: "Keys and logins your agents may use. Each one names who can use it.")
-			PageGroupLabel(text: "MCP server")
+			PageFootnote(text: "Each key names who can use it.")
+			PageGroupLabel(text: "Connect other AI tools")
 			PageCard(rows: serverRows + clientRows)
 			PageFootnote(text: serverFootnote)
 			PageGroupLabel(text: "API keys")
@@ -112,23 +112,18 @@ struct KeysPage: View {
 		}
 	}
 
-	static let footer = "MCP lets Claude, Cursor and other AI tools use this workspace with your permissions."
+	static let footer = "Lets other AI tools use this workspace."
 
 	// MARK: MCP SERVER rows
 
 	private var serverRows: [PageRowModel] {
-		[
+		var rows = [
 			PageRowModel(
-				id: "url", title: "Server URL", subtitle: mcp.serverURL.absoluteString, subtitleIsMono: true,
-				accessory: .state(PageState(copiedLabel == "Server URL" ? "Copied" : "Copy", .plain)),
+				id: "url", title: "Server address", subtitle: mcp.serverURL.absoluteString, subtitleIsMono: true,
+				accessory: .state(PageState(copiedLabel == "Server address" ? "Copied" : "Copy", .plain)),
 				action: {
-					if PlainPasteboard.copy(mcp.serverURL.absoluteString) { copiedLabel = "Server URL" }
+					if PlainPasteboard.copy(mcp.serverURL.absoluteString) { copiedLabel = "Server address" }
 				}),
-			PageRowModel(
-				id: "tools", title: "Tools exposed", subtitle: "Objects, flows, decisions, search, chat",
-				accessory: .state(
-					mcp.toolCountText.map { PageState($0, .plain) } ?? PageState("Not available yet", .muted))),
-			PageRowModel(id: "auth", title: "Auth", subtitle: mcp.authLabel),
 			copyRow("Claude Code command") { key in
 				"claude mcp add --transport http maskin \(mcp.serverURL.absoluteString) --header \"Authorization: Bearer \(key)\" --header \"X-Workspace-Id: \(workspaceId)\""
 			},
@@ -141,19 +136,26 @@ struct KeysPage: View {
 				return parts?.url?.absoluteString ?? mcp.serverURL.absoluteString
 			},
 		]
+		// Shown only when the server says how many; a row with nothing to say is not drawn.
+		if let count = mcp.toolCountText {
+			rows.insert(
+				PageRowModel(
+					id: "tools", title: "Tools exposed", subtitle: "Items, flows, decisions, search, chat",
+					accessory: .state(PageState(count, .plain))),
+				at: 1)
+		}
+		return rows
 	}
 
-	/// Connected clients, or one quiet line saying the server does not list them yet.
+	/// Connected clients; nothing when the server does not list them.
 	private var clientRows: [PageRowModel] {
 		var rows: [PageRowModel] = []
 		switch mcp.clientsPhase {
 		case .idle, .loading:
 			if mcp.clients.isEmpty { rows.append(PageRowModel(id: "clients", title: "Connected clients", subtitle: "Loading")) }
-		case .unavailable(let message):
-			rows.append(
-				PageRowModel(
-					id: "clients", title: "Connected clients", subtitle: message,
-					accessory: .state(PageState("None listed", .muted))))
+		case .unavailable:
+			// The server does not list clients yet: no row, rather than a row that says so.
+			break
 		case .loaded:
 			if mcp.clients.isEmpty {
 				rows.append(
@@ -176,10 +178,10 @@ struct KeysPage: View {
 	}
 
 	private var serverFootnote: String {
-		guard let copiedLabel else { return "The commands include your API key, so keep them private." }
-		return copiedLabel == "Server URL"
-			? "Server URL copied. Paste it into your client's MCP settings."
-			: "\(copiedLabel) copied. It leaves the clipboard in a minute and includes your API key, so keep it private."
+		guard let copiedLabel else { return "Keep these private. They include your key." }
+		return copiedLabel == "Server address"
+			? "Server address copied. Paste it into your AI tool."
+			: "\(copiedLabel) copied. Keep it private. It includes your key."
 	}
 
 	private func copyRow(_ title: String, build: @escaping (String) -> String) -> PageRowModel {

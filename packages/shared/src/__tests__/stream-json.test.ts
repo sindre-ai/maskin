@@ -349,8 +349,26 @@ describe('buildSetModelRequest', () => {
 		})
 	})
 
+	it('accepts the CLI 1M-window marker the init line reports', () => {
+		const model = 'deepseek/deepseek-v4.1-flash-1017[1m]'
+		expect(MODEL_NAME_RE.test(model)).toBe(true)
+		expect(buildSetModelRequest(model, 'req-1').request.model).toBe(model)
+	})
+
 	it('refuses a model name that could not be one', () => {
-		for (const bad of ['', ' deepseek/x', 'a b', 'x"y', 'x\ny', '/leading', 'a'.repeat(129)]) {
+		for (const bad of [
+			'',
+			' deepseek/x',
+			'a b',
+			'x"y',
+			'x\ny',
+			'/leading',
+			'a'.repeat(129),
+			'x[2m]',
+			'x[1m]y',
+			'x[1m][1m]',
+			'[1m]',
+		]) {
 			expect(MODEL_NAME_RE.test(bad)).toBe(false)
 			expect(() => buildSetModelRequest(bad, 'req-1')).toThrow('Invalid model name')
 		}

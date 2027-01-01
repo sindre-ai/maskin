@@ -79,12 +79,14 @@ export function LoopStats({ loop, cyclesRunning, asksWaiting, nextFire }: LoopSt
 		label: 'Asks waiting',
 		className: asksValue > 0 ? 'text-warning' : undefined,
 	}
-	const nextFireTile: Tile = { value: nextFire ?? '—', label: 'Next fire' }
+	// No Next fire tile when nothing is scheduled: a tile with only a dash says nothing.
+	const nextFireTile: Tile | null = nextFire ? { value: nextFire, label: 'Next fire' } : null
 
 	// Grid layout carries the SPEC's responsive rules directly:
 	// - mobile (<640px): 2×2 with Next fire spanning both columns on its own row
 	// - tablet (641–1024px, sm/md): 3+2 (three across, then two)
 	// - desktop (lg+): all five side-by-side
+	// Without a Next fire tile the strip is the four others: 2×2 on mobile, four across on lg.
 	// The single-px grid gap over a `bg-border` background paints the internal
 	// hairlines automatically at any breakpoint — no per-cell nth-child math to
 	// re-do when the column count changes.
@@ -92,7 +94,7 @@ export function LoopStats({ loop, cyclesRunning, asksWaiting, nextFire }: LoopSt
 		<div
 			className={cn(
 				'grid gap-px overflow-hidden rounded-xl border border-border bg-border shadow-sm',
-				'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5',
+				nextFireTile ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5' : 'grid-cols-2 lg:grid-cols-4',
 			)}
 			data-testid="loop-stats"
 		>
@@ -100,7 +102,7 @@ export function LoopStats({ loop, cyclesRunning, asksWaiting, nextFire }: LoopSt
 			<StatTile stat={closedTile} />
 			<StatTile stat={medianTile} />
 			<StatTile stat={asksTile} />
-			<StatTile stat={nextFireTile} className="col-span-2 sm:col-span-1" />
+			{nextFireTile && <StatTile stat={nextFireTile} className="col-span-2 sm:col-span-1" />}
 		</div>
 	)
 }

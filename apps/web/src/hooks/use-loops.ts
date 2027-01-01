@@ -1,5 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
+import { type FlowPeriod, resolvePeriod, todayIn } from '../lib/flow-period'
 import { queryKeys } from '../lib/query-keys'
 
 export function useLoops(workspaceId: string, options?: { enabled?: boolean }) {
@@ -12,12 +13,35 @@ export function useLoops(workspaceId: string, options?: { enabled?: boolean }) {
 }
 
 /** One flow, fetched on its own so the page does not wait on every flow in the workspace. */
-export function useLoop(id: string, workspaceId: string) {
+/** How often a flow counted for a period that ends today is asked for again, so the count moves with the clock. */
+const MOVING_PERIOD_REFRESH_MS = 30_000
+
+/**
+ * One flow. With a `period`, its targets are counted for that period; the days are worked out each
+ * time the query runs, so Last 7 days still ends today after midnight. A period that ends today is
+ * refreshed every 30 seconds.
+ */
+export function useLoop(id: string, workspaceId: string, period?: FlowPeriod) {
+	const resolved = () => (period ? resolvePeriod(period) : null)
 	return useQuery({
-		queryKey: queryKeys.loops.detail(workspaceId, id),
-		queryFn: () => api.loops.get(id, workspaceId),
+		queryKey: queryKeys.loops.detail(
+			workspaceId,
+			id,
+			period
+				? period.id === 'custom'
+					? `custom:${period.from}:${period.to}`
+					: period.id
+				: undefined,
+		),
+		queryFn: () => api.loops.get(id, workspaceId, resolved() ?? undefined),
 		select: (data) => data.loops.find((l) => l.id === id),
 		enabled: !!id && !!workspaceId,
+		// Changing the period keeps the last numbers on screen until the new ones arrive.
+		placeholderData: keepPreviousData,
+		refetchInterval: () => {
+			const range = resolved()
+			return range && range.to === todayIn() ? MOVING_PERIOD_REFRESH_MS : false
+		},
 	})
 }
 

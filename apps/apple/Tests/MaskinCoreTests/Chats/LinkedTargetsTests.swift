@@ -49,6 +49,42 @@ struct LinkedTargetsTests {
 		#expect(LinkScanCaches.segments.peek(text) != nil)
 	}
 
+	@Test("web card lines, chip text and chip addresses are scanned once per text")
+	func webLinkScansAreCached() {
+		let text = "Look at\nhttps://example.com/report\nand https://example.org/a too"
+		let lines = LinkScanCache<String?>()
+		for _ in 0..<20 {
+			#expect(LinkCards.cachedAddressLine("https://example.com/report", cache: lines) == "https://example.com/report")
+		}
+		#expect(lines.computeCount == 1)
+
+		// A line with no address is remembered as such, and still answers nil.
+		for _ in 0..<3 { #expect(LinkCards.cachedAddressLine("no address here", cache: lines) == nil) }
+		#expect(lines.computeCount == 2)
+		#expect(LinkCards.parts(of: text) == [.text("Look at"), .card("https://example.com/report"), .text("and https://example.org/a too")])
+
+		let chips = LinkScanCache<String>()
+		let written = LinkCards.chipMarkdown(text, cache: chips)
+		for _ in 0..<20 { #expect(LinkCards.chipMarkdown(text, cache: chips) == written) }
+		#expect(written.contains("[https://example.org/a](https://example.org/a)"))
+		#expect(chips.computeCount == 1)
+
+		let addresses = LinkScanCache<Set<String>>()
+		let found = LinkCards.chipAddresses(in: text, cache: addresses)
+		for _ in 0..<20 { #expect(LinkCards.chipAddresses(in: text, cache: addresses) == found) }
+		#expect(found == ["https://example.com/report", "https://example.org/a"])
+		#expect(addresses.computeCount == 1)
+	}
+
+	@Test("a GitHub line stays text until its reply arrives, then turns into a card, even for the same text")
+	func gitHubLineFollowsTheReply() {
+		let text = "Look:\nhttps://github.com/sindre-ai/maskin/pull/1\nthanks"
+		for _ in 0..<2 { #expect(LinkCards.parts(of: text) == nil) }
+		let card = LinkCards.parts(of: text, githubCard: { _ in true })
+		#expect(card == [.text("Look:"), .card("https://github.com/sindre-ai/maskin/pull/1"), .text("thanks")])
+		#expect(LinkCards.parts(of: text) == nil)
+	}
+
 	@Test("finds objects and files in links of every shape, once each, in order")
 	func extraction() {
 		let text = """
@@ -178,25 +214,38 @@ struct LinkedTargetsTests {
 		#expect(parts == [.card(LinkedTarget(kind: .object, uuid: one)), .markdown("[B](\(object(one)))")])
 	}
 
-	@Test("in-sentence cards go under the message, never twice, three cards in all")
-	func appended() {
+	@Test("a link in a sentence is a chip only: no card under the message when an object is already a card in place")
+	func appendedNothingWhenAnObjectIsInPlace() {
 		let ids = (1...5).map { "0000000\($0)-2222-3333-4444-555555555555" }
 		let sentence = ids.map { "see [x](\(object($0)))" }.joined(separator: ", ")
 		let text = "[Placed](\(object(one)))\n\n\(sentence) and \(object(one)) and \(fileURL(file))"
 		let parts = LinkedMessageLayout.parts(
 			segments: LinkedMessageSplitter.split(text), isCard: { _ in true }, limit: LinkedMessageLayout.maxCardsPerMessage)
-		let under = LinkedMessageLayout.appended(message: text, parts: parts, isCard: { _ in true })
-		// One card is placed, so two more fit, whatever their kind.
-		#expect(under.map(\.uuid) == [ids[0], ids[1]])
-		#expect(!under.contains { $0.uuid == one })
+		#expect(LinkedMessageLayout.appended(message: text, parts: parts, isCard: { _ in true }).isEmpty)
 	}
 
-	@Test("the three cards are shared by every kind, in the order the message links them")
-	func capAcrossKinds() {
+	@Test("only the first object linked in a sentence gets a card under the message, whatever else it links")
+	func appendedTextCardOnly() {
 		let ids = (1...4).map { "0000000\($0)-2222-3333-4444-555555555555" }
 		let text = "see \(fileURL(file)) and \(object(ids[0])) and \(object(ids[1])) and \(object(ids[2]))"
 		let under = LinkedMessageLayout.appended(message: text, parts: [], isCard: { _ in true })
-		#expect(under.map(\.uuid) == [file, ids[0], ids[1]])
+		#expect(under.map(\.uuid) == [ids[0]])
+	}
+
+	@Test("agents, files, chats, flows and triggers linked in a sentence get no card under the message")
+	func appendedNoOtherKinds() {
+		let text =
+			"ask [A](https://maskin.io/\(ws)/agents/\(one)) about [F](\(fileURL(file))), [C](https://maskin.io/\(ws)/chats/\(two)), "
+			+ "[L](https://maskin.io/\(ws)/loops/\(one)) and [T](https://maskin.io/\(ws)/triggers/\(two))"
+		#expect(LinkedMessageLayout.appended(message: text, parts: [], isCard: { _ in true }).isEmpty)
+	}
+
+	@Test("a draft to approve linked in a sentence still gets its card, besides the text card")
+	func appendedKeepsActionCards() {
+		let text = "see [one](\(object(one))) and the draft [two](\(object(two)))"
+		let under = LinkedMessageLayout.appended(
+			message: text, parts: [], isCard: { _ in true }, needsAction: { $0.uuid == two })
+		#expect(under.map(\.uuid) == [one, two])
 	}
 
 	@Test("stand-alone links past the cap stay links in the text")
@@ -222,6 +271,30 @@ struct LinkedTargetsTests {
 		#expect(parts == [.markdown(text)])
 		let under = LinkedMessageLayout.appended(message: text, parts: parts, isCard: { _ in true }, skipping: skipping)
 		#expect(under.map(\.uuid) == [two])
+	}
+
+	@Test("an agent a message handed work to stays a link, so its handoff card is the only card")
+	func handedOffAgentGetsNoCard() {
+		let handed = SpawnedSession(id: "s1", status: "running", actorID: one, actorName: "Dev", actionPrompt: "Fix it")
+		let other = LinkedTarget(kind: .agent, uuid: two)
+		let text = "[Dev](https://maskin.io/\(ws)/agents/\(one))\n\n[Rev](https://maskin.io/\(ws)/agents/\(two))"
+		let skipping = LinkedMessageLayout.handedOffAgentKeys([handed])
+		#expect(skipping == ["agent:\(one)"])
+		let parts = LinkedMessageLayout.parts(
+			segments: LinkedMessageSplitter.split(text), isCard: { _ in true }, skipping: skipping)
+		let cards = parts.compactMap { part -> LinkedTarget? in
+			if case .card(let target) = part { return target }
+			return nil
+		}
+		#expect(cards == [other])
+		let under = LinkedMessageLayout.appended(message: text, parts: parts, isCard: { _ in true }, skipping: skipping)
+		#expect(under.isEmpty)
+	}
+
+	@Test("a handoff the strip has no pill for does not hide the agent card")
+	func unpilledHandoffKeepsCard() {
+		let odd = SpawnedSession(id: "s2", status: "paused", actorID: one, actorName: "Dev", actionPrompt: "Wait")
+		#expect(LinkedMessageLayout.handedOffAgentKeys([odd]).isEmpty)
 	}
 
 	@Test("at most ten objects are looked up in a message, the rest stay plain")
@@ -361,5 +434,18 @@ struct LinkedTargetsTests {
 		#expect(split == [.markdown("- a"), .card(LinkedTarget(kind: .object, uuid: one)), .markdown("- c")])
 		let plain = LinkedMessageLayout.parts(segments: LinkedMessageSplitter.split(around), isCard: { _ in false })
 		#expect(plain == [.markdown(around)])
+	}
+
+	@Test("mayLink finds each kind of address anywhere in the text and nothing else")
+	func mayLinkSeesEveryKind() {
+		for kind in ["objects", "files", "agents", "chats", "loops", "triggers"] {
+			#expect(LinkedConversationItems.mayLink("see https://maskin.io/ws/\(kind)/abc now"))
+			#expect(LinkedConversationItems.mayLink("/\(kind)/"))
+		}
+		#expect(LinkedConversationItems.mayLink(String(repeating: "word ", count: 5000) + "/files/x"))
+		#expect(LinkedConversationItems.mayLink("æøå 🙂 /objects/ end"))
+		#expect(!LinkedConversationItems.mayLink(""))
+		#expect(!LinkedConversationItems.mayLink("/objects and objects/ and /unknown/ and //"))
+		#expect(!LinkedConversationItems.mayLink("ends with a slash /"))
 	}
 }

@@ -17,6 +17,7 @@ import { PgNotifyBridge } from '@maskin/realtime'
 import { S3StorageProvider } from '@maskin/storage'
 import { eq, sql } from 'drizzle-orm'
 import { createApp } from './app-factory'
+import { EventSealJob } from './jobs/event-seals'
 import { FileUploadReaperJob } from './jobs/file-upload-reaper'
 import { HeldSendSweeperJob } from './jobs/held-send-sweeper'
 import { ChainSnapshotJob } from './jobs/keychain-chain-snapshot'
@@ -45,8 +46,10 @@ import {
 	type DevBootstrapResult,
 	maybeBootstrapDev,
 	seedMarketplaceIfEmpty,
+	seedMarketplaceLoops,
 } from './lib/dev-bootstrap'
 import { runDraftApprovalSkillBackfillOnBoot } from './lib/draft-approval-skill-boot'
+import { DRAIN_DEADLINE_MS, drainServer, resolveDrainDelayMs } from './lib/drain'
 import { registerHeldSendSenders } from './lib/held-sends/senders'
 import { migrateAgentToolServers } from './lib/integrations/migrate-agent-tool-servers'
 import { migrateCustomServerToolLists } from './lib/integrations/migrate-custom-server-tool-lists'
@@ -54,6 +57,7 @@ import { moveCopiesOntoIntegrations } from './lib/integrations/move-copies-to-in
 import { repopulateLinkedInMcpRegistryOnBoot } from './lib/integrations/providers/linkedin-unipile/boot-repopulation'
 import { assertKeychainKeyConfig } from './lib/keychain-kms'
 import { logger } from './lib/logger'
+import { readiness } from './lib/readiness'
 import { recordDbTime, setRouteTimingSink } from './lib/request-timing'
 import { createRouteTimingStore } from './lib/route-timing-store'
 import { withRunTiming } from './lib/run-timing'
@@ -64,6 +68,7 @@ import { initMcpRateLimit, stopMcpRateLimit } from './routes/mcp'
 import { fetchServerHealth } from './services/agent-server-client'
 import { AgentStorageManager } from './services/agent-storage'
 import { ApnsSender } from './services/apns'
+import { AskEscalation } from './services/ask-escalation'
 import { BlockedToolCallsCleaner } from './services/blocked-tool-calls-cleaner'
 import { BriefCacheCleaner } from './services/brief-cache-cleaner'
 import { BriefingEmailScheduler } from './services/briefing-email-scheduler'
@@ -93,6 +98,7 @@ import { OrphanThreadDetector } from './services/orphan-thread-detector'
 import { PosthogAccountSync } from './services/posthog-account-sync'
 import { ResendDomainVerifier } from './services/resend-domain-verifier'
 import { RuntimeTelemetry } from './services/runtime-telemetry'
+import { SessionContinuation } from './services/session-continuation'
 import { SessionDispatchQueue } from './services/session-dispatch-queue'
 import { SessionDispatcher } from './services/session-dispatcher'
 import { configureSessionLifecycle } from './services/session-lifecycle'
@@ -101,11 +107,13 @@ import { SessionRetryScheduler } from './services/session-retry-scheduler'
 import { SessionSelfHealJob } from './services/session-self-heal-job'
 import { ShadowJudgeScheduler } from './services/shadow-judge-scheduler'
 import { StageTaskCreator } from './services/stage-tasks'
+import { StalledWorkSweep } from './services/stalled-work'
 import { SupportChatEmailScheduler } from './services/support-chat-email-scheduler'
 import { CommentDispatcher, TriggerRunner } from './services/trigger-runner'
+import { heldVoiceCallIds } from './services/voice-realtime-call'
 import {
 	VoiceSessionTimeoutSweeper,
-	endAllLiveVoiceSessions,
+	endHeldVoiceSessions,
 } from './services/voice-session-timeout-sweeper'
 import { VoiceToolCallLogCleaner } from './services/voice-tool-call-log-cleaner'
 import { WebPushSender } from './services/web-push'
@@ -141,12 +149,19 @@ const db = createDb(databaseUrl, {
 			{ runningQueries, sql, reason },
 		)
 	},
-	onQueryTimeout: ({ timeoutMs, inFlight, sql }) => {
-		logger.error('DB query got no response', {
+	onQueryRetry: ({ sql }) => {
+		logger.info('DB read sent again on another connection after it got no answer', { sql })
+	},
+	onQueryTimeout: ({ timeoutMs, inFlight, sql, willRetry }) => {
+		// A read that is sent again usually succeeds, and then nobody saw an error: a warning is
+		// enough. The error (and its Sentry issue) is for a query that was given up on.
+		const log = willRetry ? logger.warn : logger.error
+		log('DB query got no response', {
 			timeoutMs,
 			inFlight,
 			poolSize: dbPoolSize,
 			sql,
+			willRetry,
 		})
 		// Ask the database itself what its connections are doing, from a connection of our own,
 		// so the next stall leaves that evidence in the logs before anyone redeploys.
@@ -219,9 +234,15 @@ repopulateLinkedInMcpRegistryOnBoot(db).catch((err) => {
 // LISTEN/NOTIFY requires a direct (session-mode) connection when using a connection
 // pooler in transaction mode. Set DATABASE_URL_DIRECT to a non-pooled connection string.
 const notifyBridge = new PgNotifyBridge(process.env.DATABASE_URL_DIRECT || databaseUrl)
-notifyBridge.start().then(() => {
+// Awaited: /api/ready must not say ready before the bridge listens (events would be missed).
+try {
+	await notifyBridge.start()
+	readiness.notifyBridgeStarted = true
 	logger.info('PG NOTIFY bridge started')
-})
+} catch (err) {
+	logger.error('PG NOTIFY bridge failed to start — exiting', { error: String(err) })
+	process.exit(1)
+}
 
 // S3-compatible storage (SeaweedFS for dev, any S3 service in production)
 const storageProvider = new S3StorageProvider({
@@ -297,6 +318,7 @@ const triggerRunner = new TriggerRunner(db, notifyBridge, sessionManager)
 triggerRunner
 	.start()
 	.then(() => {
+		readiness.triggerRunnerStarted = true
 		logger.info('Trigger runner started')
 	})
 	.catch((err) => {
@@ -308,8 +330,11 @@ const commentDispatcher = new CommentDispatcher(db, notifyBridge, sessionManager
 commentDispatcher.start()
 
 // Wakes the driver when its child tasks close, a blocker clears, its object is moved by someone
-// else or a decision card expires. Does nothing unless the workspace has the driver-wake flag.
-const driverWaker = new DriverWaker(db, notifyBridge)
+// else or a decision card expires.
+// It also hands every run that ended to the continuation, which starts the next run on a task that
+// still has an open, due next step (FEATURE_SESSION_CONTINUE=0 turns that off).
+const sessionContinuation = new SessionContinuation(db)
+const driverWaker = new DriverWaker(db, notifyBridge, { sessionEnd: sessionContinuation })
 driverWaker.start()
 
 // Creates a flow stage's standard tasks (metadata.stage_tasks on the flow) when an object enters the
@@ -317,16 +342,19 @@ driverWaker.start()
 const stageTaskCreator = new StageTaskCreator(db, notifyBridge)
 stageTaskCreator.start()
 
-// Finds objects with an overdue or missing next step and wakes their driver. Only looks at
-// workspaces with the next-step-sweep flag, and is record-only there until the workspace has been
-// swept for 3 days and has the next-step-sweep-wake flag.
-const nextStepSweep = new NextStepSweep(db)
+// Finds objects with an overdue or missing next step and wakes their driver. Looks at every
+// workspace, and is record-only in a workspace until it has been swept there for 3 days.
+const nextStepSweep = new NextStepSweep(db, { continuation: sessionContinuation })
 nextStepSweep.start()
 
 // Carries out the default on silence of a decision card whose deadline passed with no answer.
-// Does nothing unless the workspace has the decision-default flag.
 const decisionDefaultWake = new DecisionDefaultWake(db)
 decisionDefaultWake.start()
+
+// Escalates once an ask to a person that ran out with no answer and no default, and wakes the
+// agent that asked. Does nothing unless the workspace has the ask-expiry flag.
+const askEscalation = new AskEscalation(db)
+askEscalation.start()
 
 const apnsSender = new ApnsSender(db)
 const webPushSender = new WebPushSender(db)
@@ -408,6 +436,12 @@ const sessionRetryScheduler = new SessionRetryScheduler(db)
 sessionRetryScheduler.start()
 logger.info('Session retry scheduler started')
 
+// Backup pull behind the event triggers: every 30 minutes, in code, it restarts stalled work (tasks
+// and active bets) with no session on it, lane by lane (services/stalled-work.ts). A workspace with
+// a stalled_work trigger runs it there instead. Killswitch FEATURE_BACKUP_PULL=0.
+const stalledWorkSweep = new StalledWorkSweep(db)
+stalledWorkSweep.start()
+
 // Scheduled pushes. Both only create `notifications` rows; the push fan-out (policy: quiet
 // hours, category toggles, rate limits) delivers them. Briefing: killswitch
 // FEATURE_BRIEFING_PUSH=0. Lifecycle: off unless PUSH_LIFECYCLE_ENABLED=1.
@@ -487,8 +521,9 @@ logger.info('Held send sweeper started')
 const telnyxSyncWorkspaceId = process.env.TELNYX_RECORDING_SYNC_WORKSPACE_ID
 const telnyxSyncActorId = process.env.TELNYX_RECORDING_SYNC_ACTOR_ID
 const telnyxSyncLoopId = process.env.TELNYX_RECORDING_SYNC_LOOP_ID
+let telnyxRecordingSyncJob: TelnyxRecordingSyncJob | undefined
 if (telnyxSyncWorkspaceId && telnyxSyncActorId && telnyxSyncLoopId) {
-	const telnyxRecordingSyncJob = new TelnyxRecordingSyncJob(db, storageProvider, {
+	telnyxRecordingSyncJob = new TelnyxRecordingSyncJob(db, storageProvider, {
 		workspaceId: telnyxSyncWorkspaceId,
 		actorId: telnyxSyncActorId,
 		loopId: telnyxSyncLoopId,
@@ -507,8 +542,9 @@ if (telnyxSyncWorkspaceId && telnyxSyncActorId && telnyxSyncLoopId) {
 const stripeSyncWorkspaceId = process.env.STRIPE_PAYMENT_SYNC_WORKSPACE_ID
 const stripeSyncActorId = process.env.STRIPE_PAYMENT_SYNC_ACTOR_ID
 const stripeSyncLoopId = process.env.STRIPE_PAYMENT_SYNC_LOOP_ID
+let stripePaymentSyncJob: StripePaymentSyncJob | undefined
 if (stripeSyncWorkspaceId && stripeSyncActorId && stripeSyncLoopId) {
-	const stripePaymentSyncJob = new StripePaymentSyncJob(db, {
+	stripePaymentSyncJob = new StripePaymentSyncJob(db, {
 		workspaceId: stripeSyncWorkspaceId,
 		actorId: stripeSyncActorId,
 		loopId: stripeSyncLoopId,
@@ -556,6 +592,11 @@ logger.info('DEK rotation job scheduled')
 const chainSnapshotJob = new ChainSnapshotJob(db)
 chainSnapshotJob.start()
 logger.info('Chain snapshot job scheduled')
+
+// History: every 10 minutes, seal the rows older than 10 minutes so an exported file can be checked.
+const eventSealJob = new EventSealJob(db)
+eventSealJob.start()
+logger.info('History seal job scheduled')
 
 // VIES-hold scheduler: 15-min cron running T+2h reminder + T+24h timeout
 // sweeps for the VAT-correct-checkout bet (a9e19ca4). Both sweeps early-return
@@ -679,6 +720,8 @@ if (process.env.NODE_ENV === 'production') {
 				sessionId: session.id,
 				image: spec.image,
 				env: spec.env,
+				// Omitted when empty (switch off): the payload stays byte-identical to today.
+				...(spec.secrets.length > 0 && { secrets: spec.secrets }),
 				memoryMib: spec.memoryMib,
 				cpus: spec.cpus,
 				sourceSessionId: session.sourceSessionId ?? undefined,
@@ -735,6 +778,7 @@ if (process.env.NODE_ENV === 'production') {
 		},
 	})
 	sessionDispatchQueue.setDispatchFn(dispatcher.dispatch)
+	sessionDispatchQueue.setStopRemoteRun(dispatcher.stopRun)
 	sessionManager.setDispatchQueue(sessionDispatchQueue)
 	logger.info('Session dispatcher wired for production — sessions route to agent-servers')
 }
@@ -746,6 +790,9 @@ logger.info('Session dispatch queue started')
 initMcpRateLimit()
 
 let shuttingDown = false
+// Set once serve() has returned. A stop signal that arrives while the app is still booting has no
+// server to drain yet.
+const listening: { server?: Server } = {}
 const shutdown = async (signal: string, exitCode = 0) => {
 	// A second signal while the first is still settling is an operator asking
 	// harder, not asking twice. The first gets the graceful path; the second
@@ -756,12 +803,29 @@ const shutdown = async (signal: string, exitCode = 0) => {
 		process.exit(1)
 	}
 	shuttingDown = true
+	// First thing: /api/ready answers 503 from here on, so the proxy stops sending new requests.
+	readiness.shuttingDown = true
 	logger.info(`Received ${signal}, shutting down`)
+	// Stop taking new work: the trigger runner and comment dispatcher stop listening, so this copy
+	// claims no further ticks or mentions, and the jobs that act on shared rows stop with them.
+	// Work already claimed is waited for below. (Audit: comment on the "Make cron and mention runs
+	// fire once" task.)
+	void triggerRunner.stop()
+	commentDispatcher.stop()
+	sessionRetryScheduler.stop()
+	stalledWorkSweep.stop()
+	loopVersionPusher.stop()
+	viesSchedulerJob.stop()
+	shadowJudgeScheduler.stop()
+	supportChatEmailScheduler.stop()
+	telnyxRecordingSyncJob?.stop()
+	stripePaymentSyncJob?.stop()
 	sessionDispatchQueue.stop()
 	driverWaker.stop()
 	stageTaskCreator.stop()
 	nextStepSweep.stop()
 	decisionDefaultWake.stop()
+	askEscalation.stop()
 	stopMcpRateLimit()
 	purgeIdempotencyJob.stop()
 	youtubeActionsSweepJob.stop()
@@ -772,6 +836,7 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	upgradeLegacyCredentialsJob.stop()
 	rotateDeksJob.stop()
 	chainSnapshotJob.stop()
+	eventSealJob.stop()
 	notificationPush.stop()
 	flowActivity.stop()
 	briefingPushScheduler.stop()
@@ -782,8 +847,20 @@ const shutdown = async (signal: string, exitCode = 0) => {
 	workspaceUsageSnapshotScheduler.stop()
 	liveActivityPush.stop()
 	voiceSessionTimeoutSweeper.stop()
+	// The drain (DRAIN_DELAY_MS=0 skips it and exits as soon as the jobs are stopped): keep serving
+	// for a few seconds, end the open streams so clients reconnect to the new copy, then close the
+	// server and wait for requests and claimed dispatch work, at most 15 seconds in all.
+	const drainDelayMs = resolveDrainDelayMs(process.env)
+	if (drainDelayMs > 0 && listening.server) {
+		const drained = await drainServer(listening.server, {
+			delayMs: drainDelayMs,
+			deadlineMs: DRAIN_DEADLINE_MS,
+		})
+		logger.info('Drain finished', drained)
+	}
+	// Only the calls this copy holds: the other copy running during a deploy owns the rest.
 	// Rows would otherwise stay live until the sweeper finds them after restart.
-	await endAllLiveVoiceSessions(db).catch((err) =>
+	await endHeldVoiceSessions(db, heldVoiceCallIds()).catch((err) =>
 		logger.error(
 			`Failed to end live voice sessions on shutdown: ${err instanceof Error ? err.message : String(err)}`,
 		),
@@ -801,6 +878,11 @@ const shutdown = async (signal: string, exitCode = 0) => {
 			`Failed to settle in-flight turn replays: ${err instanceof Error ? err.message : String(err)}`,
 		)
 	}
+	// Stops the session watchdog and flushes telemetry; bounded, so a slow flush cannot hold the exit.
+	await Promise.race([
+		sessionManager.stop().catch(() => {}),
+		new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+	])
 	process.exit(exitCode)
 }
 process.on('SIGTERM', () => void shutdown('SIGTERM'))
@@ -825,6 +907,7 @@ logger.info(`Starting server on port ${port}`)
 let bootstrap: DevBootstrapResult | null = null
 try {
 	// Before the dev workspace is made: a new workspace installs Knowledge Wiki from the marketplace.
+	// (Local dev only. Production syncs the marketplace after the port is open, below.)
 	await seedMarketplaceIfEmpty(db)
 	bootstrap = await maybeBootstrapDev(db, agentStorage, sessionManager, storageProvider)
 	if (bootstrap) {
@@ -896,6 +979,23 @@ ${mcpSetup}
 	})
 })
 nodeWebSocket?.injectWebSocket(server)
+listening.server = server as Server
+
+// The marketplace sync used to run before the server listened, which held every deploy back by the
+// seed's run time. It is idempotent, so running it once the port is open changes nothing but when.
+// A failure is logged and never stops the app. Local dev already synced before bootstrap above.
+if (process.env.NODE_ENV === 'production') {
+	void seedMarketplaceLoops(db).then(
+		(result) =>
+			logger.info('Marketplace sync', {
+				inserted: result.inserted.length,
+				updated: result.updated.length,
+				unchanged: result.unchanged.length,
+				retired: result.retired.length,
+			}),
+		(err) => logger.error('Marketplace sync failed', { error: String(err) }),
+	)
+}
 
 // Hono has no WebSocket support, so the workspace-desktop stream is handled on
 // the raw http.Server — see services/desktop-relay.ts. Any other upgrade

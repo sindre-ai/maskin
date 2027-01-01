@@ -42,7 +42,7 @@ struct NotificationsPage: View {
 							subtitle: "Follow each cycle on the Lock Screen",
 							accessory: .toggle(isOn: cycles.isOn(flow.id), set: { cycles.setOn($0, flowId: flow.id) }))
 					})
-				PageFootnote(text: "A card shows the cycle running now and turns to Needs you when it is waiting on you. It updates while Maskin is open.")
+				PageFootnote(text: "Shows a running cycle on the Lock Screen.")
 			}
 			if status == .off {
 				PageFootnote(text: "Notifications are off for Maskin on this device.")

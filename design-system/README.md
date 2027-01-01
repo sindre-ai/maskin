@@ -1,5 +1,17 @@
 # Design system patterns
 
+> The component list, tokens, status and history live on the knowledge page
+> [Maskin design system](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/50e6069a-1175-483f-a593-0c1bc58fb5f3). Start there. This file keeps only the per-pattern notes that must
+> sit next to the code.
+
+## Colours: one source
+
+`tokens/colors.json` holds the web colour values (light and dark) and the map from each iPhone
+`MaskinColor` name to a web token. `node apps/apple/scripts/gen-tokens.mjs` writes the colour values in
+`apps/web/src/app.css` and `apps/apple/Sources/MaskinDesign/Generated/Tokens.swift` from it, and CI runs
+it with `--check`. Change a colour in the JSON, never in a generated file. Spacing, radii, type and motion
+are not in this file yet.
+
 New patterns land here in the PR that introduces them, with one line on why the existing
 patterns do not do the job. Reuse a pattern before adding one (see `.claude/rules/frontend.md`).
 

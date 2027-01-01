@@ -2,7 +2,9 @@
 
 Things a person does in the app that must keep working through every redesign. Each row has a UI
 test named `testMK<nn>_…` in `Apps/MaskinUITests/MustKeepTests.swift` (MK-01 to MK-09) or
-`Apps/MaskinUITests/MustKeepMoreTests.swift` (MK-10 and up).
+`Apps/MaskinUITests/MustKeepMoreTests.swift` (MK-10 and up). MK-26 is the one row with a unit test
+(`Tests/MaskinCoreTests/DeepLinks/HomeScreenQuickActionTests.swift`), because no UI test can press the Home Screen icon.
+The protected rules these rows hold up are listed in `invariants.md`.
 
 ## What these tests prove, and what they do not
 
@@ -13,10 +15,13 @@ contain renders. A row passing is necessary, not sufficient. Each row below stat
 ## Rules
 
 1. **Run them before opening a design PR, and paste the result in the PR body.** The "Apple must-keep UI tests"
-   workflow runs them on a hosted Mac when a PR changes the tests, the demo server or the script (it is not a
-   required check, and takes 30 to 40 minutes). Run it by hand from the Actions tab when your PR touches none of
-   those, or run `apps/apple/scripts/run-must-keep.sh` on a Mac (starts the demo server on a free port, runs the
-   tests, stops it). They do not run nightly.
+   workflow runs them on a hosted Mac when a PR changes the iPhone app code (`Apps/Maskin`, `Sources`,
+   `project.yml`), the tests, the demo server or the script, and **every night at 04:30 UTC on main**. It is not a
+   required check (a required check with path filters blocks every PR where it does not run, and each run takes
+   30 to 40 minutes on a Mac), so the nightly run is the guard for anything the path filter misses. Run it by hand
+   from the Actions tab when your PR touches none of those, or run `apps/apple/scripts/run-must-keep.sh` on a Mac
+   (starts the demo server on a free port, runs the tests, stops it). A red nightly run is listed under Actions >
+   Apple must-keep UI tests (filter: event schedule); see rule 9.
 2. **A redesign PR must not make any row fail.**
 3. **Never delete or loosen a test to get a PR through.** If a feature is removed or moved on
    purpose, change its row here **and** its test in the same PR, and say so in the PR description
@@ -40,8 +45,8 @@ contain renders. A row passing is necessary, not sufficient. Each row below stat
 | ID | What the person does | What must happen | Limit: what it does not prove | Test |
 |----|----------------------|------------------|-------------------------------|------|
 | MK-01 | On For you, taps **Live briefing** in the top bar | The call screen opens (End call and Minimise call buttons) | The call connects (in the demo it always reads "Couldn't connect the call"), audio works, which agent it is with | `testMK01_LiveBriefingFromForYou` |
-| MK-02a | In the Chief of Staff chat, taps **Live** (chat header, or **Live conversation** in the composer's + menu) | The call screen opens | Which agent the call is with; that it connects | `testMK02a_LiveWithChiefOfStaffFromChat` |
-| MK-02b | In the Outreach room (several agents), taps **Live** | The call screen opens | Same | `testMK02b_LiveWithAgentRoomFromChat` |
+| MK-02a | In the Chief of Staff chat, taps the black **Live** disc beside dictation in the composer (the header has no Live button since spec P) | The call screen opens | Which agent the call is with; that it connects | `testMK02a_LiveWithChiefOfStaffFromChat` |
+| MK-02b | In the Outreach room (several agents), taps **Live** (the black disc in the composer, or **Live conversation** in the + menu where a flow room has no dictation) | The call screen opens | Same | `testMK02b_LiveWithAgentRoomFromChat` |
 | MK-03 | Long-presses a message and chooses **Reply in thread** | The thread opens with a Reply field | That a reply is sent | `testMK03_ReplyInThread` |
 | MK-03b | Long-presses a message and chooses **Select text** | The sheet opens with the words and a Done button | That a single word can be selected and copied | `testMK03b_SelectText` |
 | MK-04 | In a chat, sees a message with replies | Shows "2 replies", replies stay out of the main timeline, tapping opens both replies | Unread counts, replies by agents, "also send to chat" | `testMK04_ThreadWithRepliesOpens` |
@@ -69,7 +74,16 @@ contain renders. A row passing is necessary, not sufficient. Each row below stat
 | MK-19 | In the Contoso renewal thread, long-presses their own reply ("Thanks, I will raise it with Contoso."), chooses **Edit**, changes the words and taps Send | The reply bar shows the "Editing message" strip; the thread shows the new words | The "edited" mark; that the real server accepts the edit (the demo server does); that Edit is not offered on someone else's reply (unit-tested, not driven); editing the thread's first message | `testMK19_EditOwnReplyInThread` |
 | MK-20 | Opens the profile sheet from the Account button | On iPad the first row is **Switch workspace** and names the current workspace; on iPhone there is no such row and the **Switch** button on the workspace card opens the workspace picker | Switching to another workspace (the demo has one); the iPad row in portrait, which this iPhone run does not draw | `testMK20_ProfileSheetSwitchWorkspaceRow` |
 | MK-21 | Starts a live call (Live briefing), taps **Minimise call**, then **Open call** | Minimising shows the call bar above the chat with an Open call button; Open call brings the full-screen call back (End call and Minimise call show again) | That the text box shows under the bar and a typed line reaches the agent in the call (needs a real call); the swipe down, which a test cannot do on this screen; More menu rows | `testMK21_MinimiseAndOpenTheCall` |
+| MK-22 | Opens the Chats tab and looks at the Chats header, then opens the Chief of Staff chat and looks at its header | Neither the Chats header nor the chat header has an Agents button, and the chat header has no Threads button (Sebastian removed the Agents button on 28 Dec, spec BB; Agents stays in the profile menu) | That the profile menu entry opens the list of agents; that the Live disc is black (a look, not a tap); the iPad list header, which this iPhone run does not draw | `testMK22_ChatsHeaderHasNoAgentsButton`, `testMK22_ChatHeaderHasNoAgentsButton` Not yet run on a Mac. |
+| MK-23 | In the Chats list, swipes a chat row to the left | Archive, Read (Unread on a read chat), Pin (Unpin on a pinned one) and Later are offered; Later answers with the toast "Moved to Later…" and Undo | That the chat really moves to Later, is pinned, archived or marked read (the demo server does not keep them); Undo; a full swipe; the Later button on a chat that is already on Later (it is not offered there) | `testMK23_SwipeLeftOnChatRowOffersArchiveReadPinLater` Not yet run on a Mac. |
+| MK-23b | In the Chats list, swipes a chat that stopped ("Stopped. Usage limit reached.") to the right | Retry is offered, and answers with the toast "Retrying" | That the chat starts again (the demo server answers, nothing runs); that Retry is not offered on a chat that did not stop | `testMK23b_SwipeRightOnStoppedChatOffersRetry` Not yet run on a Mac. |
+| MK-24 | In the Chats list, long-presses a chat row | The menu offers Archive, Later, Pin and Mark read. Delete is not in this menu (it is in the search result menu, MK-06; the list behind the menu has no Delete in the code today) | That any menu action works (MK-23 covers the same actions by swipe); the menu on a stopped chat, which adds Retry; the Later check counts the Later labels before and after the press and expects one more, because the Later filter pill above the list has the same label and may be scrolled out of the tree | `testMK24_LongPressChatRowShowsMenu` Not yet run on a Mac. |
+| MK-25 | In the Chats list, pulls the list down past its top | The search field "Search chats" opens, and Close search closes it | That the search finds anything (MK-06); the same pull on Flows and Items (`PullDownSearchTests`, not part of this list) | `testMK25_PullDownOnChatsOpensSearch` Not yet run on a Mac. |
+| MK-26 | Long-presses the Maskin icon on the Home Screen and taps New message, or For you | New message opens the new message sheet, For you opens For you | Limit: no UI test can press an icon on the Home Screen, so this row is guarded by a unit test, not a UI test. It proves the two quick actions in `project.yml` (types and titles, in order) match the app's list. It does not prove the tap opens the right screen, or that the icon menu shows on a device (check by hand on an iPhone) | `HomeScreenQuickActionTests.theHomeScreenMenuInProjectYmlIsNewMessageThenForYou` (unit test, runs with `swift test`) Not yet run on a Mac. |
+| MK-27 | Taps the round + at the end of the tab bar | The new message sheet opens with Chief of Staff already in To | That a message can be sent from it (`NewMessageSheetTests`); the + on iPad, which sits in the bottom bar | `testMK27_PlusButtonOpensNewMessage` Not yet run on a Mac. |
+| MK-27b | With a hardware keyboard, presses Cmd N | The new message sheet opens (To is empty) | That the shortcut works on a real iPhone with a keyboard: a simulator key press is the only check. If this fails only here, the keyboard route is the cause, not the sheet | `testMK27b_CmdNOpensNewMessage` Not yet run on a Mac. |
+| MK-28 | With a hardware keyboard, presses Cmd K | Search opens with its search field | Same as MK-27b; that search finds anything (MK-06) | `testMK28_CmdKOpensSearch`. Limit: on the Mac CI simulator the Cmd K key press never reached the app in two runs (Cmd N does), so the UI test skips with that reason when the screen is unchanged. The action behind the shortcut is covered by a unit test, and the Cmd K binding on the Go menu item is guarded by `searchKeepsItsCmdKBinding` in `ShellCommandsTests`. |
 
 ## Candidates to add next
 
-Use a row action from the Chats list (pin, archive, delete a chat).
+None at the moment. Add a line here when you find a gesture or shortcut with no row.

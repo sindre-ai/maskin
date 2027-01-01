@@ -2,6 +2,7 @@ import { PageHeader } from '@/components/layout/page-header'
 import { CreatePicker } from '@/components/shared/create-picker'
 import { EmptyState } from '@/components/shared/empty-state'
 import { Skeleton } from '@/components/shared/loading-skeleton'
+import { PendingChangeCount } from '@/components/shared/pending-change-count'
 import { QueryStateError } from '@/components/shared/query-state'
 import { RouteError } from '@/components/shared/route-error'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
@@ -113,6 +114,7 @@ function TriggersRoute() {
 				/>
 			) : (
 				<div className="flex flex-col gap-8">
+					<PendingChangeCount kind="trigger" />
 					<TriggerGroup title="In flows" emptyText="No flow has a trigger yet">
 						{inFlows.map(renderRow)}
 					</TriggerGroup>

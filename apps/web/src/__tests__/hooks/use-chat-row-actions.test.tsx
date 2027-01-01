@@ -85,6 +85,6 @@ describe('useChatRowActions', () => {
 		vi.mocked(api.conversations.retryMessage).mockRejectedValue(new Error('no'))
 		const { result } = renderHook(() => useChatRowActions('ws-1'), { wrapper: TestWrapper })
 		await act(() => result.current.retry(row, 'menu'))
-		expect(toast.error).toHaveBeenCalledWith('Failed to retry')
+		expect(toast.error).toHaveBeenCalledWith('no')
 	})
 })

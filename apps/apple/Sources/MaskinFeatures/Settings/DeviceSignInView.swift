@@ -41,7 +41,7 @@ struct DeviceSignInView: View {
 
 	private var title: String {
 		switch store.step {
-		case .enterCode: "Sign in a device"
+		case .enterCode: "Sign in on Apple TV"
 		case .confirm(let preview): "Sign in \(preview.client == "tvos" ? "Apple TV" : "this device")?"
 		case .approved: "Your device is signing in"
 		case .refused: "Sign-in refused"
@@ -53,7 +53,7 @@ struct DeviceSignInView: View {
 		PageTextField(
 			title: "XXXX-XXXX", text: Binding(get: { store.code }, set: { store.setCode($0) }),
 			mono: true, characters: true, submit: { Task { await store.lookUp() } })
-		PageFootnote(text: "Open Maskin on your Apple TV. It shows an 8 character code to type here.")
+		PageFootnote(text: "Enter the 8 character code from your Apple TV.")
 		Button("Continue") { Task { await store.lookUp() } }
 			.buttonStyle(.primaryAction)
 			.disabled(!store.canContinue)

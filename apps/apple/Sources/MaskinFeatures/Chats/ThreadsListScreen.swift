@@ -63,7 +63,7 @@ struct ThreadsListScreen: View {
 }
 
 /// The Threads row at the top of Team when the filter chips (which carry their own Threads chip)
-/// are off: an icon, "Threads", how many have unread replies, and a chevron.
+/// are off: an icon, "Threads", how many replies are unread, and a chevron.
 struct ThreadsEntryRow: View {
 	let unread: Int
 	let onOpen: () -> Void
@@ -95,6 +95,6 @@ struct ThreadsEntryRow: View {
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.maskinPressed)
-		.accessibilityLabel(unread > 0 ? "Threads, \(unread) with new replies" : "Threads")
+		.accessibilityLabel(unread > 0 ? "Threads, \(unread) new \(unread == 1 ? "reply" : "replies")" : "Threads")
 	}
 }

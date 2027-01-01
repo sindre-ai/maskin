@@ -1,9 +1,12 @@
+import { AskBillingOwnerButton } from '@/components/billing/ask-billing-owner-button'
 import { PLAN_NAME } from '@/components/billing/plan-picker'
 import { PlanExpiredDialog } from '@/components/billing/trial-expired-banner'
+import { BuyCreditsDialog } from '@/components/settings/buy-credits-dialog'
 import { Button } from '@/components/ui/button'
 import { useBillingUsage } from '@/hooks/use-billing'
 import { useHeightVar } from '@/hooks/use-height-var'
 import { usePlanUsage } from '@/hooks/use-plan-usage'
+import { useTopUpOffer } from '@/hooks/use-topup-offer'
 import type { BillingUsageResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { periodEndLabel } from '@/lib/plan-usage'
@@ -14,9 +17,13 @@ import { type ReactNode, useRef, useState } from 'react'
 /**
  * What the 100% screens say, for the plan in front of them. A trial waits until
  * the trial ends; a paid plan waits until the month rolls over. Both can be
- * ended by picking a plan now. Words are the design spec's.
+ * ended by picking a plan now, or by buying usage credits when `topUp` is set
+ * (no price or rate in the words: the rate is not set yet). Words are the design spec's.
  */
-export function planLimitCopy(usage: Pick<BillingUsageResponse, 'plan' | 'period_resets_in_ms'>): {
+export function planLimitCopy(
+	usage: Pick<BillingUsageResponse, 'plan' | 'period_resets_in_ms'>,
+	topUp = false,
+): {
 	banner: string
 	button: string
 	notice: string
@@ -26,21 +33,22 @@ export function planLimitCopy(usage: Pick<BillingUsageResponse, 'plan' | 'period
 		return {
 			banner: `You have used 100% of your trial. New work waits until your trial ends${
 				resets ? ` on ${resets}` : ''
-			}, or you can choose a plan now.`,
+			}, or you can ${topUp ? 'buy usage credits or ' : ''}choose a plan now.`,
 			button: 'Choose a plan',
-			notice:
-				'Your agents are paused. Your plan is used up. Work starts again when you choose a plan.',
+			notice: `Your agents are paused. Your plan is used up. Work starts again when you ${
+				topUp ? 'buy usage credits or ' : ''
+			}choose a plan.`,
 		}
 	}
 	const name = PLAN_NAME[usage.plan as PaidPlan] ?? 'plan'
 	return {
 		banner: `You have used 100% of your ${name} plan. New work waits until ${
 			resets ?? 'next month'
-		}, or you can change plan now.`,
+		}, or you can ${topUp ? 'buy usage credits or ' : ''}change plan now.`,
 		button: 'Change plan',
 		notice: `Your agents are paused. Your plan is used up. Work starts again on ${
 			resets ?? 'the next period'
-		}, or when you change plan.`,
+		}, or when you ${topUp ? 'buy usage credits or ' : ''}change plan.`,
 	}
 }
 
@@ -52,9 +60,10 @@ export function planLimitCopy(usage: Pick<BillingUsageResponse, 'plan' | 'period
 function usePlanLimitPause(workspaceId: string) {
 	const { data: usage } = useBillingUsage(workspaceId)
 	const { state } = usePlanUsage(workspaceId)
+	const topUp = useTopUpOffer(usage)
 	if (!usage || !state?.paused) return null
 	if (usage.period_resets_in_ms === 0) return null
-	return { usage, copy: planLimitCopy(usage) }
+	return { usage, copy: planLimitCopy(usage, topUp), topUp }
 }
 
 /**
@@ -74,10 +83,11 @@ function PlanLimitBar({ children }: { children: ReactNode }) {
 	)
 }
 
-/** Banner under the header at 100%, with a way to the plan picker. */
+/** Banner under the header at 100%, with a way to the plan picker and, when offered, to a top-up. */
 export function PlanLimitBanner({ workspaceId }: { workspaceId: string }) {
 	const pause = usePlanLimitPause(workspaceId)
 	const [open, setOpen] = useState(false)
+	const [buyOpen, setBuyOpen] = useState(false)
 
 	if (!pause) return null
 	return (
@@ -87,10 +97,27 @@ export function PlanLimitBanner({ workspaceId }: { workspaceId: string }) {
 					<AlertTriangle size={14} className="shrink-0" />
 					<span>{pause.copy.banner}</span>
 				</div>
-				<Button size="sm" variant="outline" onClick={() => setOpen(true)} className="shrink-0">
-					{pause.copy.button}
-				</Button>
+				{pause.usage.ask_owner ? (
+					<AskBillingOwnerButton
+						workspaceId={workspaceId}
+						ownerName={pause.usage.ask_owner.owner_name}
+					/>
+				) : (
+					<div className="flex shrink-0 flex-wrap items-center gap-2">
+						{pause.topUp && (
+							<Button size="sm" onClick={() => setBuyOpen(true)}>
+								Buy usage credits
+							</Button>
+						)}
+						<Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+							{pause.copy.button}
+						</Button>
+					</div>
+				)}
 			</PlanLimitBar>
+			{pause.topUp && (
+				<BuyCreditsDialog workspaceId={workspaceId} open={buyOpen} onOpenChange={setBuyOpen} />
+			)}
 			<PlanExpiredDialog
 				workspaceId={workspaceId}
 				plan={pause.usage.plan}

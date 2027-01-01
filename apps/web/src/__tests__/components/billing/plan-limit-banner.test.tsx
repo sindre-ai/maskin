@@ -4,11 +4,15 @@ import {
 	planLimitCopy,
 } from '@/components/billing/plan-limit-banner'
 import { useBillingUsage } from '@/hooks/use-billing'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('@/hooks/use-feature-flag', () => ({ useFeatureFlag: vi.fn(() => false) }))
+
 vi.mock('@/hooks/use-billing', () => ({
 	useBillingUsage: vi.fn(),
+	useBuyCredits: () => ({ mutate: vi.fn(), isPending: false, isError: false, reset: vi.fn() }),
 	useStripeCheckout: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
 	useBillingCancel: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
 }))
@@ -63,8 +67,62 @@ describe('planLimitCopy', () => {
 	})
 })
 
+describe('planLimitCopy with a top-up', () => {
+	it('names usage credits next to the plan change, with no price or rate', () => {
+		const trial = planLimitCopy({ plan: 'trial', period_resets_in_ms: 86_400_000 }, true)
+		expect(trial.banner).toContain('you can buy usage credits or choose a plan now.')
+		expect(trial.notice).toBe(
+			'Your agents are paused. Your plan is used up. Work starts again when you buy usage credits or choose a plan.',
+		)
+		const paid = planLimitCopy({ plan: 'pro', period_resets_in_ms: 86_400_000 }, true)
+		expect(paid.banner).toContain('you can buy usage credits or change plan now.')
+		expect(paid.notice).toMatch(/or when you buy usage credits or change plan\.$/)
+		for (const c of [trial, paid]) {
+			expect(`${c.banner} ${c.button} ${c.notice}`).not.toMatch(/\$|token|kr\b|dkk/i)
+		}
+	})
+})
+
 describe('PlanLimitBanner', () => {
-	beforeEach(() => vi.clearAllMocks())
+	beforeEach(() => {
+		vi.clearAllMocks()
+		vi.mocked(useFeatureFlag).mockReturnValue(false)
+	})
+
+	it.each([
+		['trial', 'Choose a plan'],
+		['pro', 'Change plan'],
+	])(
+		'offers Buy usage credits next to the plan button on %s when the flag is on',
+		(plan, label) => {
+			vi.mocked(useFeatureFlag).mockReturnValue(true)
+			usage({ plan, credit_topup_available: true })
+			render(<PlanLimitBanner workspaceId="ws-1" />)
+			expect(screen.getByRole('button', { name: label })).toBeInTheDocument()
+			fireEvent.click(screen.getByRole('button', { name: 'Buy usage credits' }))
+			expect(screen.getByRole('dialog')).toHaveTextContent('Buy a top-up')
+		},
+	)
+
+	it("keeps today's screen with the flag off, or when the server says no top-up", () => {
+		usage({ plan: 'pro', credit_topup_available: true })
+		const { unmount } = render(<PlanLimitBanner workspaceId="ws-1" />)
+		expect(screen.queryByRole('button', { name: 'Buy usage credits' })).not.toBeInTheDocument()
+		unmount()
+
+		vi.mocked(useFeatureFlag).mockReturnValue(true)
+		usage({ plan: 'pro', credit_topup_available: false })
+		render(<PlanLimitBanner workspaceId="ws-1" />)
+		expect(screen.queryByRole('button', { name: 'Buy usage credits' })).not.toBeInTheDocument()
+	})
+
+	it('offers the top-up in the plan dialog too', () => {
+		vi.mocked(useFeatureFlag).mockReturnValue(true)
+		usage({ plan: 'pro', credit_topup_available: true })
+		render(<PlanLimitBanner workspaceId="ws-1" />)
+		fireEvent.click(screen.getByRole('button', { name: 'Change plan' }))
+		expect(screen.getByRole('dialog')).toHaveTextContent('Buy usage credits or pick a plan')
+	})
 
 	it('shows at 100% with a button that opens the plan picker', () => {
 		usage({})

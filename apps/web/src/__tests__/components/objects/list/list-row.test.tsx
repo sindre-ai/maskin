@@ -302,3 +302,67 @@ describe('ListRow narrow layout', () => {
 		expect(container.querySelector('.actor-avatar-queued-ring')).toBeNull()
 	})
 })
+
+describe('ListRow muted work state line', () => {
+	const stalled = {
+		state: 'stalled' as const,
+		pendingAction: null,
+		decisionsSoFar: [],
+		workState: true,
+		mutedLine: 'Silent for 2 days',
+	}
+	const progress = { total: 9, done: 4, working: 2, waiting: 1, stalled: 0, notStarted: 2 }
+
+	it('draws the line under the title, with done-of-total on the same line on phones', () => {
+		renderRow({
+			betStatus: stalled,
+			betProgress: progress,
+			showBetStatusIndicator: true,
+			workStatePopover: true,
+		})
+		const line = screen.getByTestId('work-state-line')
+		expect(line).toHaveTextContent('Silent for 2 days · 4/9 done')
+		// One line, not a second one for the progress.
+		expect(screen.queryAllByText(/4\/9 done/)).toHaveLength(1)
+	})
+
+	it('names the driver on a working task', () => {
+		const driver = buildActorListItem({ id: 'agent-1', name: 'Developer', type: 'agent' })
+		const object = buildObjectResponse({
+			id: 'task-1',
+			type: 'task',
+			title: 'Fix it',
+			driver: 'agent-1',
+			activeSessionId: 's1',
+		})
+		render(
+			<ListRow
+				{...baseProps}
+				object={object}
+				isSelected={false}
+				actors={[driver]}
+				betStatus={{
+					...stalled,
+					state: 'progressing',
+					mutedLine: 'Session running',
+				}}
+				showBetStatusIndicator
+				workStatePopover
+			/>,
+		)
+		expect(screen.getByTestId('work-state-line')).toHaveTextContent('Developer, session running')
+	})
+
+	it('is replaced by the ask line when a question is open, and absent with the flag off', () => {
+		const { unmount } = renderRow({
+			betStatus: stalled,
+			showBetStatusIndicator: true,
+			workStatePopover: true,
+			ask: buildNotificationResponse({ status: 'pending', title: 'Which one?' }),
+		})
+		expect(screen.queryByTestId('work-state-line')).toBeNull()
+		unmount()
+		renderRow({ betStatus: stalled, showBetStatusIndicator: true, workStatePopover: false })
+		expect(screen.queryByTestId('work-state-line')).toBeNull()
+	})
+})

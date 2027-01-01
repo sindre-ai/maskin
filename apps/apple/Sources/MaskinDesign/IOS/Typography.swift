@@ -1,4 +1,5 @@
 import CoreText
+import Foundation
 import SwiftUI
 
 /// Type families for the native clients. Families are referenced by name: the app target
@@ -11,10 +12,36 @@ public enum MaskinTypeface {
 	public static let sansFamily = "Schibsted Grotesk"
 	public static let monoFamily = "JetBrains Mono"
 
+	/// Families already confirmed as available. `isAvailable` runs inside view bodies (once per
+	/// text role per row), and `CTFontCreateWithName` is slow enough there to cause App Hangs on
+	/// long lists. Only positive answers are remembered: a family that is missing now may still
+	/// be registered later, and a registered family does not go away.
+	private final class AvailableFamilies: @unchecked Sendable {
+		private let lock = NSLock()
+		private var confirmed = Set<String>()
+
+		func contains(_ family: String) -> Bool {
+			lock.lock()
+			defer { lock.unlock() }
+			return confirmed.contains(family)
+		}
+
+		func insert(_ family: String) {
+			lock.lock()
+			defer { lock.unlock() }
+			confirmed.insert(family)
+		}
+	}
+
+	private static let availableFamilies = AvailableFamilies()
+
 	/// True when the family is installed or registered in this process.
 	public static func isAvailable(_ family: String) -> Bool {
+		if availableFamilies.contains(family) { return true }
 		let font = CTFontCreateWithName(family as CFString, 12, nil)
-		return (CTFontCopyFamilyName(font) as String) == family
+		let available = (CTFontCopyFamilyName(font) as String) == family
+		if available { availableFamilies.insert(family) }
+		return available
 	}
 
 	public static func sans(

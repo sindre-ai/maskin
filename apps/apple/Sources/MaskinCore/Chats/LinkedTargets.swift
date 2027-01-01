@@ -326,6 +326,12 @@ public enum LinkedMessageLayout {
 		}
 	}
 
+	/// The agents a message handed work to, as target keys. The handoff card under the message already
+	/// shows each of them, so a link to one stays a link and gets no agent card of its own.
+	public static func handedOffAgentKeys(_ sessions: [SpawnedSession]) -> Set<String> {
+		Set(sessions.filter { $0.pill != nil }.map { LinkedTarget(kind: .agent, uuid: $0.actorID).key })
+	}
+
 	/// The message's body as markdown and in-place cards. A stand-alone link whose target is not (yet)
 	/// a card stays in the text, so a link never vanishes; neighbouring text is merged back into one
 	/// block so a message with no card reads exactly as it did before. A target is drawn once in
@@ -374,23 +380,29 @@ public enum LinkedMessageLayout {
 		listLine.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
 	}
 
-	/// The cards that go under the message: the targets linked inside a sentence (or beyond the ones
-	/// drawn in place), as many as still fit under `limit` once the cards drawn in place are counted,
-	/// in the order the message links them. None of them is drawn in place, and none is in `skipping`.
+	/// The cards that go under the message. A link inside a sentence is a chip and nothing more, with
+	/// two exceptions: the one text card for the first object linked in a sentence (when no object is
+	/// already a card in place), because it carries an edit, and any target `needsAction` names (a
+	/// draft to approve), because the person has something to do there. At most as many as still fit
+	/// under `limit` once the cards drawn in place are counted, in the order the message links them.
+	/// None of them is drawn in place, and none is in `skipping`.
 	public static func appended(
 		message markdown: String, parts: [LinkedMessagePart], isCard: (LinkedTarget) -> Bool,
-		limit: Int = maxCardsPerMessage, skipping: Set<String> = []
+		limit: Int = maxCardsPerMessage, skipping: Set<String> = [], needsAction: (LinkedTarget) -> Bool = { _ in false }
 	) -> [LinkedTarget] {
-		let drawn = Set(
-			parts.compactMap { part -> String? in
-				if case .card(let target) = part { return target.key }
-				return nil
-			})
+		var drawn = Set<String>()
+		var objectInPlace = false
+		for case .card(let target) in parts {
+			drawn.insert(target.key)
+			if target.kind == .object { objectInPlace = true }
+		}
 		let room = max(0, limit - drawn.count)
 		let remaining = LinkedTarget.extract(from: markdown).filter {
 			!drawn.contains($0.key) && !skipping.contains($0.key) && isCard($0)
 		}
-		return Array(remaining.prefix(room))
+		let textCard = objectInPlace ? nil : remaining.first { $0.kind == .object }
+		let kept = remaining.filter { $0 == textCard || needsAction($0) }
+		return Array(kept.prefix(room))
 	}
 }
 
@@ -425,8 +437,22 @@ public enum LinkedConversationItems {
 
 	/// Cheap test before scanning a message for links: does it name an address of a kind we look up?
 	public static func mayLink(_ content: String) -> Bool {
-		["/objects/", "/files/", "/agents/", "/chats/", "/loops/", "/triggers/"].contains { content.contains($0) }
+		// One pass over the bytes. Six `contains` calls each walked the whole text by characters, and a
+		// thread asks for every message on every render (Sentry MASKIN-IOS-1F).
+		var text = content
+		return text.withUTF8 { bytes in
+			let slash = UInt8(ascii: "/")
+			for start in bytes.indices where bytes[start] == slash {
+				for segment in linkSegments where start + segment.count <= bytes.count {
+					if bytes[start..<start + segment.count].elementsEqual(segment) { return true }
+				}
+			}
+			return false
+		}
 	}
+
+	private static let linkSegments: [[UInt8]] = ["objects", "files", "agents", "chats", "loops", "triggers"]
+		.map { Array("/\($0)/".utf8) }
 
 	/// For each target the conversation links to, the message (`ChatMessage.id`) that links it first.
 	/// A target is a card in that message only; later messages show it as a link. `messages` run
@@ -507,4 +533,10 @@ enum LinkScanCaches {
 	static let targets = LinkScanCache<[LinkedTarget]>()
 	static let segments = LinkScanCache<[LinkedSegment]>()
 	static let callLinks = LinkScanCache<[CallMentions.Link]>()
+	static let addressLines = LinkScanCache<String?>()
+	static let chipMarkdown = LinkScanCache<String>()
+	static let chipAddresses = LinkScanCache<Set<String>>()
+	static let figures = LinkScanCache<StoryCard.LeadingFigure?>()
+	static let previewPlain = LinkScanCache<String>()
+	static let previewPieces = LinkScanCache<[ChatPreviewText.Piece]>()
 }

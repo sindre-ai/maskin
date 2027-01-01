@@ -17,6 +17,10 @@
 			"types": "./src/connection.ts",
 			"default": "./dist/connection.js"
 		},
+		"./migrate-lock": {
+			"types": "./src/migrate-lock.ts",
+			"default": "./dist/migrate-lock.js"
+		},
 		"./migrate-utils": {
 			"types": "./src/migrate-utils.ts",
 			"default": "./dist/migrate-utils.js"

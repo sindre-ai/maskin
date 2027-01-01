@@ -38,8 +38,8 @@ final class MustKeepMoreTests: XCTestCase {
 
 	// MARK: Helpers
 
-	/// The Chats list row for a chat. A row is one element whose label reads "names, title, preview", so the
-	/// title is not a text of its own for group chats; a direct message row still shows its name as a text.
+	/// The Chats list row for a chat. A row is one element whose label reads "subject, names" (no preview), so the
+	/// subject is not a text of its own; a chat with no subject still shows its name as a text.
 	/// Lists load lazily: scroll if the row is not on screen yet. Leaves a screenshot and tree when it is missing.
 	private func chatRow(_ title: String) -> XCUIElement {
 		let byText = app.staticTexts[title].firstMatch
@@ -68,32 +68,13 @@ final class MustKeepMoreTests: XCTestCase {
 		row.tap()
 	}
 
-	/// A chat with one other person is listed under that person's name, not its title, and more than one chat can
-	/// share the name (Chief of Staff). Find its row by the name plus the last message shown as the preview.
-	/// Scrolls if the row is not on screen yet; leaves a screenshot and tree when it is missing.
-	private func openChat(with name: String, preview: String) {
-		let tab = app.tabBars.buttons["Chats"]
-		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
-		tab.tap()
-		let row = app.descendants(matching: .any).matching(
-			NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", name, preview)
-		).firstMatch
-		for round in 0..<5 where !row.exists {
-			_ = row.waitForExistence(timeout: round == 0 ? 10 : 2)
-			if !row.exists { app.swipeUp() }
-		}
-		if !row.exists { dumpScreen("chats-list-missing-\(preview.prefix(12).replacingOccurrences(of: " ", with: "-"))") }
-		XCTAssertTrue(row.exists, "chat row for \(name) showing '\(preview)' in the Chats list")
-		row.tap()
-	}
-
 	/// Closes the notification pre-prompt if it shows over a chat; it would swallow the first tap.
 	private func dismissNotNow() {
 		let notNow = app.buttons["Not now"]
 		if notNow.waitForExistence(timeout: 3) { notNow.tap() }
 	}
 
-	/// Anything on screen whose label contains `text`.
+	/// Anything on screen whose label starts with the subject `text`.
 	private func anyLabel(containing text: String) -> XCUIElement {
 		app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
 	}
@@ -150,7 +131,7 @@ final class MustKeepMoreTests: XCTestCase {
 	/// Contoso renewal chat: a message with two replies, the first from the Chief of Staff (an agent). Opening
 	/// the thread shows the agent's words. The agent reply is the part MK-04 (a thread of people) does not cover.
 	func testMK10_AgentReplyInThreadIsReachable() throws {
-		openChat(with: "Chief of Staff", preview: "Draft the counter offer for Contoso")
+		openChat("Contoso renewal")
 		dismissNotNow()
 		let pill = app.buttons.matching(NSPredicate(format: "label CONTAINS '2 replies'")).firstMatch
 		expectExists(pill, "the root message shows a '2 replies' pill", dump: "mk10-pill")
@@ -295,7 +276,7 @@ final class MustKeepMoreTests: XCTestCase {
 	/// of yours sits below it). The words go back into the field under "Editing message", and sending the
 	/// change shows the new words with the "edited" mark.
 	func testMK15a_EditOwnMessage() throws {
-		openChat(with: "Chief of Staff", preview: "Draft the counter offer for Contoso")
+		openChat("Contoso renewal")
 		dismissNotNow()
 		expectExists(
 			anyLabel(containing: "Draft the counter offer for Contoso"), "the chat shows your newer message", dump: "mk15a-newer")
@@ -362,7 +343,7 @@ final class MustKeepMoreTests: XCTestCase {
 	/// The reply bar shows the "Editing message" strip with the reply's words in it; changing them and tapping
 	/// Send shows the new words in the thread. The first reply (the agent's) is not yours, so it is not touched.
 	func testMK19_EditOwnReplyInThread() throws {
-		openChat(with: "Chief of Staff", preview: "Draft the counter offer for Contoso")
+		openChat("Contoso renewal")
 		dismissNotNow()
 		let pill = app.buttons.matching(NSPredicate(format: "label CONTAINS '2 replies'")).firstMatch
 		expectExists(pill, "the root message shows a '2 replies' pill", dump: "mk19-pill")
@@ -393,7 +374,7 @@ final class MustKeepMoreTests: XCTestCase {
 
 	/// MK-15b: a message's menu offers quick reactions; picking an emoji puts a count chip under the message.
 	func testMK15b_ReactToMessage() throws {
-		openChat(with: "Chief of Staff", preview: "Draft the counter offer for Contoso")
+		openChat("Contoso renewal")
 		dismissNotNow()
 		let message = anyLabel(containing: "Contoso asked for a 12-month term")
 		expectExists(message, "the chat shows the Chief of Staff's first message", dump: "mk15b-message")
@@ -408,7 +389,7 @@ final class MustKeepMoreTests: XCTestCase {
 	/// MK-15c: a message the server refused stays in the chat as "Not sent", and its menu offers Delete. The demo
 	/// server refuses any text with REJECT in it. The app has no delete for a message that was sent.
 	func testMK15c_DeleteUnsentMessage() throws {
-		openChat(with: "Chief of Staff", preview: "Draft the counter offer for Contoso")
+		openChat("Contoso renewal")
 		dismissNotNow()
 		let field = composerField()
 		XCTAssertTrue(field.waitForExistence(timeout: 15), "the chat shows its message field")
@@ -514,5 +495,172 @@ final class MustKeepMoreTests: XCTestCase {
 			switchButton.tap()
 		}
 		expectExists(app.staticTexts["Workspaces"], "Switch opens the workspace picker", dump: "mk20-picker", timeout: 10)
+	}
+
+	// MARK: MK-22 No Agents button in the Chats header
+
+	/// The Chats header has no Agents button (Sebastian removed it on 28 Dec); the list of all agents is
+	/// one tap away in the profile menu. An open chat's header has no Agents button and no Threads button
+	/// (Threads opens from the Chats list: MK-11).
+	func testMK22_ChatsHeaderHasNoAgentsButton() throws {
+		let tab = app.tabBars.buttons["Chats"]
+		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
+		tab.tap()
+		XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), "the Chats header is on screen")
+		XCTAssertFalse(app.navigationBars.buttons["Agents"].firstMatch.exists, "the Chats header has no Agents button")
+	}
+
+	/// The chat header has no Agents button and no Threads button.
+	func testMK22_ChatHeaderHasNoAgentsButton() throws {
+		openChat("Chief of Staff")
+		// Hittable, not just present: the Chats list's own header stays in the tree under an open chat.
+		let agents = app.navigationBars.buttons["Agents"].firstMatch
+		XCTAssertFalse(agents.exists && agents.isHittable, "the chat header has no Agents button")
+		// Only the header: the Chats list keeps its Threads row, and it stays in the tree under an open chat.
+		let threads = app.navigationBars.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Threads'")).firstMatch
+		XCTAssertFalse(threads.exists, "the chat header has no Threads button")
+	}
+
+	// MARK: MK-23 to MK-28 The Chats list's hidden gestures and the shortcuts
+	//
+	// The gestures a person learns by doing, with no button on screen to find them by. They use two chats that
+	// only these rows read ("Gesture check", unread, and "Stalled run", which stopped), see
+	// `GESTURE_ROOMS` in `scripts/demo-server/must-keep-fixtures.mjs`. The demo server does not keep a pin,
+	// an archive or a Later, so the rows prove the gesture offers the action and that the app answers it, not
+	// that the server stored it.
+	//
+	// Both are topical chats, so a row label reads "subject, names" (the stopped one adds its stop reason), with no
+	// preview. The rows are found by their subject.
+
+	private static let gestureSubject = "Gesture check"
+	private static let stalledSubject = "Stalled run"
+
+	/// Opens the Chats tab and returns the row (one element spanning the line) whose label starts with the subject `text`.
+	/// The two chats sort below the others: scroll if the row is not on screen yet.
+	private func gestureRow(containing text: String) -> XCUIElement {
+		let tab = app.tabBars.buttons["Chats"]
+		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
+		tab.tap()
+		let row = app.descendants(matching: .any).matching(
+			NSPredicate(format: "label BEGINSWITH %@", text)
+		).firstMatch
+		for round in 0..<4 where !row.exists {
+			_ = row.waitForExistence(timeout: round == 0 ? 10 : 2)
+			if !row.exists { app.swipeUp() }
+		}
+		if !row.exists { dumpScreen("chats-list-missing-gesture-row") }
+		XCTAssertTrue(row.exists, "the Chats list has the row for '\(text)'")
+		bringClearOfTabBar(row)
+		return row
+	}
+
+	/// The two chats sort to the bottom of the list, where the floating tab bar covers them: a row can exist in the
+	/// element tree with its middle under the bar, and a swipe along that line lands on the bar (the first Mac run:
+	/// the row sat at y 784 to 851 and the tab bar starts at 813). Drags the list until the row's middle is well
+	/// above the bar and below the header.
+	private func bringClearOfTabBar(_ row: XCUIElement) {
+		for _ in 0..<6 {
+			let middle = row.frame.midY
+			if middle >= 230 && middle <= 720 { return }
+			let down = middle > 720
+			let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.72 : 0.35))
+			let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: down ? 0.42 : 0.65))
+			start.press(forDuration: 0.1, thenDragTo: end)
+		}
+	}
+
+	/// The swipe button of this name on the row's line (`line` is the row's frame, read before the swipe, so the row
+	/// is not looked up again while its actions are open). The filter pills above the list are buttons too (All,
+	/// Direct, Unread, Working, Later), so a plain label search for "Later" can land on the pill: take the match
+	/// that sits on the row.
+	private func swipeButton(_ name: String, inLine line: CGRect) -> XCUIElement {
+		let matches = app.buttons.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex
+		return matches.first { $0.frame.midY >= line.minY && $0.frame.midY <= line.maxY } ?? app.buttons["no swipe button labelled \(name) on this row"]
+	}
+
+	/// MK-23: swipe a chat row to the left: Archive, Read, Pin and Later are offered; Later answers with its toast.
+	func testMK23_SwipeLeftOnChatRowOffersArchiveReadPinLater() throws {
+		let row = gestureRow(containing: Self.gestureSubject)
+		let line = row.frame
+		row.swipeLeft()
+		for name in ["Archive", "Read", "Pin", "Later"] {
+			expectExists(swipeButton(name, inLine: line), "swiping a chat row left offers \(name)", dump: "mk23-\(name)", timeout: 5)
+		}
+		swipeButton("Later", inLine: line).tap()
+		expectExists(anyLabel(containing: "Moved to Later"), "Later answers with its toast", dump: "mk23-toast", timeout: 10)
+		XCTAssertTrue(app.buttons["Undo"].exists, "the toast offers Undo")
+	}
+
+	/// MK-23b: swipe a chat that stopped to the right: Retry is offered, and answers with its toast.
+	func testMK23b_SwipeRightOnStoppedChatOffersRetry() throws {
+		let row = gestureRow(containing: Self.stalledSubject)
+		let line = row.frame
+		row.swipeRight()
+		let retry = swipeButton("Retry", inLine: line)
+		expectExists(retry, "swiping a stopped chat right offers Retry", dump: "mk23b-retry", timeout: 5)
+		retry.tap()
+		expectExists(anyLabel(containing: "Retrying"), "Retry answers with its toast", dump: "mk23b-toast", timeout: 10)
+	}
+
+	/// MK-24: long-press a chat row in the Chats list: the menu offers Archive, Later, Pin and Mark read.
+	func testMK24_LongPressChatRowShowsMenu() throws {
+		let row = gestureRow(containing: Self.gestureSubject)
+		// The Later pill above the list has the same label as the menu's Later. Finding the row scrolls the list, and
+		// the pill row may then be out of the tree (the Mac run at 462528d counted one "Later": the menu's), so count
+		// the labels before the press and expect the menu to add one.
+		let laters = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Later'"))
+		let laterBefore = laters.count
+		row.press(forDuration: 1.2)
+		for name in ["Archive", "Pin", "Mark read"] {
+			expectExists(element(labelled: name), "a long-press on a chat row offers \(name)", dump: "mk24-\(name)", timeout: 5)
+		}
+		if laters.count <= laterBefore { dumpScreen("mk24-Later") }
+		XCTAssertGreaterThan(laters.count, laterBefore, "a long-press on a chat row offers Later (one more than before the press)")
+	}
+
+	/// MK-25: pull the Chats list down past its top: its search field opens, and Close search closes it.
+	func testMK25_PullDownOnChatsOpensSearch() throws {
+		let tab = app.tabBars.buttons["Chats"]
+		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
+		tab.tap()
+		XCTAssertTrue(chatRow("Chief of Staff").exists, "the Chats list has loaded")
+		let field = app.textFields["Search chats"]
+		XCTAssertFalse(field.exists, "search starts closed")
+		let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+		let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+		start.press(forDuration: 0.1, thenDragTo: end)
+		expectExists(field, "pulling the Chats list down opens its search field", dump: "mk25-field", timeout: 5)
+		app.buttons["Close search"].tap()
+		XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Close search closes the field")
+	}
+
+	/// MK-27: the round + at the end of the tab bar opens the new message sheet addressed to the Chief of Staff.
+	func testMK27_PlusButtonOpensNewMessage() throws {
+		let plus = app.buttons["New chat with Chief of Staff"].firstMatch
+		expectExists(plus, "the tab bar has the + button", dump: "mk27-plus", timeout: 10)
+		plus.tap()
+		expectExists(app.buttons["Remove Chief of Staff"], "+ opens the sheet with Chief of Staff in To", dump: "mk27-sheet", timeout: 10)
+	}
+
+	/// MK-27b: Cmd N (a hardware keyboard) opens the new message sheet, with the To field empty.
+	func testMK27b_CmdNOpensNewMessage() throws {
+		app.typeKey("n", modifierFlags: .command)
+		expectExists(app.textFields["To"], "Cmd N opens the new message sheet", dump: "mk27b-cmdn", timeout: 10)
+	}
+
+	/// MK-28: Cmd K opens Search with its field.
+	/// On the Mac CI iPhone simulator the Cmd K key press never reaches the app: two Mac runs showed the screen
+	/// unchanged, with the shortcut on the Go menu item and, in the second, also on a view in the shell, while Cmd N
+	/// (MK-27b) works on the same route. So when the screen has not changed, the row skips with that reason instead of failing the
+	/// job; when the key does arrive, the Search field must show. The action behind the shortcut is guarded by
+	/// `theSearchShortcutOpensTheSheetAndKeepsTheTab`, and that Search finds things by MK-06.
+	func testMK28_CmdKOpensSearch() throws {
+		app.typeKey("k", modifierFlags: .command)
+		let field = app.searchFields.firstMatch
+		if !field.waitForExistence(timeout: 5) {
+			dumpScreen("mk28-search")
+			throw XCTSkip("Cmd K did not reach the app on this simulator (two runs, same result); see the MK-28 Limit.")
+		}
+		XCTAssertTrue(field.exists, "Cmd K opens Search with its field")
 	}
 }

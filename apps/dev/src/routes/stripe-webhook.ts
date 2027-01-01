@@ -579,8 +579,25 @@ async function applyEvent(
 				// Null on a legacy USD or old DKK price, which keeps its old cap
 				// and must not have a seats value written for it.
 				const seats = seatsForSubscription(sub, stripeEnv)
+				// The LinkedIn add-on rides on the plan subscription as an extra item,
+				// and the stored item id is what the quantity sync updates or deletes.
+				// A new plan subscription carries a new item id, so it is re-read from
+				// the items on every plan event. No add-on item on the plan means none
+				// is stored, unless the add-on lives on its own subscription (a trial
+				// that later upgraded): that item is still live and keeps its id.
+				const planAddonItem = sub.items?.data?.find((item) =>
+					isLinkedInAddonPrice(item.price?.id ?? null, stripeEnv),
+				)
+				const addonOnOwnSubscription = Boolean(
+					next.linkedin_addon_subscription_id && next.linkedin_addon_subscription_id !== sub.id,
+				)
 				next = {
 					...next,
+					linkedin_addon_item_id: planAddonItem
+						? planAddonItem.id
+						: addonOnOwnSubscription
+							? (next.linkedin_addon_item_id ?? null)
+							: null,
 					plan: matched?.plan ?? next.plan,
 					stripe_customer_id:
 						(typeof sub.customer === 'string' ? sub.customer : (sub.customer?.id ?? null)) ??
@@ -690,7 +707,14 @@ async function applyEvent(
 				// usage meter counted two periods of spend and read 100%. The period of the
 				// plan comes from the invoice's plan line, and only moves the stored one
 				// forward, so an event that arrives late or twice changes nothing.
-				const linePeriod = planLinePeriod(invoice, next.stripe_subscription_id, stripeEnv)
+				// Only a renewal or a first invoice starts a period. A plan change
+				// (subscription_update) is billed from the change instant to the end of the
+				// cycle that is already running, so its plan line would move the start to
+				// the change and the usage meter would count from there. That period belongs
+				// to customer.subscription.updated, so any other reason leaves it alone.
+				const linePeriod = PERIOD_STARTING_INVOICE_REASONS.has(invoice.billing_reason ?? '')
+					? planLinePeriod(invoice, next.stripe_subscription_id, stripeEnv)
+					: null
 				planMutated = true
 				next = {
 					...next,
@@ -768,6 +792,12 @@ async function applyEvent(
 }
 
 const DAY_SECONDS = 24 * 60 * 60
+
+/** The invoice reasons whose plan line is a new billing period: a renewal and a first invoice. */
+const PERIOD_STARTING_INVOICE_REASONS: ReadonlySet<string> = new Set([
+	'subscription_cycle',
+	'subscription_create',
+])
 
 /** A billing period we can store: whole numbers, and the end after the start. */
 interface BillingPeriod {

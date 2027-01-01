@@ -12,6 +12,7 @@ import type {
 	ObjectResponse,
 } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { NO_VALUE_GROUP, getObjectGroupValue } from '@/lib/objects-grouping'
 import {
 	type CollisionDetection,
@@ -577,7 +578,7 @@ export function BoardView({
 				},
 				onError: (err) => {
 					removePendingPatch()
-					toast.error(err instanceof Error ? err.message : 'Could not move card')
+					toast.error(errorSentence(err, 'Could not move card'))
 				},
 			},
 		)
@@ -967,7 +968,7 @@ function ColumnLoadMore({
 					})
 					.catch((err) => {
 						setStopped(true)
-						toast.error(err instanceof Error ? err.message : 'Could not load more cards')
+						toast.error(errorSentence(err, 'Could not load more cards'))
 					})
 					.finally(() => setIsFetching(false))
 			},

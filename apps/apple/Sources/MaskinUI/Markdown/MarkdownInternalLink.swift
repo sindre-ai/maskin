@@ -26,8 +26,8 @@ public struct MarkdownLinkInfo: Equatable, Sendable {
 		case deleted
 	}
 
-	/// The link leaves the app (a GitHub pull request): drawn as a chip with a small arrow, and a tap
-	/// asks "Open this link?" first.
+	/// The link leaves the app (a GitHub pull request, a web address): drawn as a chip with a small arrow,
+	/// and a tap opens it at once.
 	public var leavesApp: Bool
 
 	public init(
@@ -56,6 +56,13 @@ extension EnvironmentValues {
 	/// the link has none (not an object, not looked up yet), and the tap opens the link as before.
 	/// Supplied by the app root, which knows what a link points at.
 	@Entry public var markdownChipPreview: (@MainActor (URL) -> AnyView?)? = nil
+}
+
+extension EnvironmentValues {
+	/// Asks "Open this link?" for an outside address, the way a tap on a chip does. The markdown view sets it for
+	/// the sheet it presents, so a button in that sheet (Open on GitHub) can close the sheet and then ask. Nil
+	/// elsewhere.
+	@Entry public var markdownOpenOutside: (@MainActor (URL) -> Void)? = nil
 }
 
 /// How a link that stands alone on its line is drawn.
@@ -178,7 +185,7 @@ public struct MarkdownLinkCard: View {
 	}
 
 	/// A link that leaves the app: the kind's symbol, the name and a small arrow, in a capsule. The
-	/// tap goes to the outside-link path, which asks before it opens anything.
+	/// tap opens it at once.
 	private func outsideChip(_ info: MarkdownLinkInfo, name: String) -> some View {
 		Button(action: open) {
 			HStack(spacing: MaskinSpace.s3) {
@@ -191,6 +198,14 @@ public struct MarkdownLinkCard: View {
 					.maskinSymbol(MaskinFontSize.t11, weight: .semibold)
 					.foregroundStyle(onInverse ? MaskinSurface.onInverse.opacity(0.7) : MaskinColor.ink4)
 					.accessibilityHidden(true)
+				// A GitHub pull request or issue the server has answered for: its state as the status ring, in plain ink.
+				if info.objectType == nil, let stage = MarkdownChip.statusStage(for: info.status) {
+					if onInverse {
+						Text(stage.chipGlyph).foregroundStyle(MaskinSurface.onInverse.opacity(0.7)).accessibilityHidden(true)
+					} else if let status = info.status {
+						StatusRing(status, size: 14).accessibilityHidden(true)
+					}
+				}
 			}
 			// On your own ink bubble the chip takes the bubble's text colour and a see-through fill, like the sentence chip.
 			.foregroundStyle(onInverse ? MaskinSurface.onInverse : MaskinColor.ink)

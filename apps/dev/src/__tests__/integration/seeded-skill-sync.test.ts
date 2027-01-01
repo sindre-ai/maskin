@@ -1,6 +1,6 @@
 import type { Database } from '@maskin/db'
 import { actors, agentSkills, workspaceMembers, workspaceSkills } from '@maskin/db/schema'
-import { INTEGRATION_CONNECT_CHECKLIST_SKILL } from '@maskin/shared'
+import { GMAIL_MAIL_SKILL, INTEGRATION_CONNECT_CHECKLIST_SKILL } from '@maskin/shared'
 import type { StorageProvider } from '@maskin/storage'
 import { and, eq, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -221,5 +221,89 @@ describe('Seeded skill sync', () => {
 		const outcome = await runSeededSkillSyncOnBoot(brokenDb, agentStorage)
 
 		expect(outcome).toEqual({ status: 'failed' })
+	})
+})
+
+describe('Integration skill sync', () => {
+	const MAIL = GMAIL_MAIL_SKILL
+	const MAIL_MARKER = `${SEEDED_SKILL_BACKFILL_MARKER_PREFIX}${MAIL.name}`
+	let agentStorage: AgentStorageManager
+	let workspaceId: string
+
+	async function mailRows() {
+		return db
+			.select()
+			.from(workspaceSkills)
+			.where(and(eq(workspaceSkills.workspaceId, workspaceId), eq(workspaceSkills.name, MAIL.name)))
+	}
+
+	async function mailLinks() {
+		return db
+			.select({ actorId: agentSkills.actorId })
+			.from(agentSkills)
+			.innerJoin(workspaceSkills, eq(workspaceSkills.id, agentSkills.workspaceSkillId))
+			.where(and(eq(workspaceSkills.workspaceId, workspaceId), eq(workspaceSkills.name, MAIL.name)))
+	}
+
+	beforeEach(async () => {
+		await db.execute(sql`DELETE FROM "_migrations" WHERE "name" = ${MAIL_MARKER}`)
+		agentStorage = new AgentStorageManager(createMemoryStorage(), db)
+		const ws = await insertWorkspace(db, getTestActorId())
+		workspaceId = ws.id
+		await bootstrapDefaultAgents(db, agentStorage, workspaceId, getTestActorId())
+	})
+
+	it('seeds a new workspace with the skill, stamped and attached to no agent', async () => {
+		const rows = await mailRows()
+		expect(rows).toHaveLength(1)
+		expect(rows[0]?.metadata).toEqual({ [SEEDED_SKILL_HASH_KEY]: seededSkillHash(MAIL.content) })
+		expect(await mailLinks()).toHaveLength(0)
+	})
+
+	it('creates the skill in an existing workspace that lacks it, attached to no agent, once', async () => {
+		await db
+			.delete(workspaceSkills)
+			.where(and(eq(workspaceSkills.workspaceId, workspaceId), eq(workspaceSkills.name, MAIL.name)))
+
+		const first = await runSeededSkillSyncOnBoot(db, agentStorage)
+		expect(first.status).toBe('done')
+		const rows = await mailRows()
+		expect(rows).toHaveLength(1)
+		expect(rows[0]?.content).toBe(MAIL.content)
+		expect(await mailLinks()).toHaveLength(0)
+		expect(await agentStorage.getWorkspaceSkill(workspaceId, rows[0]?.id as string)).toBe(
+			MAIL.content,
+		)
+
+		// A workspace that deletes it on purpose does not get it back on the next boot.
+		await db
+			.delete(workspaceSkills)
+			.where(and(eq(workspaceSkills.workspaceId, workspaceId), eq(workspaceSkills.name, MAIL.name)))
+		await runSeededSkillSyncOnBoot(db, agentStorage)
+		expect(await mailRows()).toHaveLength(0)
+	})
+
+	it('updates an unedited copy on every boot and never touches a hand-made or edited one', async () => {
+		const oldText = '---\nname: gmail-mail\ndescription: Older seeded text.\n---\n\nOld.'
+		const setCopy = (content: string, metadata: Record<string, unknown> | null) =>
+			db
+				.update(workspaceSkills)
+				.set({ content, metadata })
+				.where(
+					and(eq(workspaceSkills.workspaceId, workspaceId), eq(workspaceSkills.name, MAIL.name)),
+				)
+
+		await setCopy(oldText, { [SEEDED_SKILL_HASH_KEY]: seededSkillHash(oldText) })
+		await runSeededSkillSyncOnBoot(db, agentStorage)
+		expect((await mailRows())[0]?.content).toBe(MAIL.content)
+
+		const handMade = '---\nname: gmail-mail\ndescription: Our own.\n---\n\nOurs.'
+		await setCopy(handMade, null)
+		await runSeededSkillSyncOnBoot(db, agentStorage)
+		expect((await mailRows())[0]?.content).toBe(handMade)
+
+		await setCopy(`${oldText}\nEdited.`, { [SEEDED_SKILL_HASH_KEY]: seededSkillHash(oldText) })
+		await runSeededSkillSyncOnBoot(db, agentStorage)
+		expect((await mailRows())[0]?.content).toBe(`${oldText}\nEdited.`)
 	})
 })

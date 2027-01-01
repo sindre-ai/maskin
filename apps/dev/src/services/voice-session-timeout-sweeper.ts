@@ -75,12 +75,25 @@ export class VoiceSessionTimeoutSweeper {
 	}
 }
 
-/** Ends every live call. Used on shutdown so a deploy does not leave rows live until the sweeper finds them. */
-export async function endAllLiveVoiceSessions(db: Database): Promise<void> {
+/**
+ * Ends the live calls this copy of the app holds, given their ids (heldVoiceCallIds). Used on shutdown
+ * so a deploy does not leave those rows live until the sweeper finds them. A call another copy holds
+ * stays live: during a deploy the new copy has accepted calls the old copy knows nothing about.
+ */
+export async function endHeldVoiceSessions(
+	db: Database,
+	heldIds: readonly string[],
+): Promise<void> {
+	if (heldIds.length === 0) return
 	const live = await db
 		.select({ id: voiceSessions.id })
 		.from(voiceSessions)
-		.where(inArray(voiceSessions.status, ['pending', 'active']))
+		.where(
+			and(
+				inArray(voiceSessions.id, [...heldIds]),
+				inArray(voiceSessions.status, ['pending', 'active']),
+			),
+		)
 	for (const { id } of live) {
 		await endVoiceSession(db, { id, reason: 'server_stop' }).catch((err) =>
 			logger.error('Voice session server_stop end failed', {

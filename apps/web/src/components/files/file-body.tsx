@@ -151,7 +151,7 @@ function HtmlPreview({ html, name }: { html: string; name: string }) {
 	// past the page's narrower container, up to roughly the viewport width.
 	const srcDoc = useMemo(() => prepareMiniAppHtml(html), [html])
 	return (
-		<div className="resize overflow-hidden rounded-md border border-border bg-muted w-full h-[60vh] min-h-[20vh] max-h-[200vh] max-w-[calc(100vw-4rem)]">
+		<div className="resize overflow-hidden rounded-md border border-border bg-white [color-scheme:light] w-full h-[60vh] min-h-[20vh] max-h-[200vh] max-w-[calc(100vw-4rem)]">
 			<iframe
 				title={`Preview of ${name}`}
 				srcDoc={srcDoc}

@@ -1,9 +1,11 @@
 import {
+	cameFromEmail,
 	chatListPositionBucket,
 	chatListResultCountBucket,
 	commentShape,
 	deriveEntryAgentRole,
 	deriveSidebarViewport,
+	emailAnswerHint,
 	secondsSince,
 	trackAgentCreated,
 	trackAgentOpened,
@@ -53,6 +55,7 @@ import {
 	trackObjectViewed,
 	trackObjectsListArrived,
 	trackObjectsListGroupToggled,
+	trackPeriodPickerChanged,
 	trackQuestionAnswered,
 	trackRelationshipCreated,
 	trackScrollToTop,
@@ -708,6 +711,19 @@ describe('v1 taxonomy helpers', () => {
 		})
 	})
 
+	it('period_picker_changed carries the flow, the period name and where it was picked, no dates', () => {
+		const capture = captureSpy()
+
+		trackPeriodPickerChanged({ flow_id: 'l-1', period: 'last_week', location: 'targets' })
+
+		expect(capture).toHaveBeenCalledWith('period_picker_changed', {
+			flow_id: 'l-1',
+			period: 'last_week',
+			location: 'targets',
+			feature_area: 'loops_triggers',
+		})
+	})
+
 	it('loop_result_opened carries ids and the kind of result only', () => {
 		const capture = captureSpy()
 
@@ -822,6 +838,19 @@ describe('v1 taxonomy helpers', () => {
 
 		expect(capture).toHaveBeenCalledWith('upgrade_clicked', {
 			source: 'billing_settings',
+			target_plan: 'pro',
+			current_plan: 'trial',
+			feature_area: 'billing',
+		})
+	})
+
+	it('upgrade_clicked says cap_notice when the click came from the plan-used-up mail', () => {
+		const capture = captureSpy()
+
+		trackUpgradeClicked({ source: 'cap_notice', target_plan: 'pro', current_plan: 'trial' })
+
+		expect(capture).toHaveBeenCalledWith('upgrade_clicked', {
+			source: 'cap_notice',
 			target_plan: 'pro',
 			current_plan: 'trial',
 			feature_area: 'billing',
@@ -968,6 +997,23 @@ describe('v1 taxonomy helpers', () => {
 
 		expect(capture).toHaveBeenCalledWith('objects_list_arrived', {
 			nav_type: 'back',
+			objectType: 'bet',
+		})
+	})
+
+	it('objects_list_arrived carries duration_ms when given, and omits it otherwise', () => {
+		const capture = captureSpy()
+
+		trackObjectsListArrived({ nav_type: 'direct', objectType: 'bet', duration_ms: 420 })
+		trackObjectsListArrived({ nav_type: 'direct', objectType: 'bet' })
+
+		expect(capture).toHaveBeenNthCalledWith(1, 'objects_list_arrived', {
+			nav_type: 'direct',
+			objectType: 'bet',
+			duration_ms: 420,
+		})
+		expect(capture).toHaveBeenNthCalledWith(2, 'objects_list_arrived', {
+			nav_type: 'direct',
 			objectType: 'bet',
 		})
 	})
@@ -1301,11 +1347,67 @@ describe('email_return', () => {
 		expect(capture).toHaveBeenLastCalledWith('email_return', { via: 'app_active' })
 	})
 
+	it('accepts the block names the daily mail uses', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		for (const block of ['security', 'new', 'waiting', 'more', 'footer', 'summary']) {
+			sessionStorage.clear()
+			expect(trackEmailReturn('app_active', `?surface=email&block=${block}`)).toBe(true)
+			expect(capture).toHaveBeenLastCalledWith('email_return', { via: 'app_active', block })
+		}
+	})
+
 	it('does not fire without the email tag', () => {
 		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
 		expect(trackEmailReturn('app_active', '?surface=web')).toBe(false)
 		expect(trackEmailReturn('app_active', '')).toBe(false)
 		expect(capture).not.toHaveBeenCalled()
+	})
+})
+
+describe('answers that come from the daily mail', () => {
+	const CARD = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+	const OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+
+	beforeEach(() => {
+		sessionStorage.clear()
+		__setInitializedForTesting(true)
+	})
+
+	it('a card answer says surface email after arriving with the mail marker', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		trackEmailReturn('app_active', '?surface=email&block=waiting')
+		trackForyouCardAction({ card_kind: 'decision', card_id: CARD, action_id: 'send_all_9' })
+		expect(capture).toHaveBeenCalledWith(
+			'foryou_card_action',
+			expect.objectContaining({ card_id: CARD, surface: 'email' }),
+		)
+	})
+
+	it('a card answer without the marker has no surface of its own, so the client keeps web', () => {
+		const capture = vi.spyOn(posthog, 'capture').mockImplementation((() => {}) as never)
+		trackForyouCardAction({ card_kind: 'decision', card_id: CARD, action_id: 'send_all_9' })
+		const props = capture.mock.calls.find(([name]) => name === 'foryou_card_action')?.[1]
+		expect(props).not.toHaveProperty('surface')
+	})
+
+	it('when the link opened one card, only that card counts as answered from the mail', () => {
+		sessionStorage.setItem('maskin-email-arrival', 'sent')
+		sessionStorage.setItem('maskin-email-arrival-object', CARD)
+		expect(cameFromEmail(CARD)).toBe(true)
+		expect(cameFromEmail(CARD.toUpperCase())).toBe(true)
+		expect(cameFromEmail(OTHER)).toBe(false)
+	})
+
+	it('when the link opened the workspace home, any card answered after it counts', () => {
+		sessionStorage.setItem('maskin-email-arrival', 'sent')
+		expect(cameFromEmail(OTHER)).toBe(true)
+	})
+
+	it('reads the answer a mail button chose, only with the mail marker and a plain id', () => {
+		expect(emailAnswerHint('?surface=email&block=waiting&answer=send_all_9')).toBe('send_all_9')
+		expect(emailAnswerHint('?answer=send_all_9')).toBeNull()
+		expect(emailAnswerHint('?surface=email&answer=Send%20all')).toBeNull()
+		expect(emailAnswerHint('?surface=email')).toBeNull()
 	})
 })
 

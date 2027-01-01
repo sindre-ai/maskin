@@ -35,7 +35,7 @@ const CARD_SHELL =
 const CARD_LINK =
 	'flex min-w-0 gap-3 rounded-xl p-3 text-left no-underline focus-visible:outline-none'
 const CHIP =
-	'not-prose whitespace-nowrap rounded-md bg-foreground/10 px-[0.4em] font-medium text-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:bg-foreground/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+	'not-prose whitespace-nowrap rounded-md bg-(--chip-plate,var(--color-muted)) px-[0.4em] font-medium text-foreground no-underline box-decoration-clone transition-colors duration-180 ease-standard hover:bg-brand-subtle hover:text-brand-subtle-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const TILE = 'bg-secondary text-secondary-foreground'
 
 /** A loading bar made of spans, so a card inside a paragraph stays valid HTML. */
@@ -230,11 +230,6 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 						}
 						title={title}
 						summary={preview.description?.trim() || undefined}
-						footer={
-							<span className={cn('min-w-0 truncate font-mono', setStatus && 'pr-8')}>
-								{webAddressText(link.address)}
-							</span>
-						}
 					/>
 				</span>
 				{preview.image_url ? <Thumbnail src={preview.image_url} /> : null}
@@ -246,8 +241,8 @@ export function WebLinkCard({ link, className }: { link: WebLink; className?: st
 					title="Remove preview"
 					onClick={() => setStatus(preview.url, 'removed')}
 					className={cn(
-						// In the footer row of the text column: its right edge is the column's, so the thumbnail
-						// (64px, 48px on a phone, plus the 12px gap) stays clear of it.
+						// Bottom corner of the text column, shown on hover only: its right edge is the column's,
+						// so the thumbnail (64px, 48px on a phone, plus the 12px gap) stays clear of it.
 						'absolute bottom-2 grid size-6 place-items-center rounded-md text-muted-foreground opacity-0 transition-opacity duration-180 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/web-card:opacity-100 any-pointer-coarse:opacity-100 max-md:bottom-1 max-md:size-8',
 						showThumb ? 'right-[5.5rem] max-md:right-[4.5rem]' : 'right-3',
 					)}

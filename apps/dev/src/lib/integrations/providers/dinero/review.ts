@@ -403,17 +403,24 @@ export async function isDineroPeriodLocked(
 	})
 }
 
-/**
- * One tools/call on Dinero's own server with the owner's token: initialize, then call. This is
- * our code acting for the owner, not the flow, so the flow's tool list does not apply. Never
- * throws for a refusal by Dinero: it returns ok false with Dinero's words.
- */
-export async function callDineroAsOwner(
-	token: string,
+/** One call on an open session with Dinero's own server. limit: how much of the answer is kept. */
+export type DineroOwnerCall = (
 	tool: string,
 	args: Json,
+	limit?: number,
+) => Promise<{ ok: boolean; text: string | null }>
+
+/**
+ * Calls on Dinero's own server with the owner's token, over one session: initialize once, on the
+ * first call, then call as often as needed. This is our code acting for the owner, not the flow, so
+ * the flow's tool list does not apply. Never throws for a refusal by Dinero: a call returns ok false
+ * with Dinero's words. A call may throw when Dinero cannot be reached: the caller decides what that
+ * means.
+ */
+export function dineroOwnerSession(
+	token: string,
 	fetchImpl: typeof fetch = fetch,
-): Promise<{ ok: boolean; text: string | null }> {
+): DineroOwnerCall {
 	const base: Record<string, string> = {
 		authorization: `Bearer ${token}`,
 		'content-type': 'application/json',
@@ -427,30 +434,53 @@ export async function callDineroAsOwner(
 			redirect: 'manual',
 			signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
 		})
-	const init = await post(base, {
-		jsonrpc: '2.0',
-		id: 1,
-		method: 'initialize',
-		params: {
-			protocolVersion: '2025-03-26',
-			capabilities: {},
-			clientInfo: { name: 'maskin-review', version: '1' },
-		},
-	})
-	if (!init.ok) return { ok: false, text: `Dinero answered ${init.status} when connecting.` }
-	await init.text()
-	const session = init.headers.get('mcp-session-id')
-	const headers = session ? { ...base, 'mcp-session-id': session } : base
-	await post(headers, { jsonrpc: '2.0', method: 'notifications/initialized' }).then((r) => r.text())
-	const res = await post(headers, {
-		jsonrpc: '2.0',
-		id: 2,
-		method: 'tools/call',
-		params: { name: tool, arguments: args },
-	})
-	const text = await res.text()
-	return {
-		ok: res.ok && toolCallSucceeded(text, 2),
-		text: toolAnswerText(text, 2) ?? (res.ok ? null : `Dinero answered ${res.status}.`),
+	let opened: Promise<{ headers: Record<string, string> } | { failed: string }> | null = null
+	const open = async () => {
+		const init = await post(base, {
+			jsonrpc: '2.0',
+			id: 1,
+			method: 'initialize',
+			params: {
+				protocolVersion: '2025-03-26',
+				capabilities: {},
+				clientInfo: { name: 'maskin-review', version: '1' },
+			},
+		})
+		if (!init.ok) return { failed: `Dinero answered ${init.status} when connecting.` }
+		await init.text()
+		const session = init.headers.get('mcp-session-id')
+		const headers = session ? { ...base, 'mcp-session-id': session } : base
+		await post(headers, { jsonrpc: '2.0', method: 'notifications/initialized' }).then((r) =>
+			r.text(),
+		)
+		return { headers }
 	}
+	let nextId = 2
+	return async (tool, args, limit) => {
+		opened ??= open()
+		const session = await opened
+		if ('failed' in session) return { ok: false, text: session.failed }
+		const id = nextId++
+		const res = await post(session.headers, {
+			jsonrpc: '2.0',
+			id,
+			method: 'tools/call',
+			params: { name: tool, arguments: args },
+		})
+		const text = await res.text()
+		return {
+			ok: res.ok && toolCallSucceeded(text, id),
+			text: toolAnswerText(text, id, limit) ?? (res.ok ? null : `Dinero answered ${res.status}.`),
+		}
+	}
+}
+
+/** One tools/call on Dinero's own server with the owner's token: initialize, then call. */
+export async function callDineroAsOwner(
+	token: string,
+	tool: string,
+	args: Json,
+	fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: boolean; text: string | null }> {
+	return dineroOwnerSession(token, fetchImpl)(tool, args)
 }

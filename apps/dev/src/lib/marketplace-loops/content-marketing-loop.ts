@@ -100,7 +100,7 @@ const CONTENT_MARKETING_CHECKLIST: LoopChecklist = {
 		},
 		{
 			title: 'Connect the posting channels',
-			body: 'Needed: which channels the agents may post to. LinkedIn and YouTube are connected as integrations, Instagram and Facebook through a saved login on the agent computer. Ask the owner which of these to connect and what to do about the rest. Say plainly that a channel that is not connected is handled by hand: the creator makes a task for the account owner with the final text and the time. Done once each account has a posting route or a recorded decision to post by hand.',
+			body: 'Needed: which channels the agents may post to. LinkedIn and YouTube are connected as integrations, Instagram through a saved login on the agent computer. Facebook is not posted through a saved login, because its two-step sign-in check blocks it: a Facebook post is handed to the account owner as a task with the final text and the time. Ask the owner which of these to connect and what to do about the rest. Say plainly that a channel that is not connected is handled by hand: the creator makes a task for the account owner with the final text and the time. Done once each account has a posting route or a recorded decision to post by hand.',
 		},
 		{
 			title: 'Connect analytics (optional)',
@@ -121,6 +121,7 @@ const CONTENT_MARKETING_SETTINGS: LoopSettings = {
 		'A content object with metadata.flow = social_post is created at status new, from the weekly source sweep or the weekly proposals.',
 	closeCondition:
 		'The post is live and has its 7 day numbers read (it leaves the flow then), or it is archived before posting.',
+	closedStatuses: { content: ['live', 'archived'] },
 	tags: ['Marketing'],
 	targets: [
 		{

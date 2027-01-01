@@ -48,6 +48,11 @@ export const OPEN_ROUTES: OpenRoute[] = [
 	],
 	[
 		'POST',
+		'/api/email/digest-feedback',
+		'the Yes or No link in the daily mail, opened signed out and authenticated by its signed token',
+	],
+	[
+		'POST',
 		'/api/voice-sessions/:id/hangup',
 		'ends the caller’s own call; a member demoted to viewer mid-call must still be able to hang up, or the call keeps running and billing',
 	],
@@ -71,6 +76,7 @@ export const OPEN_ROUTES: OpenRoute[] = [
 	['POST', '/api/webhooks/slack-interactive', 'provider webhook, signed by Slack'],
 	['POST', '/api/webhooks/stripe', 'provider webhook, signed by Stripe'],
 	['POST', '/api/webhooks/receipt-intake/email', 'receipt email delivery, signed by Resend'],
+	['POST', '/api/webhooks/mail-events', 'mail open and click events, signed by Resend'],
 	[
 		'POST',
 		'/api/receipt-intake/upload',
@@ -110,6 +116,7 @@ export const OPEN_ROUTES: OpenRoute[] = [
 	// Group B leftovers: no handler logic or no workspace data.
 	['DELETE', '/api/integrations/deepdots/mcp', 'always answers 405, no handler'],
 	['DELETE', '/api/integrations/wordpress-self-hosted/mcp', 'always answers 405, no handler'],
+	['DELETE', '/api/integrations/icloud/mcp', 'always answers 405, no handler'],
 	['DELETE', '/api/integrations/google-drive/mcp', 'always answers 405, no handler'],
 	['DELETE', '/api/integrations/google-meet/mcp', 'always answers 405, no handler'],
 	['DELETE', '/api/integrations/google-search-console/mcp', 'always answers 405, no handler'],
@@ -264,6 +271,7 @@ export const OPEN_ROUTES: OpenRoute[] = [
  */
 export const HAND_GATED_ROUTES: OpenRoute[] = [
 	['POST', '/api/integrations/deepdots/mcp', 'MCP endpoint, tools read as the workspace'],
+	['POST', '/api/integrations/icloud/mcp', 'MCP endpoint, tools read as the workspace'],
 	[
 		'POST',
 		'/api/integrations/wordpress-self-hosted/mcp',

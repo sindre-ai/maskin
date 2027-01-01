@@ -57,14 +57,14 @@ describe('ActivityCard', () => {
 		const row = screen.getByTestId('message-activity-live')
 		expect(row.className).not.toMatch(/border|bg-card|rounded/)
 		expect(row.firstElementChild?.className).not.toMatch(/border|bg-card|rounded-(?!full)/)
-		// No ring, no blink: the avatar only drifts.
+		// No ring, no blink, no motion: the avatar stays still.
 		// Only a ring drawn on an element counts: the Stop button's own focus-visible ring does not.
 		const ringed = Array.from(row.querySelectorAll('*')).filter((el) =>
 			Array.from(el.classList).some((c) => /^ring(-(?!offset)|$)/.test(c)),
 		)
 		expect(ringed).toHaveLength(0)
 		expect(row.querySelector('[class*="animate-pulse"]')).toBeNull()
-		expect(row.querySelector('[class*="animate-working-drift"]')).not.toBeNull()
+		expect(row.querySelector('[class*="animate-working-drift"]')).toBeNull()
 	})
 
 	it('starts the line with the agent name in a group chat', () => {

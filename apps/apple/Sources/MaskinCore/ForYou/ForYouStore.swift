@@ -157,6 +157,8 @@ public final class ForYouStore {
 	@ObservationIgnored private var feedGeneration = 0
 	/// How many times the feed has been built. Tests use it to prove a render does not rebuild.
 	@ObservationIgnored private(set) var feedBuildCount = 0
+	/// The due date found in each card's text, so a rebuild does not search every card again.
+	@ObservationIgnored private let dueDates = ForYouDueDateCache()
 	/// Bumped when the cached feed is dropped, so a view reading `entries` re-renders.
 	private var feedRevision = 0
 	/// The cache also expires with time, because an ask's "waiting" note and a due deferral depend
@@ -599,7 +601,7 @@ public final class ForYouStore {
 			guard isDeferred == wantDeferred else { return nil }
 			let bucket = bucket(for: card, record: record)
 			let urgency = bucket == .needs || bucket == .fyi
-				? ForYouUrgency.make(for: card, agent: senderName(of: card), now: at) : nil
+				? ForYouUrgency.make(for: card, agent: senderName(of: card), now: at, dueDates: dueDates) : nil
 			if let intent, bucket != .done, !intent.matches(card, urgency: urgency) { return nil }
 			let entry = FeedEntry(
 				card: card, bucket: bucket, record: record,
@@ -787,16 +789,18 @@ public final class ForYouStore {
 
 	/// Open asks per intent, for the filter pills.
 	public func intentCount(_ intent: ForYouIntent?) -> Int {
-		let at = now()
-		return cards.filter { card in
+		cards.filter { card in
 			guard isOpenCandidate(card), shownIds.contains(card.id) else { return false }
 			let record = decisions.record(for: card.id)
 			guard bucket(for: card, record: record) == .needs || bucket(for: card, record: record) == .fyi,
 				!later.isDeferred(card.id)
 			else { return false }
 			guard let intent else { return true }
+			// Only the blocking pill reads the urgency, and only its status check. The full chip scans
+			// the card's text for a due date, which froze the main thread when run for every card on
+			// every render.
 			return intent.matches(
-				card, urgency: ForYouUrgency.make(for: card, agent: senderName(of: card), now: at))
+				card, urgency: ForYouUrgency.blocking(for: card, agent: senderName(of: card)))
 		}.count
 	}
 

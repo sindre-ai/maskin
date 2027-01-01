@@ -9,15 +9,16 @@ import type { ConversationThread } from '@/hooks/use-conversation-threads'
 import { useDuration } from '@/hooks/use-duration'
 import {
 	useActorSessions,
-	useCreateSession,
 	usePauseSession,
+	useRestartSession,
 	useResumeSession,
 	useStopSession,
 } from '@/hooks/use-sessions'
-import { useTriggers } from '@/hooks/use-triggers'
+import { useTriggerSummaries } from '@/hooks/use-triggers'
 import { deriveAgentDisplay } from '@/lib/agent-status'
 import { type ActorResponse, ApiError, type SessionResponse } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { errorSentence } from '@/lib/error-sentence'
 import { formatDurationCoarse } from '@/lib/format-duration'
 import { backgroundTitle, buildBackgroundThreads } from '@/lib/session-thread'
 import { useWorkspace } from '@/lib/workspace-context'
@@ -33,7 +34,7 @@ import {
 	RotateCcw,
 	XCircle,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { SessionPanel } from './session-panel'
 
@@ -175,6 +176,7 @@ export function AgentSessionsSection({
 	onSeeAll,
 	openId: controlledOpenId,
 	onOpenIdChange,
+	recent,
 }: {
 	agent: ActorResponse
 	/** The Overview's "Recent sessions": calm rows (state dot, title, how long and when, a
@@ -188,16 +190,24 @@ export function AgentSessionsSection({
 	 *  too). Without it the section keeps its own. */
 	openId?: string | null
 	onOpenIdChange?: (id: string | null) => void
+	/**
+	 * The simpler page's "Recent" list: finished and held runs only (live and queued runs have their
+	 * own blocks above it), about 25 rows with Load more, an All or Failed toggle in the heading, and
+	 * a status word only on a failed row. `interlude` is drawn inside the list after `after` rows.
+	 */
+	recent?: { pageSize: number; interlude?: { after: number; node: React.ReactNode } }
 }) {
 	const { workspaceId } = useWorkspace()
 	const { data: sessions, isLoading } = useActorSessions(agent.id, workspaceId)
+	const [visible, setVisible] = useState(recent?.pageSize ?? 0)
+	const [failedOnly, setFailedOnly] = useState(false)
 	const [ownOpenId, setOwnOpenId] = useState<string | null>(null)
 	const openId = controlledOpenId !== undefined ? controlledOpenId : ownOpenId
 	const setOpenId = onOpenIdChange ?? setOwnOpenId
 	const [showAll, setShowAll] = useState(false)
 	const [filter, setFilter] = useState<SessionFilter>(undefined)
 
-	const { data: triggers } = useTriggers(workspaceId)
+	const { data: triggers } = useTriggerSummaries(workspaceId)
 	const triggerNames = useMemo(
 		() => new Map((triggers ?? []).map((t) => [t.id, t.name])),
 		[triggers],
@@ -229,12 +239,21 @@ export function AgentSessionsSection({
 	// A long-lived agent accumulates hundreds of runs; the newest few answer
 	// "what is it doing" without burying every section below them (mockup 2427).
 	const filteredSessions = useMemo(
-		() => agentSessions.filter((r) => matchesFilter(deriveState(r.thread.status), filter)),
-		[agentSessions, filter],
+		() =>
+			agentSessions.filter((r) => {
+				const state = deriveState(r.thread.status)
+				if (recent) {
+					if (isActive(state)) return false
+					return !failedOnly || state === 'failed'
+				}
+				return matchesFilter(state, filter)
+			}),
+		[agentSessions, filter, recent, failedOnly],
 	)
-	const isTruncated = limit === undefined && filteredSessions.length > COLLAPSED_SESSIONS
-	const shownSessions =
-		limit !== undefined
+	const isTruncated = !recent && limit === undefined && filteredSessions.length > COLLAPSED_SESSIONS
+	const shownSessions = recent
+		? filteredSessions.slice(0, visible)
+		: limit !== undefined
 			? filteredSessions.slice(0, limit)
 			: showAll || !isTruncated
 				? filteredSessions
@@ -253,16 +272,37 @@ export function AgentSessionsSection({
 			    readers and the Overview's "Recent sessions" keeps the visible one. */}
 			<AgentSectionHeading
 				id="agent-sessions-heading"
-				title={compact ? 'Recent sessions' : 'Sessions'}
-				note={compact ? undefined : note}
+				title={recent ? 'Recent' : compact ? 'Recent sessions' : 'Sessions'}
+				note={compact || recent ? undefined : note}
 				noteClassName={
 					isAgentPaused
 						? 'min-w-0 truncate text-[11px] text-warning'
 						: 'min-w-0 truncate text-[11px] text-muted-foreground'
 				}
-				srOnly={!compact}
+				srOnly={!compact && !recent}
 				action={
-					onSeeAll && agentSessions.length > 0 ? (
+					recent ? (
+						<div className="flex items-center gap-1">
+							{([false, true] as const).map((failed) => (
+								<Button
+									key={String(failed)}
+									variant="ghost"
+									size="sm"
+									aria-pressed={failedOnly === failed}
+									className={cn(
+										'h-7 px-2 text-[13px] font-semibold',
+										failedOnly === failed ? 'text-foreground' : 'text-muted-foreground',
+									)}
+									onClick={() => {
+										setFailedOnly(failed)
+										setVisible(recent.pageSize)
+									}}
+								>
+									{failed ? 'Failed' : 'All'}
+								</Button>
+							))}
+						</div>
+					) : onSeeAll && agentSessions.length > 0 ? (
 						<Button
 							variant="ghost"
 							size="sm"
@@ -275,7 +315,7 @@ export function AgentSessionsSection({
 				}
 			/>
 
-			{!compact && agentSessions.length > 0 && (
+			{!compact && !recent && agentSessions.length > 0 && (
 				<FilterTabs
 					variant="chip"
 					aria-label="Filter sessions by state"
@@ -298,27 +338,58 @@ export function AgentSessionsSection({
 					No sessions yet. Runs will show up here.
 				</p>
 			) : filteredSessions.length === 0 ? (
-				<p className="py-4 text-center text-sm text-muted-foreground">No sessions in that state.</p>
+				<p className="py-4 text-center text-sm text-muted-foreground">
+					{recent && !failedOnly ? 'No finished runs yet.' : 'No sessions in that state.'}
+				</p>
 			) : (
 				<ul className="flex flex-col border-t border-border">
-					{shownSessions.map(({ thread, root, latest }) => (
-						<li key={thread.id}>
-							<SessionCard
-								session={root}
-								latest={latest ?? root}
-								thread={thread}
-								title={backgroundTitle(
-									root.triggerId ? triggerNames.get(root.triggerId) : undefined,
-									root.actionPrompt,
-								)}
-								agent={agent}
-								compact={compact}
-								selected={thread.id === openId}
-								onOpen={() => setOpenId(thread.id)}
-							/>
-						</li>
+					{shownSessions.map(({ thread, root, latest }, index) => (
+						<Fragment key={thread.id}>
+							<li>
+								<SessionCard
+									session={root}
+									latest={latest ?? root}
+									thread={thread}
+									title={backgroundTitle(
+										root.triggerId ? triggerNames.get(root.triggerId) : undefined,
+										root.actionPrompt,
+									)}
+									agent={agent}
+									compact={compact || !!recent}
+									quiet={!!recent}
+									selected={thread.id === openId}
+									onOpen={() => setOpenId(thread.id)}
+								/>
+							</li>
+							{recent?.interlude && index + 1 === recent.interlude.after && (
+								<li className="sm:hidden">{recent.interlude.node}</li>
+							)}
+						</Fragment>
 					))}
 				</ul>
+			)}
+
+			{recent?.interlude && shownSessions.length < recent.interlude.after && (
+				// Fewer rows than the interlude waits for: it still shows, after the list.
+				<div className="sm:hidden">{recent.interlude.node}</div>
+			)}
+
+			{recent && filteredSessions.length > 0 && (
+				<div className="flex items-center gap-3 px-1">
+					<span className="text-[13px] text-muted-foreground">
+						Showing {Math.min(visible, filteredSessions.length)} of {filteredSessions.length}
+					</span>
+					{visible < filteredSessions.length && (
+						<Button
+							variant="ghost"
+							size="sm"
+							className="h-7 px-2 text-[13px] font-semibold text-muted-foreground"
+							onClick={() => setVisible((n) => n + recent.pageSize)}
+						>
+							Load more
+						</Button>
+					)}
+				</div>
 			)}
 
 			{isTruncated && (
@@ -367,6 +438,7 @@ function SessionCard({
 	title,
 	agent,
 	compact,
+	quiet = false,
 	selected,
 	onOpen,
 }: {
@@ -380,6 +452,8 @@ function SessionCard({
 	title: string
 	agent: ActorResponse
 	compact: boolean
+	/** The simpler page's Recent rows: the status word only on a failed run. */
+	quiet?: boolean
 	/** The run is open in the side panel. */
 	selected: boolean
 	onOpen: () => void
@@ -389,7 +463,7 @@ function SessionCard({
 	const active = isActive(state)
 	const { workspaceId } = useWorkspace()
 
-	const createSession = useCreateSession(workspaceId)
+	const restartSession = useRestartSession(workspaceId)
 	const pauseSession = usePauseSession(workspaceId)
 	const resumeSession = useResumeSession(workspaceId)
 	const stopSession = useStopSession(workspaceId)
@@ -398,9 +472,9 @@ function SessionCard({
 
 	const name = title
 
-	// A running row offers Stop (v3 screenshot 21), not Restart. Restart is on paused / waiting rows; a failed or stopped run can be run again too. There is no
-	// restart endpoint — a restart is a fresh run of the same prompt, which is
-	// exactly what `useCreateSession` does. It carries the trigger too, so the new
+	// A running row offers Stop (v3 screenshot 21), not Restart. Restart is on paused / waiting rows; a failed or stopped run can be run again too. A
+	// restart is a fresh run of the same prompt, started by the server with what ended the
+	// earlier run and its progress note in front. It carries the trigger too, so the new
 	// run keeps the trigger's name as its title.
 	const prompt = session.actionPrompt?.trim() ?? ''
 	// A run on an agent server cannot be paused (snapshots are local-only), so a live one offers
@@ -415,19 +489,12 @@ function SessionCard({
 			state === 'stopped')
 
 	const handleRestart = () =>
-		createSession.mutate(
-			{
-				actor_id: agent.id,
-				action_prompt: prompt,
-				...(session.triggerId ? { trigger_id: session.triggerId } : {}),
+		restartSession.mutate(session.id, {
+			onSuccess: () => toast.success('Session restarted'),
+			onError: (err) => {
+				if (!isViewerRefusal(err)) toast.error(`Couldn't restart this session for ${agent.name}`)
 			},
-			{
-				onSuccess: () => toast.success('Session restarted'),
-				onError: (err) => {
-					if (!isViewerRefusal(err)) toast.error(`Couldn't restart this session for ${agent.name}`)
-				},
-			},
-		)
+		})
 
 	// Mockup 2443's `s.b1`. The backend refuses anything but an exactly-running
 	// session for pause, and a paused session needs a snapshot to restore from —
@@ -443,8 +510,7 @@ function SessionCard({
 			pauseSession.mutate(thread.latestId, {
 				onSuccess: () => toast.success('Session paused'),
 				onError: (err) => {
-					if (!isViewerRefusal(err))
-						toast.error(err instanceof ApiError ? err.message : "Couldn't pause this session")
+					if (!isViewerRefusal(err)) toast.error(errorSentence(err, "Couldn't pause this session"))
 				},
 			})
 			return
@@ -493,15 +559,15 @@ function SessionCard({
 				variant="outline"
 				className="h-7 rounded-full px-3 text-xs font-semibold"
 				onClick={handleRestart}
-				disabled={createSession.isPending || !canWrite}
+				disabled={restartSession.isPending || !canWrite}
 			>
 				<RotateCcw size={12} aria-hidden />
 				<span className="sr-only md:not-sr-only">
 					{runsOnAgentServer
-						? createSession.isPending
+						? restartSession.isPending
 							? 'Restarting…'
 							: 'Restart'
-						: createSession.isPending
+						: restartSession.isPending
 							? 'Retrying…'
 							: 'Retry'}
 				</span>
@@ -562,7 +628,7 @@ function SessionCard({
 				className={cn(rowClass, 'w-full border-b border-border')}
 			>
 				{label}
-				{statusPill}
+				{(!quiet || state === 'failed') && statusPill}
 				<ChevronRight size={16} aria-hidden className="shrink-0 text-muted-foreground" />
 			</button>
 		)

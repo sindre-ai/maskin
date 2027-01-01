@@ -1,6 +1,7 @@
 import type { ConversationListItemResponse } from '@/lib/api'
 import {
 	CHAT_PILLS,
+	chatRowLines,
 	chatType,
 	groupChats,
 	matchesPill,
@@ -72,22 +73,22 @@ describe('pills', () => {
 		chat({ id: 'd', working: [{ agent_id: 'a1', session_id: 's1' }] }),
 		chat({ id: 'e', later: true, unread_count: 1, needs_you: true }),
 		chat({ id: 'f' }),
-		chat({ id: 'dm', directPairKey: 'a1:me' }),
+		chat({ id: 'topic', subjectType: 'object', subjectId: 'bet-1' }),
 	]
 
 	it('has no Needs you pill and keeps Later chats out of every other pill', () => {
 		expect(CHAT_PILLS.map((p) => p.label)).toEqual(['All', 'Direct', 'Unread', 'Working', 'Later'])
-		expect(pillCounts(rows)).toEqual({ all: 6, direct: 1, unread: 1, working: 1, later: 1 })
+		expect(pillCounts(rows)).toEqual({ all: 6, direct: 5, unread: 1, working: 1, later: 1 })
 	})
 
-	it('lists only a pair line under Direct, the same rule as the Type grouping', () => {
+	it('lists a chat under Direct by the shared type rule, the same as the Type grouping', () => {
 		const direct = rows.filter((c) => matchesPill(c, 'direct')).map((c) => c.id)
-		expect(direct).toEqual(['dm'])
+		expect(direct).toEqual(['a', 'b', 'c', 'd', 'f'])
 		// A direct chat on Later leaves Direct, like every other pill.
-		expect(matchesPill(chat({ directPairKey: 'a2:me', later: true }), 'direct')).toBe(false)
+		expect(matchesPill(chat({ later: true }), 'direct')).toBe(false)
 		for (const c of rows) {
 			if (c.later) continue
-			expect(matchesPill(c, 'direct')).toBe(chatType(c, 'me') === 'direct')
+			expect(matchesPill(c, 'direct')).toBe(chatType(c) === 'direct')
 		}
 	})
 
@@ -135,11 +136,11 @@ describe('groupChats', () => {
 		])
 	})
 
-	it('groups by type as Direct, Topic, Group', () => {
+	it('groups by type as Direct, Topic, Group, each heading with its count', () => {
 		const groups = groupChats(
 			[
-				chat({ id: 'dm', directPairKey: 'a:b' }),
-				chat({ id: 'topic' }),
+				chat({ id: 'dm' }),
+				chat({ id: 'topic', subjectType: 'loop', subjectId: 'loop-1' }),
 				chat({
 					id: 'grp',
 					participants: [
@@ -152,9 +153,9 @@ describe('groupChats', () => {
 			{ now: NOW, viewerId: 'me' },
 		)
 		expect(groups.map((g) => [g.label, g.items.map((c) => c.id)])).toEqual([
-			['Direct', ['dm']],
-			['Topic', ['topic']],
-			['Group', ['grp']],
+			['Direct chats · 1', ['dm']],
+			['Topic chats · 1', ['topic']],
+			['Group chats · 1', ['grp']],
 		])
 	})
 
@@ -193,5 +194,42 @@ describe('operatorBeingTyped', () => {
 		expect(operatorBeingTyped('from:forge ')).toBeNull()
 		expect(operatorBeingTyped('billing')).toBeNull()
 		expect(operatorBeingTyped('foo:ba')).toBeNull()
+	})
+})
+
+describe('chatRowLines', () => {
+	it('leads a topical chat with its subject and puts the agent names under it', () => {
+		expect(
+			chatRowLines({ title: 'Importer fix', isDirect: false, names: ['Chief of Staff'] }),
+		).toEqual({ primary: 'Importer fix', secondary: 'Chief of Staff', secondaryIsNames: true })
+	})
+
+	it('keeps the name alone for a direct message', () => {
+		expect(
+			chatRowLines({ title: 'Chief of Staff', isDirect: true, names: ['Chief of Staff'] }),
+		).toEqual({ primary: 'Chief of Staff', secondary: null, secondaryIsNames: false })
+	})
+
+	it('does not repeat the name for a chat titled after its agent', () => {
+		expect(
+			chatRowLines({ title: 'Chief of Staff', isDirect: false, names: ['Chief of Staff'] }),
+		).toEqual({ primary: 'Chief of Staff', secondary: null, secondaryIsNames: false })
+	})
+
+	it('keeps the names first and the title under them while the title is the placeholder', () => {
+		expect(chatRowLines({ title: 'New chat', isDirect: false, names: ['Relay', 'Sage'] })).toEqual({
+			primary: 'Relay, Sage',
+			secondary: 'New chat',
+			secondaryIsNames: false,
+		})
+	})
+
+	it('treats the default title built from the members as no subject, like the iPhone list', () => {
+		const names = ['Relay', 'Sage', 'Forge', 'Atlas']
+		expect(chatRowLines({ title: 'Relay, Sage, Forge +1', isDirect: false, names })).toEqual({
+			primary: 'Relay, Sage, Forge, Atlas',
+			secondary: 'Relay, Sage, Forge +1',
+			secondaryIsNames: false,
+		})
 	})
 })

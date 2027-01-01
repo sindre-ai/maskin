@@ -370,7 +370,8 @@ describe('LinkedObjectCard', () => {
 		renderCard({ conversationId: CHAT, agentId: AGENT })
 		// A task starts folded.
 		expect(screen.queryByLabelText('Status')).not.toBeInTheDocument()
-		expect(screen.getByText('in review')).toBeInTheDocument()
+		expect(screen.getByText('In review', { selector: 'span' })).toBeInTheDocument()
+		expect(screen.getByRole('img', { name: 'Status in review' })).toBeInTheDocument()
 		await expand()
 		expect(screen.getByLabelText('Status')).toBeInTheDocument()
 	})
@@ -661,7 +662,7 @@ describe('LinkedCardOrLink', () => {
 		expect(card).toHaveTextContent('Ship the card')
 		expect(card).toHaveTextContent('Plan Do the thing with a link.')
 		expect(card).toHaveTextContent('Developer')
-		expect(card).toHaveTextContent('Working now')
+		expect(card).toHaveTextContent('Working')
 		expect(screen.queryByText('the original link')).not.toBeInTheDocument()
 	})
 
@@ -736,7 +737,7 @@ describe('LinkedCardOrLink', () => {
 		expect(writeText).toHaveBeenCalledWith('Hej Catja, tillykke med fusionen.')
 	})
 
-	it('says Unassigned, and leaves out the text row and Working now, when there is nothing to show', () => {
+	it('says Unassigned, and leaves out the text row and Working, when there is nothing to show', () => {
 		useObject.mockReturnValue({
 			data: objectRow({ content: null, driver: null, active_session_state: null }),
 			isLoading: false,
@@ -744,7 +745,7 @@ describe('LinkedCardOrLink', () => {
 		renderObject()
 		const card = screen.getByRole('link')
 		expect(card).toHaveTextContent('Unassigned')
-		expect(card).not.toHaveTextContent('Working now')
+		expect(card).not.toHaveTextContent('Working')
 	})
 
 	it('keeps the link of a list item unless the object is a draft', () => {
@@ -828,7 +829,7 @@ describe('LinkedObjectCard folded cards', () => {
 		await userEvent.click(screen.getByText('LinkedIn note to Catja'))
 		expect(screen.getByText(/tillykke med fusionen/)).toBeInTheDocument()
 		// Open: the quiet line above the title names who has it.
-		expect(screen.getByText('Driver Developer')).toBeInTheDocument()
+		expect(screen.getByText('Developer')).toBeInTheDocument()
 	})
 
 	it('keeps a draft that waits for Approve open as the draft card', () => {

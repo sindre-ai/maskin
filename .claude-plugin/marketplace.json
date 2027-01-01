@@ -1,0 +1,15 @@
+{
+	"name": "maskin-plugins",
+	"description": "Official Maskin plugins for Claude Code",
+	"owner": {
+		"name": "Maskin",
+		"email": "ai@maskin.io"
+	},
+	"plugins": [
+		{
+			"name": "maskin",
+			"source": "./plugins/claude",
+			"description": "Connect Claude to your Maskin workspace and run the product discovery flow."
+		}
+	]
+}

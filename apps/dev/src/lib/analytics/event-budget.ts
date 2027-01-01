@@ -15,6 +15,8 @@ const DEFAULT_DAILY_CAP = 2_500
 const TIER1_EXACT = new Set([
 	'agent_session_started',
 	'plan_limit_reached',
+	// Success event of the cap notice bet: one per capped workspace and period, read as a share of plan_limit_reached.
+	'cap_notice_sent',
 	'workspace_usage_snapshot',
 	'chat_session_started',
 	'question_answered',
@@ -48,6 +50,17 @@ const TIER1_EXACT = new Set([
 	// Type rules bet: a new custom type and a refused write are rare and are the success and stall measures.
 	'custom_type_created',
 	'type_rule_refused',
+	// Binary upload bet: the one event per file write is the denominator of the Won line, so it
+	// must not be sampled or capped. A few hundred a day at most.
+	'file_write_integrity',
+	// Success event of the screen signature bet: a handful a month, read as a count and never sampled or capped.
+	'document_signed',
+	// Daily mail bet: one per open or click on a mail we sent, a few dozen a day, and the read of
+	// whether the mail was used beyond card answers. Never sampled or capped.
+	'email_opened',
+	'email_clicked',
+	// Yes or No under "Was this useful?" in the daily mail: the usefulness measure of the daily mail bet, a few a day at most, never sampled or capped.
+	'digest_feedback',
 ])
 const TIER1_PREFIXES = [
 	'foryou_card_',

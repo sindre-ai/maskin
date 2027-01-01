@@ -28,6 +28,7 @@ import { InputQueue } from './services/input-queue'
 import {
 	type MicrosandboxDeps,
 	type PullPolicy,
+	SECRET_HOST_RE,
 	defaultRunner,
 	ensureAgentServerSshKey,
 	launchSessionExec,
@@ -130,6 +131,26 @@ const SESSION_REQUEST_SCHEMA = z.object({
 			z.string(),
 		)
 		.default({}),
+	// Keys the box must hold only a stand-in for (bet "Keys stay outside the agent's box"). Each is
+	// declared to the engine with the sites its real value may go to; apps/dev leaves the key out
+	// of `env`. Absent from an older apps/dev, which sends every key in `env` as before.
+	secrets: z
+		.array(
+			z.object({
+				name: z
+					.string()
+					.regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'secret name must be a shell identifier'),
+				value: z.string().min(1),
+				hosts: z
+					.array(z.string().max(253).regex(SECRET_HOST_RE, 'a site must be a host name'))
+					.min(1)
+					.max(8),
+				query: z.boolean().optional(),
+				body: z.boolean().optional(),
+			}),
+		)
+		.max(64)
+		.default([]),
 	memoryMib: z.number().int().positive().optional(),
 	cpus: z.number().int().positive().optional(),
 	sourceSessionId: z.string().regex(SESSION_ID_RE).optional(),
@@ -720,7 +741,12 @@ export function buildApp(deps: AppDeps): Hono {
 		// (re)connect and nothing else in this process sees it. A rising value
 		// here is the only proof a turn actually reached the CLI, which is
 		// exactly the split between the `undelivered` and `no_output` arms.
-		if (event === 'stream registered' && typeof data.ackedThrough === 'number') {
+		// `turn acked` is the same mark, sent by the guest right after it feeds a
+		// turn, so a connection that is never re-dialled still proves delivery.
+		if (
+			(event === 'stream registered' || event === 'turn acked') &&
+			typeof data.ackedThrough === 'number'
+		) {
 			stallTracker.turnAcked(String(data.sessionId), data.ackedThrough)
 		}
 	})
@@ -871,6 +897,20 @@ export function buildApp(deps: AppDeps): Hono {
 				heldMs: Date.now() - openedAt,
 			})
 		})
+	})
+
+	// POST /sessions/:id/input/ack?after=<seq>&epoch=<epoch> — the VM reports the
+	// seq of the last turn it fed to the CLI, right after doing so. Re-dialling
+	// the stream also acks, but a healthy connection is heartbeated every 30s and
+	// is never re-dialled, so without this the acked mark stays at 0 for the whole
+	// session and the stall detector's `undelivered` arm fires on healthy ones.
+	app.post('/sessions/:id/input/ack', async (c) => {
+		const { id } = c.req.param()
+		if (!SESSION_ID_RE.test(id)) return c.json({ error: 'Invalid session id' }, 400)
+		const after = Math.floor(Number(c.req.query('after')))
+		if (!Number.isFinite(after) || after <= 0) return c.json({ error: 'Invalid after' }, 400)
+		const applied = inputQueue.acknowledge(id, after, c.req.query('epoch'))
+		return c.json({ ok: true, applied })
 	})
 
 	// POST /sessions/:id/logs/batch — output-stream.js ships the agent's output
@@ -1376,6 +1416,7 @@ export function buildApp(deps: AppDeps): Hono {
 					sessionId: body.sessionId,
 					image: body.image,
 					env: sessionEnv,
+					...(body.secrets.length > 0 && { secrets: body.secrets }),
 					...(body.memoryMib !== undefined && { memoryMib: body.memoryMib }),
 					...(body.cpus !== undefined && { cpus: body.cpus }),
 					hostPort: deps.env.PORT,
@@ -1398,6 +1439,7 @@ export function buildApp(deps: AppDeps): Hono {
 				pullPolicy,
 				envOverflowSpilled: result.envOverflowSpilled,
 				envSanitized: result.envSanitized,
+				secretsHidden: result.secretsHidden,
 			})
 
 			// Write exec trigger to the bind-mounted session dir. entrypoint.sh sleeps

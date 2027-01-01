@@ -13,18 +13,6 @@ public enum SettingsRowRules {
 		return availability != .unavailable || isEnabled
 	}
 
-	/// Footer under the App lock switch: how it unlocks and when it locks.
-	public static func appLockFooter(_ availability: AppLockAvailability, delay: AppLockDelay = .default)
-		-> String
-	{
-		let how: String
-		switch availability {
-		case .biometric(let name): how = "Unlock with \(name) or your device passcode."
-		case .passcodeOnly, .unavailable: how = "Unlock with your device passcode."
-		}
-		return "\(how) Maskin locks when you open it, and \(delay == .immediately ? "as soon as you leave it" : "after \(delay.label) in the background")."
-	}
-
 	/// The figure or word beside a hub row. Nil shows nothing: a figure appears only when it is known.
 	@MainActor
 	public static func hubDetail(
@@ -37,7 +25,6 @@ public enum SettingsRowRules {
 		case .members: SettingsCountsStore.detail(counts?.members)
 		case .integrations: counts?.integrationsDetail
 		case .triggers: SettingsCountsStore.detail(counts?.triggers)
-		case .files: SettingsCountsStore.detail(counts?.files)
 		case .skills: SettingsCountsStore.detail(counts?.skills)
 		case .objectTypes: SettingsCountsStore.detail(counts?.itemTypes)
 		default: nil
@@ -64,9 +51,9 @@ public enum SettingsRowRules {
 	/// The footnote under the Members rows.
 	public static func membersFootnote(canAdd: Bool) -> String {
 		if canAdd {
-			return "Tap an agent to see what it is doing or pause it. To add someone, ask them for the ID on their profile."
+			return "To add someone, ask them for the ID on their profile."
 		}
-		return "Tap an agent to see what it is doing. Only owners and admins can add people."
+		return "Only owners and admins can add people."
 	}
 
 	/// Add someone by ID is the main button unless Invite people is on the page, which then leads.

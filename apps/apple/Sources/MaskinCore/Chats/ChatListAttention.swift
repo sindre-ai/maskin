@@ -131,17 +131,32 @@ public enum ChatListLayout {
 					id: "all", label: "", section: .recent, items: shown.filter(\.pinned) + shown.filter { !$0.pinned })
 			]
 		case .date:
+			// Dates live in the section headers, not in the rows: Today, Yesterday, then one header per day.
 			let today = calendar.startOfDay(for: now)
-			func isToday(_ c: ConversationSummary) -> Bool {
-				guard let date = c.activityDate else { return false }
-				return calendar.startOfDay(for: date) >= today
-			}
+			let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
 			let rest = shown.filter { !$0.pinned }
-			return [
+			func dayOf(_ c: ConversationSummary) -> Date? { c.activityDate.map { calendar.startOfDay(for: $0) } }
+			var result = [
 				group("pinned", "Pinned", .pinned, shown.filter(\.pinned)),
-				group("today", "Today", .today, rest.filter(isToday)),
-				group("earlier", "Earlier", .earlier, rest.filter { !isToday($0) }),
+				group("today", "Today", .today, rest.filter { (dayOf($0) ?? .distantPast) >= today }),
+				group(
+					"yesterday", "Yesterday", .yesterday,
+					rest.filter { c in dayOf(c).map { $0 >= yesterday && $0 < today } ?? false }),
 			].compactMap { $0 }
+			// Older days, newest first (`shown` is already newest first), a chat with no date last.
+			var dayOrder: [Date] = []
+			var byDay: [Date: [ConversationSummary]] = [:]
+			for c in rest {
+				guard let day = dayOf(c), day < yesterday else { continue }
+				if byDay[day] == nil { dayOrder.append(day) }
+				byDay[day, default: []].append(c)
+			}
+			for day in dayOrder {
+				let label = dayLabel(day, now: now, calendar: calendar)
+				if let g = group("day:\(Int(day.timeIntervalSince1970))", label, .earlier, byDay[day] ?? []) { result.append(g) }
+			}
+			if let g = group("earlier", "Earlier", .earlier, rest.filter { dayOf($0) == nil }) { result.append(g) }
+			return result
 		case .status:
 			let rest = shown.filter { !$0.pinned }
 			let working = rest.filter { !$0.working.isEmpty }
@@ -170,6 +185,12 @@ public enum ChatListLayout {
 		}
 	}
 
+	/// Pinned and Today fold behind a chevron on their header (spec N): with one title and one preview per
+	/// row the long sections are the ones worth folding, and no cap cuts a row off the list.
+	public static func isCollapsible(_ group: ChatListGroup) -> Bool {
+		group.section == .pinned || group.section == .today
+	}
+
 	/// Where the row with `id` sits among the rows on screen, 1-based, and its group's section.
 	public static func place(of id: String, in groups: [ChatListGroup]) -> (section: ChatListTracking.Section, position: Int)? {
 		var position = 0
@@ -183,6 +204,13 @@ public enum ChatListLayout {
 	}
 
 	// MARK: Helpers
+
+	/// "18 Dec", or "18 Dec 2025" in another year, in the reader's language.
+	static func dayLabel(_ day: Date, now: Date, calendar: Calendar) -> String {
+		var style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).day().month(.abbreviated)
+		if !calendar.isDate(day, equalTo: now, toGranularity: .year) { style = style.year() }
+		return day.formatted(style)
+	}
 
 	private static func group(
 		_ id: String, _ label: String, _ section: ChatListTracking.Section, _ items: [ConversationSummary]

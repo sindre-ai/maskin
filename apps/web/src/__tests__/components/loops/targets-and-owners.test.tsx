@@ -178,3 +178,101 @@ describe('TargetsAndOwners', () => {
 		expect(missed).toContain('text-destructive')
 	})
 })
+
+describe('TargetsAndOwners period', () => {
+	const live = {
+		label: 'Calls placed',
+		source: 'metric:phone_sales.calls_this_week',
+		actual: 7,
+		target: 40,
+		manual: false,
+		windowed: true,
+	}
+	const typed = { label: 'Typed', source: 'by hand', actual: 3, target: 10, manual: true }
+
+	it('shows the plain count and the target for a span that is not the target own, with no pill or bar', () => {
+		render(
+			<TargetsAndOwners
+				loop={buildLoop({ targets: [live] })}
+				actors={[]}
+				period={{ id: 'today' }}
+				onPeriodChange={() => {}}
+			/>,
+		)
+		const card = screen.getByTestId('target-card')
+		expect(card).toHaveTextContent('7')
+		expect(card).not.toHaveTextContent('7 of 40')
+		expect(card).toHaveTextContent('Target 40 per week')
+		expect(card).not.toHaveTextContent('Missed')
+		expect(card).not.toHaveTextContent('Behind pace')
+	})
+
+	it('keeps the pace pill when the period is the span of the target', () => {
+		render(
+			<TargetsAndOwners
+				loop={buildLoop({ targets: [{ ...live, actual: 33 }] })}
+				actors={[]}
+				period={{ id: 'last_week' }}
+				onPeriodChange={() => {}}
+			/>,
+		)
+		expect(screen.getByTestId('target-card')).toHaveTextContent('33 of 40')
+		expect(screen.getByText('Behind pace')).toBeInTheDocument()
+	})
+
+	it('reads a unit of day from the target', () => {
+		render(
+			<TargetsAndOwners
+				loop={buildLoop({ targets: [{ ...live, period_unit: 'day', target: 10 }] })}
+				actors={[]}
+				period={{ id: 'last_week' }}
+				onPeriodChange={() => {}}
+			/>,
+		)
+		expect(screen.getByTestId('target-card')).toHaveTextContent('Target 10 per day')
+	})
+
+	it('ignores the picker for a hand-typed number and shows no picker when nothing is counted over it', () => {
+		render(
+			<TargetsAndOwners
+				loop={buildLoop({ targets: [typed] })}
+				actors={[]}
+				period={{ id: 'today' }}
+				onPeriodChange={() => {}}
+			/>,
+		)
+		expect(screen.getByTestId('target-card')).toHaveTextContent('3 of 10')
+		expect(screen.queryByTestId('period-picker-trigger')).toBeNull()
+	})
+
+	it('shows the picker in the Targets heading when a number is counted over the period', () => {
+		render(
+			<TargetsAndOwners
+				loop={buildLoop({ targets: [live, typed] })}
+				actors={[]}
+				period={{ id: 'last_7_days' }}
+				onPeriodChange={() => {}}
+			/>,
+		)
+		expect(screen.getByTestId('period-picker-trigger')).toBeInTheDocument()
+	})
+
+	it('says when the numbers for a period could not be loaded, and offers Try again', () => {
+		let tried = 0
+		render(
+			<TargetsAndOwners
+				loop={buildLoop({ targets: [live] })}
+				actors={[]}
+				period={{ id: 'last_week' }}
+				onPeriodChange={() => {}}
+				failed
+				onRetry={() => {
+					tried += 1
+				}}
+			/>,
+		)
+		expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load numbers for this period.")
+		screen.getByRole('button', { name: 'Try again' }).click()
+		expect(tried).toBe(1)
+	})
+})

@@ -35,8 +35,6 @@ struct BillingView: View {
 				PageGroupLabel(text: "Plan")
 				PageCard(rows: rows(usage))
 				percentMeter(usage)
-				PageFootnote(
-					text: "Usage by model, agent and flow is not in the app yet. This is a summary of your plan and this period's usage.")
 				if let manageURL, usage.usedFraction == nil {
 					Button("Manage on web") { openURL(manageURL) }.buttonStyle(.primaryAction)
 				}

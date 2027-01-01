@@ -149,6 +149,8 @@ interface IntegrationConnectStartedProps {
 	provider: string
 	workspaceId: string
 	actorId: string
+	/** A form that opens in the app and has no redirect says 'manual'. Defaults to 'oauth'. */
+	authType?: IntegrationAuthType
 }
 
 /**
@@ -163,7 +165,7 @@ export async function trackIntegrationConnectStarted(
 		provider: p.provider,
 		workspace_id: p.workspaceId,
 		actor_id: p.actorId,
-		auth_type: 'oauth',
+		auth_type: p.authType ?? 'oauth',
 	})
 }
 
