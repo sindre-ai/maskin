@@ -4,6 +4,8 @@ import { and, eq } from 'drizzle-orm'
 import { startSession } from '../../services/session-lifecycle'
 import type { SessionManager } from '../../services/session-manager'
 import { postComment } from '../comments'
+import { languageOfActor } from '../i18n/language'
+import { t } from '../i18n/translate'
 import { logger } from '../logger'
 import { insertNotificationsWithEvents } from '../notifications'
 
@@ -123,8 +125,12 @@ export async function postSignupWelcomeComment(
 	// `suppress_dispatch_actor_ids` below, since the bespoke onboarding session
 	// is wired directly here.
 	const mentions = metadata.welcome_in_chat ? [researcherId] : [researcherId, humanActorId]
-	const displayName = name || 'there'
-	const content = `Hi ${displayName} 👋 Welcome to Maskin — I'm Chief of Staff, I make sure the right agent picks up your work. @Researcher — please put together a first-pass brief on ${displayName}${organization ? ` and ${organization}` : ''} so the workspace has real context from day one. @${displayName} — if anything here looks off or you'd like to add more before Researcher gets started, just reply and I'll make sure it gets folded in.`
+	// The welcome is read by the person who signed up, so it follows their saved language.
+	const language = await languageOfActor(db, humanActorId)
+	const displayName = name || t(language, 'signup.there')
+	const content = organization
+		? t(language, 'signup.welcomeWithOrg', { name: displayName, organization })
+		: t(language, 'signup.welcome', { name: displayName })
 
 	const { comment } = await postComment(db, {
 		workspaceId,

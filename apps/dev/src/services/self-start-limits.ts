@@ -30,6 +30,7 @@ import {
 	SELF_STARTED_REASONS,
 	type SessionImportance,
 	type SessionStartReason,
+	type UiLanguage,
 	agentDailyBudgetSchema,
 	sessionImportance,
 	sessionStartReasonSchema,
@@ -38,6 +39,9 @@ import { and, desc, eq, gte, inArray, notInArray, sql } from 'drizzle-orm'
 import { HTTPException } from 'hono/http-exception'
 import { postComment } from '../lib/comments'
 import { recordEvent } from '../lib/events/record-event'
+import { formatNumber } from '../lib/i18n/format'
+import { messageLanguage } from '../lib/i18n/language'
+import { t } from '../lib/i18n/translate'
 import { logger } from '../lib/logger'
 import { insertNotificationsWithEvents } from '../lib/notifications'
 import {
@@ -422,10 +426,15 @@ async function firstHumanOwner(db: Database, workspaceId: string): Promise<strin
  */
 async function sendOwnerCard(
 	db: Database,
-	params: { workspaceId: string; dedupeKey: string; headline: string; rationale: string },
+	params: {
+		workspaceId: string
+		dedupeKey: string
+		/** The words in the owner's language, written when the card is. */
+		text: (language: UiLanguage) => { headline: string; rationale: string }
+	},
 ): Promise<void> {
 	const owners = await db
-		.select({ id: actors.id })
+		.select({ id: actors.id, language: actors.language })
 		.from(workspaceMembers)
 		.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
 		.where(
@@ -453,6 +462,7 @@ async function sendOwnerCard(
 					AND data->>'targetActorId' = ${owner.id}
 				LIMIT 1`)
 			if (taken.length > 0) return
+			const text = params.text(messageLanguage(owner.language))
 			await insertNotificationsWithEvents(tx, {
 				workspaceId: params.workspaceId,
 				actorId: sourceActorId,
@@ -460,16 +470,16 @@ async function sendOwnerCard(
 					{
 						workspaceId: params.workspaceId,
 						type: 'needs_input',
-						title: params.headline,
-						content: params.rationale,
+						title: text.headline,
+						content: text.rationale,
 						sourceActorId,
 						targetActorId: owner.id,
 						status: 'pending',
 						metadata: {
 							kind: FOR_YOU_KIND,
 							rank: CARD_RANK,
-							headline: params.headline,
-							rationale: params.rationale,
+							headline: text.headline,
+							rationale: text.rationale,
 							source: SELF_START_CARD_SOURCE,
 							dedupe_key: params.dedupeKey,
 						},
@@ -603,7 +613,10 @@ async function leaveCapNote(
 async function askOnce(
 	db: Database,
 	input: AdmitInput,
-	params: { dedupeKey: string; headline: string; rationale: string },
+	params: {
+		dedupeKey: string
+		text: (language: UiLanguage) => { headline: string; rationale: string }
+	},
 ): Promise<void> {
 	if (!input.initiatedFromObjectId) return
 	const objectId = input.initiatedFromObjectId
@@ -679,9 +692,31 @@ async function checkObjectLimits(
 	if (quiet >= NO_CHANGE_RUNS_BEFORE_NOTICE) {
 		await askOnce(db, input, {
 			dedupeKey: `no_change:${objectId}:${input.actorId}:${now.toISOString().slice(0, 10)}`,
-			headline: 'An agent keeps running here and nothing changes. Close or reassign?',
-			rationale: `${quiet} runs in a row started on their own and changed nothing on the item. They are still starting. Recommended: close it, or reassign it if it still matters. Nothing else happens unless you act.`,
+			text: (language) => ({
+				headline: t(language, 'card.selfStart.noChange.headline'),
+				rationale: t(language, 'card.selfStart.noChange.rationale', { count: quiet }),
+			}),
 		})
+	}
+}
+
+/**
+ * The words of the three agent budget cards, in the owner's language. The agent's own name stays
+ * as it is; tokens are written with the language's thousands separator.
+ */
+export function agentBudgetCardText(
+	kind: 'warn' | 'overWarn' | 'stop',
+	facts: { agentName: string | null | undefined; spent: number; limit: number },
+	language: UiLanguage,
+): { headline: string; rationale: string } {
+	const slots = {
+		name: facts.agentName ?? t(language, 'notify.anAgent'),
+		spent: formatNumber(language, facts.spent),
+		limit: formatNumber(language, facts.limit),
+	}
+	return {
+		headline: t(language, `card.selfStart.${kind}.headline`, slots),
+		rationale: t(language, `card.selfStart.${kind}.rationale`, slots),
 	}
 }
 
@@ -713,13 +748,12 @@ async function checkAgentBudget(
 		.from(actors)
 		.where(eq(actors.id, input.actorId))
 		.limit(1)
-	const name = agent?.name ?? 'An agent'
+	const facts = { agentName: agent?.name, spent, limit }
 	if (state === 'warn') {
 		await sendOwnerCard(db, {
 			workspaceId: input.workspaceId,
 			dedupeKey: `budget_warn:${input.actorId}:${day}`,
-			headline: `${name} is near its daily limit for self-started runs`,
-			rationale: `${spent.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} tokens used today by runs it started on its own. At the limit those runs stop and I will ask you. Runs you start still go through.`,
+			text: (language) => agentBudgetCardText('warn', facts, language),
 		}).catch((err) => logger.warn('Failed to send the budget warning', { error: String(err) }))
 		return
 	}
@@ -733,16 +767,14 @@ async function checkAgentBudget(
 		await sendOwnerCard(db, {
 			workspaceId: input.workspaceId,
 			dedupeKey: `budget_over_warn:${input.actorId}:${day}`,
-			headline: `${name} is over its daily limit for self-started runs`,
-			rationale: `${spent.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} tokens used today by runs it started on its own. It is set to warnings only for now, so its runs still start. The stop switches on by itself after the warn-only period ends.`,
+			text: (language) => agentBudgetCardText('overWarn', facts, language),
 		}).catch((err) => logger.warn('Failed to send the budget warning', { error: String(err) }))
 		return
 	}
 	await sendOwnerCard(db, {
 		workspaceId: input.workspaceId,
 		dedupeKey: `budget_stop:${input.actorId}:${day}`,
-		headline: `${name} hit its daily limit. Raise it or leave it stopped?`,
-		rationale: `${spent.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} tokens used today by runs it started on its own, so those runs are stopped until tomorrow. Recommended: leave it stopped unless this work cannot wait. To raise the limit, change the agent daily budget in the workspace settings. Runs you start still go through.`,
+		text: (language) => agentBudgetCardText('stop', facts, language),
 	}).catch((err) => logger.warn('Failed to send the budget stop card', { error: String(err) }))
 	await refuse(db, input, {
 		refusal: 'agent_daily_budget',

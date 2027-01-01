@@ -67,3 +67,8 @@ export function formatDeadline(
 		.format(at)
 		.replace(',', '')
 }
+
+/** A whole number with the thousands separator of the language: 1,234,567 or 1.234.567. */
+export function formatNumber(language: UiLanguage, value: number): string {
+	return value.toLocaleString(localeOf(language, 'en-US'))
+}

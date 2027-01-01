@@ -12,7 +12,8 @@
  * unknown" instead of 0%.
  */
 
-import { storedDailyBudgetSchema, toPercentBudget } from '@maskin/shared'
+import { type UiLanguage, storedDailyBudgetSchema, toPercentBudget } from '@maskin/shared'
+import { t } from './i18n/translate'
 
 export interface BudgetTarget {
 	/** Percent of the plan's monthly allowance, per day. */
@@ -91,11 +92,17 @@ export function projectMonth(
 	}
 }
 
-/** "3.3%", "12%", "<0.1%" for a small non-zero share so real use never reads as 0%. */
-export function formatPercent(value: number): string {
-	if (!(value > 0)) return '0%'
-	if (value < 0.1) return '<0.1%'
-	return `${Number((Math.round(value * 10) / 10).toFixed(1))}%`
+/**
+ * "3.3%", "12%", "<0.1%" for a small non-zero share so real use never reads as 0%. In Danish the
+ * decimal is a comma and a space comes before the sign: "3,3 %", "12 %", "<0,1 %".
+ */
+export function formatPercent(value: number, language: UiLanguage = 'en'): string {
+	const da = language === 'da'
+	const sign = da ? ' %' : '%'
+	if (!(value > 0)) return `0${sign}`
+	if (value < 0.1) return da ? `<0,1${sign}` : `<0.1${sign}`
+	const rounded = Number((Math.round(value * 10) / 10).toFixed(1))
+	return `${da ? String(rounded).replace('.', ',') : rounded}${sign}`
 }
 
 /** Ten-cell bar; at least one cell shows once anything is spent, all ten stay full past 100%. */
@@ -105,8 +112,8 @@ export function bar(share: number): string {
 	return '█'.repeat(filled) + '░'.repeat(cells - filled)
 }
 
-function plural(n: number, one: string, many: string): string {
-	return `${n} ${n === 1 ? one : many}`
+function runs(n: number, language: UiLanguage): string {
+	return t(language, 'budget.run', { count: n })
 }
 
 export interface BudgetCardInput {
@@ -128,44 +135,57 @@ export interface BudgetCardText {
 }
 
 /** Yesterday's line: what ran and how much of the plan it used, with unknown cost said out loud. */
-export function yesterdayLine(day: DayTotals): string {
-	if (day.runs === 0) return 'Yesterday: nothing ran.'
-	const ran = plural(day.runs, 'run', 'runs')
-	if (day.knownRuns === 0) return `Yesterday: ${ran}. Estimate unknown.`
-	const cost = `${formatPercent(day.spent)} of plan`
+export function yesterdayLine(day: DayTotals, language: UiLanguage = 'en'): string {
+	if (day.runs === 0) return t(language, 'budget.yesterday.none')
+	const ran = runs(day.runs, language)
+	if (day.knownRuns === 0) return t(language, 'budget.yesterday.unknown', { ran })
+	const cost = formatPercent(day.spent, language)
 	const missing = day.runs - day.knownRuns
 	return missing > 0
-		? `Yesterday: ${ran}, ${cost} (cost unknown for ${missing}).`
-		: `Yesterday: ${ran}, ${cost}.`
+		? t(language, 'budget.yesterday.costMissing', { ran, cost, missing })
+		: t(language, 'budget.yesterday.cost', { ran, cost })
 }
 
-export function todayLine(day: DayTotals, target: BudgetTarget): string {
-	return `Today: ${bar(day.spent / target.amount)} ${formatPercent(day.spent)} of ${formatPercent(target.amount)} so far.`
+export function todayLine(
+	day: DayTotals,
+	target: BudgetTarget,
+	language: UiLanguage = 'en',
+): string {
+	return t(language, 'budget.today', {
+		bar: bar(day.spent / target.amount),
+		spent: formatPercent(day.spent, language),
+		target: formatPercent(target.amount, language),
+	})
 }
 
-export function forecastLines(f: MonthForecast, approximate: boolean): string[] {
-	const label = approximate ? 'Month forecast (approximate)' : 'Month forecast'
+export function forecastLines(
+	f: MonthForecast,
+	approximate: boolean,
+	language: UiLanguage = 'en',
+): string[] {
+	const label = t(language, approximate ? 'budget.forecast.labelApprox' : 'budget.forecast.label')
 	if (f.monthly === 0 && f.unknownTriggers > 0) {
-		return [`${label}: Estimate unknown, no trigger has a recorded cost yet.`]
+		return [t(language, 'budget.forecast.noCost', { label })]
 	}
 	const lines = [
-		`${label}: ${formatPercent(f.monthly)} of plan. Your daily target adds up to ${formatPercent(f.monthTarget)} over the month.`,
+		t(language, 'budget.forecast.total', {
+			label,
+			monthly: formatPercent(f.monthly, language),
+			target: formatPercent(f.monthTarget, language),
+		}),
 	]
 	if (f.warn) {
-		lines.push(
-			f.share >= 1
-				? 'Over the month target at this pace.'
-				: 'At 80% or more of the month target at this pace.',
-		)
+		lines.push(t(language, f.share >= 1 ? 'budget.forecast.over' : 'budget.forecast.warn'))
 	}
 	const named = f.heaviest.map(
-		(p) => `- ${p.name}: ${p.monthly === null ? 'Estimate unknown' : formatPercent(p.monthly)}`,
+		(p) =>
+			`- ${p.name}: ${p.monthly === null ? t(language, 'budget.estimateUnknown') : formatPercent(p.monthly, language)}`,
 	)
-	if (named.length > 0) lines.push(`Heaviest triggers:\n${named.join('\n')}`)
+	if (named.length > 0) {
+		lines.push(`${t(language, 'budget.forecast.heaviest')}\n${named.join('\n')}`)
+	}
 	if (f.unknownTriggers > 0 && f.monthly > 0) {
-		lines.push(
-			`${plural(f.unknownTriggers, 'trigger has', 'triggers have')} no recorded cost, so ${f.unknownTriggers === 1 ? 'it is' : 'they are'} left out of the total.`,
-		)
+		lines.push(t(language, 'budget.forecast.unknownTriggers', { count: f.unknownTriggers }))
 	}
 	return lines
 }
@@ -229,15 +249,22 @@ export function planDay(input: DayPlanInput): DayPlan {
 /** How many items one list shows before it says "and N more". */
 export const PLAN_LIST_LIMIT = 5
 
-function itemLine(item: PlanItem): string {
-	return `- ${item.title}: ${item.estimate === null ? 'Estimate unknown' : `about ${formatPercent(item.estimate)} of plan`}`
+function itemLine(item: PlanItem, language: UiLanguage): string {
+	return item.estimate === null
+		? t(language, 'budget.plan.itemUnknown', { title: item.title })
+		: t(language, 'budget.plan.item', {
+				title: item.title,
+				estimate: formatPercent(item.estimate, language),
+			})
 }
 
-function listBlock(heading: string, items: PlanItem[]): string[] {
+function listBlock(heading: string, items: PlanItem[], language: UiLanguage): string[] {
 	if (items.length === 0) return []
-	const shown = items.slice(0, PLAN_LIST_LIMIT).map(itemLine)
+	const shown = items.slice(0, PLAN_LIST_LIMIT).map((item) => itemLine(item, language))
 	const more = items.length - shown.length
-	return [`${heading}:\n${[...shown, ...(more > 0 ? [`- and ${more} more`] : [])].join('\n')}`]
+	return [
+		`${heading}:\n${[...shown, ...(more > 0 ? [t(language, 'budget.plan.more', { count: more })] : [])].join('\n')}`,
+	]
 }
 
 /**
@@ -245,41 +272,38 @@ function listBlock(heading: string, items: PlanItem[]): string[] {
  * sentence on where the day stands. Empty when nothing is held, so a card with no held work reads
  * as it did before.
  */
-export function dayPlanLines(plan: DayPlan): string[] {
+export function dayPlanLines(plan: DayPlan, language: UiLanguage = 'en'): string[] {
 	const heldCount = plan.waiting.length + plan.wontFit.length
 	if (heldCount === 0) return []
 	const lines = [
-		...listBlock('Running now', plan.running),
-		...listBlock('Waiting for room', plan.waiting),
-		...listBlock("Won't fit today", plan.wontFit),
+		...listBlock(t(language, 'budget.plan.running'), plan.running, language),
+		...listBlock(t(language, 'budget.plan.waiting'), plan.waiting, language),
+		...listBlock(t(language, 'budget.plan.wontFit'), plan.wontFit, language),
 	]
 	if (plan.stoppedToday) {
-		lines.push(
-			`New work has stopped for today. ${plural(plan.wontFit.length, 'item', 'items')} will not run until tomorrow. Nothing failed. Urgent work always runs at once.`,
-		)
+		lines.push(t(language, 'budget.plan.stopped', { count: plan.wontFit.length }))
 	} else if (plan.wontFit.length > 0) {
-		lines.push(
-			`Close to the stop point. ${plural(plan.wontFit.length, 'item', 'items')} will not fit today. Nothing failed.`,
-		)
+		lines.push(t(language, 'budget.plan.close', { count: plan.wontFit.length }))
 	} else {
-		lines.push(
-			`On track. ${plural(plan.waiting.length, 'item waits', 'items wait')} for room and none are left out.`,
-		)
+		lines.push(t(language, 'budget.plan.onTrack', { count: plan.waiting.length }))
 	}
 	if (plan.stoppedYesterday) {
-		lines.push('Yesterday ran up to the stop point, so this work waited. Nothing failed.')
+		lines.push(t(language, 'budget.plan.stoppedYesterday'))
 	}
 	return lines
 }
 
-export function buildBudgetCard(input: BudgetCardInput): BudgetCardText {
+export function buildBudgetCard(
+	input: BudgetCardInput,
+	language: UiLanguage = 'en',
+): BudgetCardText {
 	const { target, yesterday, today, forecast, approximate, note, plan } = input
 	return {
-		headline: yesterdayLine(yesterday),
+		headline: yesterdayLine(yesterday, language),
 		rationale: [
-			todayLine(today, target),
-			...forecastLines(forecast, approximate),
-			...(plan ? dayPlanLines(plan) : []),
+			todayLine(today, target, language),
+			...forecastLines(forecast, approximate, language),
+			...(plan ? dayPlanLines(plan, language) : []),
 			...(note ? [note] : []),
 		].join('\n\n'),
 	}
@@ -297,19 +321,28 @@ export function buildBudgetCard(input: BudgetCardInput): BudgetCardText {
 export function readBudgetSettings(
 	settings: unknown,
 	capCents: number | null,
-): { target: BudgetTarget; timezone: string; stopShare: number; note: string | null } | null {
+): {
+	target: BudgetTarget
+	timezone: string
+	stopShare: number
+	note: string | null
+	/** The same note in the reader's language. */
+	noteFor: (language: UiLanguage) => string | null
+} | null {
 	const parsed = storedDailyBudgetSchema.safeParse(
 		(settings as { daily_budget?: unknown } | null)?.daily_budget,
 	)
 	if (!parsed.success) return null
 	const { budget, earlier } = toPercentBudget(parsed.data, capCents)
+	const noteFor = (language: UiLanguage) =>
+		earlier && !earlier.converted
+			? t(language, 'budget.note.earlier', { percent: formatPercent(budget.amount, language) })
+			: null
 	return {
 		target: { amount: budget.amount },
 		timezone: budget.timezone,
 		stopShare: budget.stop_share,
-		note:
-			earlier && !earlier.converted
-				? `Your earlier daily target could not be turned into a percent of your plan, so this card uses ${formatPercent(budget.amount)} a day. Set a percent in Settings, Billing.`
-				: null,
+		note: noteFor('en'),
+		noteFor,
 	}
 }

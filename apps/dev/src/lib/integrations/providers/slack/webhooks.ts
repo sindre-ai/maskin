@@ -12,6 +12,8 @@ import { and, desc, eq, ne, or, sql } from 'drizzle-orm'
 import { capturePosthogEvent } from '../../../analytics/posthog'
 import { decrypt } from '../../../crypto'
 import { frontendBaseUrl } from '../../../file-urls'
+import { languageOfActor } from '../../../i18n/language'
+import { t } from '../../../i18n/translate'
 import { logger } from '../../../logger'
 import { setTriggerMetadataKey } from '../../../trigger-metadata'
 import { TokenManager } from '../../oauth/token-manager'
@@ -716,11 +718,15 @@ export async function handleMemberLeftChannel(
 			// what surfaces the auto-pause outside the trigger form.
 			if (systemActorId) {
 				try {
+					// The person who owns the trigger reads this, so it is written in their language.
+					const ownerLanguage = trigger.createdBy
+						? await languageOfActor(db, trigger.createdBy)
+						: 'en'
 					await db.insert(notifications).values({
 						workspaceId: integration.workspaceId,
 						type: 'trigger.auto_paused',
-						title: 'Trigger auto-paused',
-						content: `Maskin was removed from a Slack channel — reinvite the app in Slack, then resume "${trigger.name}".`,
+						title: t(ownerLanguage, 'notice.triggerPaused.title'),
+						content: t(ownerLanguage, 'notice.triggerPaused.body', { name: trigger.name }),
 						sourceActorId: systemActorId,
 						targetActorId: trigger.createdBy,
 						metadata: {
