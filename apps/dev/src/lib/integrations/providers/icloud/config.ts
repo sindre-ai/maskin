@@ -12,7 +12,7 @@ export const ICLOUD_PROVIDER = 'icloud'
  * envelope-encrypted Keychain credential (./credentials.ts), read only through getCredential, so
  * every read is checked against the agent's grant and written to the audit trail.
  *
- * MCP is Maskin-hosted, like Deepdots and WordPress: read-only mail tools served at
+ * MCP is Maskin-hosted, like Deepdots and WordPress: read-only mail, calendar and contacts tools served at
  * `${MASKIN_API_URL}/api/integrations/icloud/mcp` (./mcp-server.ts). The spec references only
  * MASKIN_API_KEY, so the app password is never injected into a session; the route resolves it
  * server-side. `autoInject: false` so each agent opts in (or gets it through an access grant).
@@ -22,7 +22,7 @@ export const config: ProviderConfig = {
 	name: ICLOUD_PROVIDER,
 	displayName: 'iCloud',
 	description:
-		'Search and read your iCloud mail (read only). Needs your Apple ID and an app-specific password.',
+		'Search and read your iCloud mail, calendar and contacts (read only). Needs your Apple ID and an app-specific password.',
 
 	auth: { type: 'manual' },
 
