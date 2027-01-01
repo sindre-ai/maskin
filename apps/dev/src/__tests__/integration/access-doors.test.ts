@@ -128,7 +128,7 @@ describe('the pilot check', () => {
 		expect(res.status).toBe(200)
 		const body = (await res.json()) as { held: boolean; message?: string }
 		expect(body.held).toBe(true)
-		expect(body.message).toContain('stopped')
+		expect(body.message).toContain('paused')
 	})
 })
 
