@@ -46,6 +46,9 @@ struct DecisionCardView: View {
 	var chief: ChiefOfStaffDesk?
 	/// iPad split view: the thread opens in the detail column, so an open thread never expands the card.
 	var threadInDetail = false
+	/// False where the screen already has a message field of its own (the item screen on iPad pins a
+	/// composer), so the card does not add a second one.
+	var showsReply = true
 	/// The agent that did the work, credited in the header next to the Chief of Staff.
 	var agent: ForYouActor?
 	/// Wide feed with a keyboard: the card takes focus and Return accepts its recommended option.
@@ -155,7 +158,7 @@ struct DecisionCardView: View {
 						noDecisionRow
 					}
 					if isExpanded {
-						replyArea
+						if showsReply { replyArea }
 						showLess
 					} else {
 						footer
@@ -871,7 +874,7 @@ extension DecisionCardView {
 			// not the only thing on the row.
 			draftPointer
 			if let decision = card.decision { ask(decision, showsQuestion: false) } else { noDecisionRow }
-			replyArea
+			if showsReply { replyArea }
 		}
 	}
 }

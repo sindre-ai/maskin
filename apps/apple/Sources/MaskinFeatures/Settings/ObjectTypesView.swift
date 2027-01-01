@@ -42,12 +42,16 @@ struct ObjectTypesView: View {
 		.settingsListStyle()
 		.overlay {
 			switch store.phase {
-			case .loading: ProgressView()
+			case .idle, .loading: ProgressView()
 			case .failed(let message):
 				ContentUnavailableView(
 					"Couldn't load item types", systemImage: "wifi.exclamationmark",
 					description: Text(message))
-			default: EmptyView()
+			case .loaded:
+				// Never a blank page: a workspace with no types says so.
+				if store.schema.types.isEmpty && extensions?.extensions.isEmpty != false {
+					ContentUnavailableView("No item types yet", systemImage: "square.stack.3d.up")
+				}
 			}
 		}
 		.navigationTitle("Item types")

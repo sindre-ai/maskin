@@ -30,15 +30,13 @@ test.describe('Settings — Integrations page', () => {
 			await page.waitForLoadState('load')
 			await page.waitForTimeout(300)
 
-			// A fresh account has nothing connected, so the unconnected providers are all in the
-			// shelves below. Google Calendar now has a written description, so its row shows that
+			// A fresh account has nothing connected, so every unconnected provider is in the
+			// All integrations list below. Google Calendar now has a written description, so its row shows that
 			// line rather than "0 event types available". Assert the positive side so a
 			// blank/crashed page doesn't pass vacuously.
-			const popular = page.getByRole('region', { name: 'Popular' })
-			await expect(popular.getByText('Google Calendar')).toBeVisible()
-			await expect(
-				popular.getByText('Read calendars, find free time and create events'),
-			).toBeVisible()
+			const all = page.getByRole('region', { name: 'All integrations' })
+			await expect(all.getByText('Google Calendar')).toBeVisible()
+			await expect(all.getByText('Read calendars, find free time and create events')).toBeVisible()
 			await expect(page.locator('text=0 event types available')).not.toBeVisible()
 		})
 	}
@@ -54,7 +52,7 @@ test.describe('Settings — Integrations page', () => {
 
 			// At least one Connect button must be visible — a fresh test account has
 			// no connected integrations, so every provider shows a Connect button
-			// in the shelves. Unconditional: if zero buttons are found, the test correctly fails.
+			// in the list. Unconditional: if zero buttons are found, the test correctly fails.
 			await expect(page.getByRole('button', { name: 'Connect', exact: true }).first()).toBeVisible()
 		}
 	})

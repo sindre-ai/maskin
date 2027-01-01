@@ -37,6 +37,8 @@ enum OutcomePreviewState: Equatable {
 
 	static let unavailableLine = "Preview not available"
 	static let openLabel = "Open"
+	/// A preview still loading after this many seconds shows the file card instead.
+	static let loadingTimeout: Double = 10
 
 	/// A file that cannot be fetched, or has no readable text, is unavailable. Never a blank box.
 	static func resolve(fetchedText: String?, fetchFailed: Bool) -> OutcomePreviewState {
@@ -152,9 +154,16 @@ private struct OutcomeLivePreview: View {
 					.background(MaskinSurface.paper)
 					.accessibilityLabel("Preview of \(name)")
 			case .unavailable:
+				// A file card: icon, file name, Open.
 				VStack(spacing: MaskinSpace.s5) {
-					Text(OutcomePreviewState.unavailableLine)
+					Image(systemName: "doc.text")
+						.font(.title)
+						.foregroundStyle(MaskinColor.ink4)
+						.accessibilityHidden(true)
+					Text(name)
 						.maskinText(.subhead).foregroundStyle(MaskinColor.ink3)
+						.lineLimit(2).multilineTextAlignment(.center)
+						.padding(.horizontal, MaskinSpace.s9)
 					// Looks like a button; the card around it is the Button, so a tap anywhere opens the file.
 					Text(OutcomePreviewState.openLabel)
 						.maskinText(.subhead).fontWeight(.semibold).foregroundStyle(MaskinColor.ink)
@@ -165,16 +174,27 @@ private struct OutcomeLivePreview: View {
 				}
 				.frame(maxWidth: .infinity, maxHeight: .infinity)
 				.accessibilityElement(children: .combine)
-				.accessibilityLabel("\(OutcomePreviewState.unavailableLine). \(OutcomePreviewState.openLabel)")
+				.accessibilityLabel("\(name). \(OutcomePreviewState.unavailableLine). \(OutcomePreviewState.openLabel)")
 			case .loading:
-				Image(systemName: "rectangle.on.rectangle.angled")
-					.font(.title)
-					.foregroundStyle(MaskinColor.ink5)
-					.frame(maxWidth: .infinity, maxHeight: .infinity)
-					.accessibilityLabel("Preview of \(name)")
+				// A skeleton block with the file name under it, never a blank box.
+				VStack(alignment: .leading, spacing: MaskinSpace.s5) {
+					SkeletonBlock(height: geo.size.height * 0.6, cornerRadius: MaskinRadius.btn)
+					Text(name)
+						.maskinText(.subhead).foregroundStyle(MaskinColor.ink3)
+						.lineLimit(1)
+				}
+				.padding(MaskinSpace.s9)
+				.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+				.accessibilityElement(children: .ignore)
+				.accessibilityLabel("Loading preview of \(name)")
 			}
 		}
 		.clipped()
+		.task(id: fileID) {
+			// Not loaded after the timeout: show the file card. A late answer still replaces it.
+			try? await Task.sleep(for: .seconds(OutcomePreviewState.loadingTimeout))
+			if state == .loading { state = .unavailable }
+		}
 		.task(id: fileID) {
 			let remote = APIFilesRemote(
 				client: environment.client, credentials: environment.auth.credentialsProvider)

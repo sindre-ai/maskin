@@ -165,9 +165,28 @@ private struct PageRow: View {
 		switch model.accessory {
 		case .none: EmptyView()
 		case .state(let state):
-			Text(state.text)
-				.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: MaskinFontWeight.w650))
-				.foregroundStyle(state.tone.color)
+			switch state.style {
+			case .text:
+				Text(state.text)
+					.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: MaskinFontWeight.w650))
+					.foregroundStyle(state.tone.color)
+			case .status:
+				// Muted words with a status dot; only a state that needs you is amber all the way.
+				HStack(spacing: MaskinSpace.s3) {
+					Circle().fill(state.tone.color).frame(width: MaskinSpace.s4, height: MaskinSpace.s4)
+						.accessibilityHidden(true)
+					Text(state.text)
+						.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: MaskinFontWeight.w650))
+						.foregroundStyle(state.tone == .notice ? state.tone.color : MaskinColor.ink4)
+				}
+			case .action:
+				Text(state.text)
+					.font(MaskinTypeface.sans(MaskinFontSize.t14, weight: MaskinFontWeight.w650))
+					.foregroundStyle(MaskinColor.ink)
+					.padding(.horizontal, MaskinSpace.s7)
+					.padding(.vertical, MaskinSpace.s2)
+					.overlay(Capsule().strokeBorder(MaskinSurface.line, lineWidth: 1))
+			}
 		case .check:
 			Image(systemName: "checkmark")
 				.maskinSymbol(MaskinSpace.s8, weight: .bold)

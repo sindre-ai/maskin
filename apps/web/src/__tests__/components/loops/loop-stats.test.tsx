@@ -96,20 +96,17 @@ describe('LoopStats (v4 5-tile)', () => {
 		expect(asksValue.className).toContain('text-warning')
 	})
 
-	it('renders em-dash on the Next fire tile when no cron/reminder is scheduled', () => {
+	it('leaves out the Next fire tile when no cron/reminder is scheduled', () => {
 		render(
 			<LoopStats loop={buildLoopSummary()} cyclesRunning={0} asksWaiting={0} nextFire={null} />,
 		)
 
-		const nextFireLabel = screen.getByText('Next fire')
-		// The label sits directly below its value inside the tile div, so climbing
-		// one parent finds the value cell for this specific tile.
-		expect(nextFireLabel.parentElement?.textContent).toContain('—')
+		expect(screen.queryByText('Next fire')).toBeNull()
 	})
 
 	it('spans the Next fire tile across both columns at mobile (2×2 + full-width row)', () => {
 		render(
-			<LoopStats loop={buildLoopSummary()} cyclesRunning={0} asksWaiting={0} nextFire={null} />,
+			<LoopStats loop={buildLoopSummary()} cyclesRunning={0} asksWaiting={0} nextFire="in 2h" />,
 		)
 
 		const nextFireLabel = screen.getByText('Next fire')

@@ -4,7 +4,7 @@ import MaskinUI
 import SwiftUI
 
 /// Integrations (2B): one long page, the same as the web's. Pills and search under the title, a
-/// needs-attention strip, Your integrations, then Popular, New and All integrations; a search or a
+/// needs-attention strip, Your integrations, then New and All integrations; a search or a
 /// pill turns the shelves into one list. OAuth providers connect in a system sign-in sheet, key
 /// providers on a form, and the few that need a computer say so. Nothing here opens the web app.
 /// Disconnecting is here, and asks first.
@@ -122,9 +122,6 @@ struct IntegrationsView: View {
 					showsCategory: true)
 			}
 		} else {
-			if !shelves.popular.isEmpty {
-				providerSection("Popular", count: nil, providers: shelves.popular, showsCategory: true)
-			}
 			if !shelves.fresh.isEmpty {
 				providerSection("New", count: nil, providers: shelves.fresh, showsCategory: true)
 			}
@@ -257,7 +254,7 @@ struct IntegrationsView: View {
 	}
 
 	/// Every tool not yet connected, in the ten category groups, A to Z inside a group. A tool also
-	/// on Popular or New shows here on purpose.
+	/// on New shows here on purpose.
 	@ViewBuilder private func allIntegrations(_ groups: [IntegrationShelves.Group]) -> some View {
 		if !groups.isEmpty {
 			VStack(alignment: .leading, spacing: MaskinSpace.s9) {
@@ -427,8 +424,8 @@ struct IntegrationsView: View {
 		}
 	}
 
-	/// A tool the workspace has not connected: its written line, else its category under Popular,
-	/// New and the filtered list, else nothing inside a category group (the heading says it).
+	/// A tool the workspace has not connected: its written line, else its category under New
+	/// and the filtered list, else nothing inside a category group (the heading says it).
 	private func availableRow(_ provider: IntegrationProvider, showsCategory: Bool) -> PageRowModel {
 		PageRowModel(
 			id: "available-\(provider.id)", title: provider.displayName,

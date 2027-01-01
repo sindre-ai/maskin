@@ -67,7 +67,7 @@ test.describe('Settings — MCP — one tab per app', () => {
 		})
 	}
 
-	test('shows the Headers block on the Other tab only, and no key in the Server URL', async ({
+	test('shows the Headers block on the Other tab only, and no key in the server address', async ({
 		page,
 		account,
 	}) => {
@@ -117,7 +117,7 @@ test.describe('Settings — MCP — one tab per app', () => {
 		)
 
 		await page.getByRole('tab', { name: 'Other' }).click()
-		await expect(page.getByText('Server URL', { exact: true })).toHaveCSS(
+		await expect(page.getByText('Server address', { exact: true })).toHaveCSS(
 			'text-transform',
 			'uppercase',
 		)

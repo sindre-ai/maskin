@@ -133,10 +133,6 @@ public struct SettingsScreen: View {
 		await counts?.load()
 	}
 
-	static func appLockFooter(_ availability: AppLockAvailability, delay: AppLockDelay = .default) -> String {
-		SettingsRowRules.appLockFooter(availability, delay: delay)
-	}
-
 	static var versionString: String {
 		let info = Bundle.main.infoDictionary
 		let version = info?["CFBundleShortVersionString"] as? String ?? "dev"
