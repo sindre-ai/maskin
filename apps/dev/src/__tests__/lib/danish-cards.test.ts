@@ -150,7 +150,7 @@ describe('withLocalizedText', () => {
 describe('notices', () => {
 	it('words the trigger and Flow notices in Danish', () => {
 		expect(t('da', 'notice.triggerPaused.title')).toBe('Trigger sat på pause automatisk')
-		expect(t('da', 'notice.triggerPaused.body', { name: 'Ugerapport' })).toContain('"Ugerapport"')
+		expect(t('da', 'notice.triggerPaused.body', { name: 'Ugerapport' })).toContain('»Ugerapport«')
 		expect(t('da', 'notice.flowUpdate.body', { version: '1.1.0' })).toContain('Version 1.1.0')
 		expect(t('en', 'notice.flowUpdate.title')).toBe('Flow update available')
 	})
