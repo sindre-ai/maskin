@@ -21,7 +21,7 @@ describe('createHealthTransitionLogger', () => {
 		observe({ ok: false, reason: 'disk_low: 1.0% free, floor 5%' })
 		observe({ ok: false, reason: 'disk_low: 0.9% free, floor 5%' })
 		expect(log.error).toHaveBeenCalledTimes(1)
-		expect(log.error.mock.calls[0][0]).toContain('disk_low: 1.0% free, floor 5%')
+		expect(log.error.mock.calls[0]?.[0]).toContain('disk_low: 1.0% free, floor 5%')
 	})
 
 	it('logs when health turns green again, and errors again on the next red', () => {
