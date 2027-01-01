@@ -7,6 +7,7 @@ import type { ToolLevel } from '../integrations/tool-kinds'
 import { logger } from '../logger'
 import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
 import { batchItemCount } from './batch-items'
+import { amountOfArgs } from './call-amount'
 import { readsGrants } from './moved-marker'
 import { recordGateDecision } from './record'
 import {
@@ -14,6 +15,7 @@ import {
 	countAllowedCall,
 	countKindAction,
 	countKindToday,
+	countSpendAction,
 	isAgentStopped,
 	protectionCause,
 	protectionsFor,
@@ -289,6 +291,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 		})
 
 		const items = input.items ?? batchItemCount(input.args)
+		const amount = amountOfArgs(input.args)
 		// Stop and the other ceilings. A call with no session has no origin and no starter, so only
 		// Stop limits it. A read is never limited.
 		const capability = toolRowKind(provider)
@@ -302,6 +305,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			tag,
 			rung: rungOfDecision(decision),
 			items,
+			amount,
 			door: input.door,
 		})
 		decision = tightenDecision(decision, result)
@@ -339,6 +343,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 				items,
 			})
 			await countKindAction(db, { workspaceId, agentId: actorId, kind: capability, tag, items })
+			await countSpendAction(db, { workspaceId, agentId: actorId, tag, amount })
 			return {
 				answer: 'allow',
 				decisionEventId: await recordAllowed(input, decision, description),
@@ -386,6 +391,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 				items,
 			})
 			await countKindAction(db, { workspaceId, agentId: actorId, kind: capability, tag, items })
+			await countSpendAction(db, { workspaceId, agentId: actorId, tag, amount })
 			// Asked about, and nothing held it: the call goes on, under the record of the ask.
 			return { answer: 'allow', decisionEventId: refusalEventId }
 		}
