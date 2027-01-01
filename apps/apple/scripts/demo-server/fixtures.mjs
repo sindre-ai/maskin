@@ -94,16 +94,16 @@ const decisions = [
 			title: 'Approve the Q4 webinar spend?',
 			summary:
 				'The Q4 webinar campaign needs budget for ads and a speaker fee. Signups are at 210 of 600.',
-			ask: 'Approve the budget?',
+			ask: 'Fund the campaign?',
 			options: [
 				{
-					label: 'Approve the budget',
+					label: 'Fund the campaign',
 					consequences: ['Charges real cards', 'Cannot be undone'],
 					recommended: true,
 					destructive: true,
 				},
 				{
-					label: 'Approve half first',
+					label: 'Start with half',
 					consequences: ['Half now, half at 400 signups'],
 					recommended: false,
 					destructive: false,
