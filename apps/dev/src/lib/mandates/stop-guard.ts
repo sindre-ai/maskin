@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm'
 import type { Context, MiddlewareHandler } from 'hono'
 import { createApiError } from '../errors'
 import { logger } from '../logger'
-import { isAgentStopped, recordProtectionStop } from './resolver'
+import { agentStopKind, recordProtectionStop } from './resolver'
 import { isSendKind } from './send-kinds'
 
 /**
@@ -51,6 +51,9 @@ const exempt = (path: string): boolean =>
 export const STOPPED_WRITE_MESSAGE =
 	'This agent is paused, so it cannot send, post, write, book, spend or delete. Nothing was done. It can still read and save drafts. Do not look for another way. A person can resume it from the access page.'
 
+export const WORKSPACE_STOPPED_WRITE_MESSAGE =
+	'Every agent in this workspace is stopped, so this agent cannot send, post, write, book, spend or delete, and cannot save drafts. Nothing was done. Do not look for another way. A person can resume the workspace from the access page.'
+
 const isRecord = (v: unknown): v is Record<string, unknown> =>
 	typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -88,8 +91,12 @@ export function stopGuard(db: Database): MiddlewareHandler {
 		const workspaceId = c.req.header('x-workspace-id')
 		if (actorType !== 'agent' || !actorId || !workspaceId) return next()
 		try {
-			if (await isAgentStopped(db, workspaceId, actorId)) {
-				if (await isDraftSave(c, db, workspaceId).catch(() => false)) return next()
+			const stop = await agentStopKind(db, workspaceId, actorId)
+			if (stop) {
+				// Only an agent's own Pause leaves drafts open. The workspace Stop holds every write.
+				if (stop === 'agent' && (await isDraftSave(c, db, workspaceId).catch(() => false))) {
+					return next()
+				}
 				await recordProtectionStop(db, {
 					workspaceId,
 					agentId: actorId,
@@ -100,7 +107,13 @@ export function stopGuard(db: Database): MiddlewareHandler {
 					protection: 'stopped',
 					door: 'api_write',
 				})
-				return c.json(createApiError('FORBIDDEN', STOPPED_WRITE_MESSAGE), 403)
+				return c.json(
+					createApiError(
+						'FORBIDDEN',
+						stop === 'agent' ? STOPPED_WRITE_MESSAGE : WORKSPACE_STOPPED_WRITE_MESSAGE,
+					),
+					403,
+				)
 			}
 		} catch (err) {
 			// Not being able to read a stop must not turn every agent write into an error: the

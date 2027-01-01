@@ -321,6 +321,65 @@ describe('stop and resume', () => {
 		// A comment, a file and an edge are not drafts.
 		expect((await send('POST', '/api/comments', { content: 'hi' })).status).toBe(403)
 	})
+
+	it('holds drafts too when the whole workspace is stopped', async () => {
+		const s = await setup()
+		await stopAgent(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: null,
+			stoppedBy: getTestActorId(),
+		})
+		const session = await insertSession(s)
+		const draft = await insertObject(db as Database, s.ws.id, s.agent.id, {
+			type: 'task',
+			metadata: { kind: 'email', to: 'a@example.com' },
+		})
+		// At the API: a new draft and an edit of a draft are both refused.
+		const app = new Hono<{ Variables: { actorId: string; actorType: string } }>()
+		app.use('*', async (c, next) => {
+			c.set('actorId', s.agent.id)
+			c.set('actorType', 'agent')
+			await next()
+		})
+		app.use('/api/*', stopGuard(db as Database))
+		app.all('/api/*', (c) => c.json({ ok: true }))
+		const send = (method: string, path: string, body: unknown) =>
+			app.request(path, {
+				method,
+				headers: { 'x-workspace-id': s.ws.id, 'content-type': 'application/json' },
+				body: JSON.stringify(body),
+			})
+		expect(
+			(
+				await send('POST', '/api/objects', {
+					type: 'task',
+					status: 'backlog',
+					metadata: { kind: 'email' },
+				})
+			).status,
+		).toBe(403)
+		expect((await send('PATCH', `/api/objects/${draft?.id}`, { content: 'New text' })).status).toBe(
+			403,
+		)
+		// At the tool door, with and without a session: a draft tool is refused.
+		const gmailDraft = (sessionId: string | null) =>
+			resolveToolAccess({
+				db: db as Database,
+				workspaceId: s.ws.id,
+				actorId: s.agent.id,
+				integrationId: null,
+				provider: 'gmail',
+				providerLabel: 'Gmail',
+				tool: 'gmail__create_draft',
+				name: 'create_draft',
+				args: { to: 'a@example.com', subject: 'Hi', body: 'Hello' },
+				access: 'read_write',
+				sessionId,
+				door: 'gateway',
+			})
+		expect((await gmailDraft(session.id)).answer).not.toBe('allow')
+		expect((await gmailDraft(null)).answer).toBe('refuse')
+	})
 })
 
 describe('where a session came from', () => {

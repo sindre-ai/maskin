@@ -14,6 +14,7 @@ export const noProtections = {
 	countKindToday: async () => 0,
 	recordProtectionStop: async () => null,
 	isAgentStopped: async () => false,
+	agentStopKind: async () => null,
 }
 
 export const noRecords = {

@@ -7,7 +7,7 @@ const SRC = join(__dirname, '..', '..', '..')
 
 /** The calls that decide an access question or hold a call. A file that makes one is a door. */
 const DECIDING_CALLS =
-	/\b(checkPilotHold|holdOutsideFlow|decideToolCallByRules|decideSend|decideSendWithCause|holdAgentObjectWrite|isAgentStopped|resolveToolAccess)\(/
+	/\b(checkPilotHold|holdOutsideFlow|decideToolCallByRules|decideSend|decideSendWithCause|holdAgentObjectWrite|isAgentStopped|agentStopKind|resolveToolAccess)\(/
 
 function sourceFiles(dir: string): string[] {
 	const out: string[] = []
