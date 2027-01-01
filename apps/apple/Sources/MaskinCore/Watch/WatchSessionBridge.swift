@@ -11,6 +11,8 @@ import Foundation
 		private let lock = NSLock()
 		private var handler: (@Sendable (WatchHandoff) -> Void)?
 		private var snapshotHandler: (@Sendable (WatchSnapshot) -> Void)?
+		private var spokenAnswersHandler: (@Sendable (SpokenAnswersSetting) -> Void)?
+		private var lastSpokenAnswers: SpokenAnswersSetting?
 		private var lastHandoff: WatchHandoff?
 		private var lastSnapshot: WatchSnapshot?
 
@@ -39,7 +41,26 @@ import Foundation
 			#endif
 		}
 
+		/// Watch side: the Spoken answers choice made on the phone.
+		public func onSpokenAnswers(_ handler: @escaping @Sendable (SpokenAnswersSetting) -> Void) {
+			lock.withLock { self.spokenAnswersHandler = handler }
+			#if os(watchOS)
+				if let session, session.activationState == .activated {
+					deliver(session.receivedApplicationContext)
+				}
+			#endif
+		}
+
 		#if os(iOS)
+			/// iPhone side: the Spoken answers choice, sent with the rest of the application context.
+			public func publish(spokenAnswers: SpokenAnswersSetting) {
+				let merged = lock.withLock {
+					lastSpokenAnswers = spokenAnswers
+					return mergedContext()
+				}
+				send(merged)
+			}
+
 			/// iPhone side. A no-op until a watch is paired with the app installed.
 			public func publish(_ session: StoredSession?) {
 				let merged = lock.withLock {
@@ -64,6 +85,7 @@ import Foundation
 				// A sign-out has no payload of its own, and a snapshot alone must not read as one.
 				if let lastHandoff, lastHandoff.session == nil { context[WatchHandoff.signedOutKey] = true }
 				if let lastSnapshot { context.merge(lastSnapshot.context()) { _, new in new } }
+				if let lastSpokenAnswers { context.merge(lastSpokenAnswers.context) { _, new in new } }
 				return context
 			}
 
@@ -76,7 +98,10 @@ import Foundation
 		#endif
 
 		private func deliver(_ context: [String: Any]) {
-			let (handler, snapshotHandler) = lock.withLock { (self.handler, self.snapshotHandler) }
+			let (handler, snapshotHandler, spokenAnswersHandler) = lock.withLock {
+				(self.handler, self.snapshotHandler, self.spokenAnswersHandler)
+			}
+			if let setting = SpokenAnswersSetting(context: context) { spokenAnswersHandler?(setting) }
 			if let handoff = WatchHandoff.decode(context: context) { handler?(handoff) }
 			if let snapshot = WatchSnapshot(context: context) { snapshotHandler?(snapshot) }
 		}
