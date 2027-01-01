@@ -93,7 +93,7 @@ export interface SessionDispatcherDeps {
 	 * red, so nothing can start. The dispatcher still parks the start; this is the hook
 	 * that turns a silent skip into an alert. A throw is logged and ignored.
 	 */
-	onNoEligibleServer?: (info: NoEligibleServerInfo) => Promise<void>
+	onNoEligibleServer?: (info: NoEligibleServerInfo) => Promise<unknown>
 }
 
 export interface RedServer {
