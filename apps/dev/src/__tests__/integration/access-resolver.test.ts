@@ -198,6 +198,51 @@ describe('stop and resume', () => {
 		expect((await noSession('send_message')).answer).toBe('refuse')
 	})
 
+	it('refuses a paused agent on Slack and LinkedIn sends, which are not save-only', async () => {
+		const s = await setup()
+		const session = await insertSession(s)
+		await stopAgent(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			stoppedBy: getTestActorId(),
+		})
+		const call = (provider: string, name: string, sessionId: string | null) =>
+			resolveToolAccess({
+				db: db as Database,
+				workspaceId: s.ws.id,
+				actorId: s.agent.id,
+				integrationId: null,
+				provider,
+				providerLabel: provider,
+				tool: `${provider}__${name}`,
+				name,
+				args: {},
+				access: 'read_write',
+				sessionId,
+				door: 'gateway',
+			})
+		for (const [provider, name] of [
+			['slack', 'slack_send_message'],
+			['slack', 'slack_update_message'],
+			['linkedin-unipile', 'publish_post'],
+			['linkedin-unipile', 'send_message'],
+			['linkedin-unipile', 'comment_on_post'],
+			['linkedin-unipile', 'send_connection_request'],
+			['numina', 'create_invoice'],
+			['resend', 'create-contact'],
+		] as const) {
+			expect((await call(provider, name, session.id)).answer, `${provider} ${name}`).not.toBe(
+				'allow',
+			)
+			expect((await call(provider, name, null)).answer, `${provider} ${name} no session`).toBe(
+				'refuse',
+			)
+		}
+		// The save-only tools still pass.
+		expect((await call('resend', 'create-inbox-draft', session.id)).answer).toBe('allow')
+		expect((await call('numina', 'create_draft', null)).answer).toBe('allow')
+	})
+
 	it('a stop of the whole workspace stops its agents and not a person', async () => {
 		const s = await setup()
 		await stopAgent(db as Database, {
@@ -290,16 +335,39 @@ describe('stop and resume', () => {
 				headers: { 'x-workspace-id': s.ws.id, 'content-type': 'application/json' },
 				body: JSON.stringify(body),
 			})
-		// A new draft: a send kind on the object.
+		// A new draft: a send kind on the object, no status and no driver.
+		expect(
+			(await send('POST', '/api/objects', { type: 'task', metadata: { kind: 'email' } })).status,
+		).toBe(200)
+		// A status or a driver on a new draft could wake another agent: refused.
 		expect(
 			(
 				await send('POST', '/api/objects', {
 					type: 'task',
-					status: 'backlog',
+					status: 'todo',
+					driver: s.agent.id,
 					metadata: { kind: 'email' },
 				})
 			).status,
-		).toBe(200)
+		).toBe(403)
+		expect(
+			(
+				await send('POST', '/api/objects', {
+					type: 'task',
+					status: 'todo',
+					metadata: { kind: 'email' },
+				})
+			).status,
+		).toBe(403)
+		expect(
+			(
+				await send('POST', '/api/objects', {
+					type: 'task',
+					driver: s.agent.id,
+					metadata: { kind: 'email' },
+				})
+			).status,
+		).toBe(403)
 		// A new object of any other kind, or with an unknown kind.
 		expect((await send('POST', '/api/objects', { type: 'task', status: 'backlog' })).status).toBe(
 			403,
@@ -308,7 +376,6 @@ describe('stop and resume', () => {
 			(
 				await send('POST', '/api/objects', {
 					type: 'task',
-					status: 'backlog',
 					metadata: { kind: 'note' },
 				})
 			).status,
@@ -353,13 +420,7 @@ describe('stop and resume', () => {
 				body: JSON.stringify(body),
 			})
 		expect(
-			(
-				await send('POST', '/api/objects', {
-					type: 'task',
-					status: 'backlog',
-					metadata: { kind: 'email' },
-				})
-			).status,
+			(await send('POST', '/api/objects', { type: 'task', metadata: { kind: 'email' } })).status,
 		).toBe(403)
 		expect((await send('PATCH', `/api/objects/${draft?.id}`, { content: 'New text' })).status).toBe(
 			403,

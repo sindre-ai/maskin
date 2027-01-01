@@ -62,15 +62,20 @@ const isDraftKind = (metadata: unknown): boolean =>
 
 /**
  * Whether this write only saves a draft: a new object whose kind is a send kind, or an edit of the
- * text of an object that already is one. An edit that moves the status, changes the driver or
- * changes the kind is not a draft save. Reading the body or the row failing means it is not one.
+ * text of an object that already is one. A write that sets the status or the driver, or changes
+ * the kind, is not a draft save. Reading the body or the row failing means it is not one.
  */
 async function isDraftSave(c: Context, db: Database, workspaceId: string): Promise<boolean> {
 	const path = c.req.path.replace(/\/+$/, '')
 	const method = c.req.method
 	const body = await c.req.json().catch(() => null)
 	if (!isRecord(body)) return false
-	if (method === 'POST' && path === '/api/objects') return isDraftKind(body.metadata)
+	// A new draft takes the entry status and no driver. A status or a driver on it could start
+	// another agent, so it is not a draft save, same as the edit rule below.
+	if (method === 'POST' && path === '/api/objects') {
+		if (body.status !== undefined || body.driver !== undefined) return false
+		return isDraftKind(body.metadata)
+	}
 	const id = /^\/api\/objects\/([0-9a-f-]{36})$/i.exec(path)?.[1]
 	if (method !== 'PATCH' || !id) return false
 	if (body.status !== undefined || body.driver !== undefined) return false
