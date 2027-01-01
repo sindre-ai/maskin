@@ -22,9 +22,7 @@
 			} header: {
 				Text("Watch")
 			} footer: {
-				Text(
-					"When I spoke: the watch reads an answer aloud only after a question you said out loud. Always: every answer. Off: text only. A muted watch never speaks."
-				)
+				Text("A muted watch never speaks.")
 			}
 		}
 	}

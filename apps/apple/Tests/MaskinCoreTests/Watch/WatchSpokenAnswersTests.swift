@@ -23,6 +23,7 @@ struct WatchSpokenAnswersTests {
 		#expect(WatchAnswerVoice.mutedText.label == "MUTED · TEXT ONLY")
 		#expect(WatchAnswerVoice.decide(setting: .whenISpoke, questionWasSpoken: false, muted: true) == .text)
 		#expect(WatchAnswerVoice.decide(setting: .off, questionWasSpoken: true, muted: true) == .text)
+		#expect(WatchAnswerVoice.text.label == nil)
 	}
 
 	@Test("a short answer is read whole")

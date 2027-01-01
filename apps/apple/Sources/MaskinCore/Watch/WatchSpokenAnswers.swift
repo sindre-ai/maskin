@@ -78,8 +78,7 @@ public enum WatchAnswerVoice: Equatable, Sendable {
 	/// The label over the answer.
 	public var label: String? {
 		switch self {
-		case .speak: nil
-		case .text: "TEXT ONLY"
+		case .speak, .text: nil
 		case .mutedText: "MUTED · TEXT ONLY"
 		}
 	}
