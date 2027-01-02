@@ -90,6 +90,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Skips authMiddleware and authenticates itself with ank_ keys only (resolveBearerCaller), so create_actor fails under a mat_ token. It returns a new actor key.
 	'POST /api/actors',
 
+	// Places a phone call with the Telnyx key. Not called by any MCP tool, so not offered to a mat_ token in v1.
+	'POST /api/calls/start',
+
 	// Closing a link is not exposed as an MCP tool yet, so a mat_ token does not get it in v1.
 	'POST /api/relationships/:id/close',
 
