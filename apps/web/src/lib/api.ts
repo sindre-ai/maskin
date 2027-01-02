@@ -2732,6 +2732,9 @@ export interface ObjectResponse {
 	// surfaces (e.g. board) that don't hydrate it — clients read both as "no
 	// ring".
 	active_session_state?: string | null
+	// Status of the newest session of a claimed (in progress or in review) object with no live
+	// session. List and graph connected objects only, one batch lookup. A failed one reads as stalled.
+	last_session_state?: string | null
 	// Newest session started for this object. Detail endpoint only (the graph's connected objects
 	// omit it); null when there is none or the caller may not read it.
 	last_session?: {

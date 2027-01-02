@@ -1,7 +1,7 @@
 import type { Database } from '@maskin/db'
 import { sessions } from '@maskin/db/schema'
-import { and, desc, eq } from 'drizzle-orm'
-import { canReadSession } from '../lib/session-access'
+import { and, desc, eq, inArray } from 'drizzle-orm'
+import { canReadSession, sessionListVisibility } from '../lib/session-access'
 import { sessionFailureReason } from '../lib/session-failure-reason'
 
 export interface ObjectLastSession {
@@ -62,4 +62,53 @@ export async function loadObjectLastSession(
 			stringOrNull(config.ask_conversation_id),
 		created_by_actor_id: row.createdBy,
 	}
+}
+
+// A claimed task (in progress or in review) is the only one a failed last session makes stalled.
+const CLAIMED_STATUSES = ['in_progress', 'in_review']
+
+/**
+ * The status of the newest session started for each claimed object that has no live session, as one
+ * batch query for a whole list (never one per row). It feeds the work-state roll-up, which reads a
+ * failed last session as stalled, so the list and bar say what the object page says. Same newest-session
+ * rule and same visibility as loadObjectLastSession. Keyed by object id; objects with no readable session
+ * are absent.
+ */
+export async function hydrateLastSessionStates(
+	db: Database,
+	workspaceId: string,
+	rows: Array<{ id: string; status: string; activeSessionId: string | null }>,
+	caller: { actorId: string; workspaceRole?: string },
+): Promise<Map<string, string>> {
+	const ids = rows
+		.filter((r) => !r.activeSessionId && CLAIMED_STATUSES.includes(r.status))
+		.map((r) => r.id)
+	if (ids.length === 0) return new Map()
+
+	const visibility = await sessionListVisibility(
+		db,
+		workspaceId,
+		caller.actorId,
+		caller.workspaceRole,
+	)
+	const latest = await db
+		.selectDistinctOn([sessions.initiatedFromObjectId], {
+			objectId: sessions.initiatedFromObjectId,
+			status: sessions.status,
+		})
+		.from(sessions)
+		.where(
+			and(
+				eq(sessions.workspaceId, workspaceId),
+				inArray(sessions.initiatedFromObjectId, ids),
+				visibility,
+			),
+		)
+		.orderBy(sessions.initiatedFromObjectId, desc(sessions.createdAt))
+
+	const states = new Map<string, string>()
+	for (const row of latest) {
+		if (row.objectId) states.set(row.objectId, row.status)
+	}
+	return states
 }
