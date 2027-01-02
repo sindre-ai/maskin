@@ -426,6 +426,7 @@ app.openapi(sendRoute, async (c) => {
 			sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
 			kind: 'agent_email',
 			mode: 'always_allow',
+			recipients: [...loaded.email.to, ...(loaded.email.cc ?? [])],
 			facts: await emailAudienceFacts(db, workspaceId, [
 				...loaded.email.to,
 				...(loaded.email.cc ?? []),

@@ -1,5 +1,6 @@
 import {
 	type AgentCaps,
+	BURST_WINDOW_MINUTES,
 	type CapabilityTag,
 	PROTECTION_IDS,
 	type ProtectionId,
@@ -7,11 +8,13 @@ import {
 	type ProtectionResult,
 	allProtectionsOn,
 	applyProtections,
+	burstReason,
 	decideByDate,
 	defaultModes,
 	directCallOutcome,
 	isUseCaseGrantFromFirstCall,
 	lowerRung,
+	newDomainReason,
 	rungOfAccess,
 	rungOfOutcome,
 } from '@mandat/api'
@@ -25,6 +28,7 @@ import {
 	agentCaps,
 	capabilityGrants,
 	sessions,
+	workspaceMembers,
 } from '@maskin/db/schema'
 import type { GateOutcome } from '@maskin/shared'
 import { and, asc, eq, gt, inArray, isNull, like, sql } from 'drizzle-orm'
@@ -33,6 +37,7 @@ import { loadAgentLevels } from '../integrations/agent-access'
 import { classifyTool } from '../integrations/tool-kinds'
 import { logger } from '../logger'
 import { type SessionOriginChain, resolveSessionOrigin } from './origin'
+import { notifyAutoPause } from './pause-notice'
 import { recordGateDecision } from './record'
 import { classifyUnplacedTool } from './tool-verb'
 import type { DecisionCause, GateDecision } from './types'
@@ -282,7 +287,8 @@ export async function resumeAgent(
 	return db.transaction(async (tx) => {
 		const closed = await tx
 			.update(accessStops)
-			.set({ resumedBy: params.resumedBy, resumedAt: new Date() })
+			// The database clock, the same one that stamps the counter rows the burst check compares with.
+			.set({ resumedBy: params.resumedBy, resumedAt: sql`now()` })
 			.where(
 				and(
 					eq(accessStops.workspaceId, params.workspaceId),
@@ -516,6 +522,7 @@ export async function countSpendAction(
 			by: Math.ceil(p.amount),
 			data: { kind: 'spend_kr', day: dayKey() },
 		})
+		await pauseOnBurst(db, p)
 	} catch (err) {
 		logger.warn('Could not count an amount spent', {
 			workspaceId: p.workspaceId,
@@ -525,6 +532,186 @@ export async function countSpendAction(
 }
 
 const dayKey = (): string => new Date().toISOString().slice(0, 10)
+
+/**
+ * Where this agent's burst window starts: ten minutes back, or the moment a person last resumed it,
+ * whichever is later. Without that, a resumed agent would see the same actions that paused it and
+ * be paused again at once.
+ */
+async function burstWindowStart(
+	db: Database,
+	p: { workspaceId: string; agentId: string },
+): Promise<Date> {
+	const windowStart = new Date(Date.now() - BURST_WINDOW_MINUTES * 60 * 1000)
+	const [row] = await db
+		.select({ resumedAt: sql<Date | null>`max(${accessStops.resumedAt})` })
+		.from(accessStops)
+		.where(and(eq(accessStops.workspaceId, p.workspaceId), eq(accessStops.agentId, p.agentId)))
+	const resumedAt = row?.resumedAt ? new Date(row.resumedAt) : null
+	return resumedAt && resumedAt > windowStart ? resumedAt : windowStart
+}
+
+/** The actions and kr this agent counted in the last burst window, read from the same daily counter. */
+export async function countRecent(
+	db: Database,
+	p: { workspaceId: string; agentId: string },
+): Promise<{ actions: number; spendKr: number }> {
+	const since = await burstWindowStart(db, p)
+	const sumOf = async (keyPrefix: string): Promise<number> => {
+		const [row] = await db
+			.select({ total: sql<string>`coalesce(sum((${events.data}->>'count')::int), 0)` })
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, p.workspaceId),
+					eq(events.actorId, p.agentId),
+					eq(events.action, ACCESS_DAILY_COUNT_ACTION),
+					gt(events.createdAt, since),
+					like(sql<string>`${events.data}->>'key'`, `${keyPrefix}%`),
+				),
+			)
+		return Number(row?.total ?? 0)
+	}
+	return {
+		actions: await sumOf(`${p.agentId}:kind:`),
+		spendKr: await sumOf(`${p.agentId}:spend_kr:`),
+	}
+}
+
+/**
+ * A burst of actions or of spend pauses the agent itself, with the reason, in the same stop state a
+ * person's Pause uses (no second one). It only ever tightens: reads and saved drafts go on, and
+ * only a person resumes. Like the daily cap it acts only once a person has turned daily_cap on;
+ * until then it says what it would have done in the log and nothing else changes. Only an agent is
+ * paused, never a person. Never throws: a failed check must not fail the call that was counted.
+ */
+export async function pauseOnBurst(
+	db: Database,
+	p: { workspaceId: string; agentId: string },
+): Promise<{ paused: boolean; reason?: string }> {
+	try {
+		const reason = burstReason(await countRecent(db, p))
+		if (!reason) return { paused: false }
+		return await pauseForReason(db, p, reason)
+	} catch (err) {
+		logger.warn('Could not check an agent for a burst', {
+			workspaceId: p.workspaceId,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+		return { paused: false }
+	}
+}
+
+/**
+ * The shared end of every automatic pause: only an agent, only once daily_cap is on (in shadow it
+ * says what it would have done), into the one stop state, then a card, a push and an alert. A pause
+ * that already stands changes nothing and tells nobody twice.
+ */
+async function pauseForReason(
+	db: Database,
+	p: { workspaceId: string; agentId: string },
+	reason: string,
+): Promise<{ paused: boolean; reason?: string }> {
+	const [actor] = await db
+		.select({ type: actors.type })
+		.from(actors)
+		.where(eq(actors.id, p.agentId))
+		.limit(1)
+	if (actor?.type !== 'agent') return { paused: false }
+	const modes = await loadProtectionModes(db, p.workspaceId)
+	if (modes.daily_cap !== 'on') {
+		logger.info('An agent would have paused itself (daily cap is in shadow)', {
+			workspaceId: p.workspaceId,
+			agentId: p.agentId,
+		})
+		return { paused: false }
+	}
+	const stop = await stopAgent(db, {
+		workspaceId: p.workspaceId,
+		agentId: p.agentId,
+		stoppedBy: null,
+		reason,
+	})
+	if (stop.alreadyStopped) return { paused: false }
+	await notifyAutoPause(db, { workspaceId: p.workspaceId, agentId: p.agentId, reason })
+	return { paused: true, reason }
+}
+
+/** One line per recipient domain an agent wrote to for the first time. Written by the resolver only. */
+export const ACCESS_NEW_DOMAIN_ACTION = 'access_new_domain'
+
+const domainOf = (address: string): string | null => {
+	const clean = address.trim().toLowerCase()
+	const domain = clean.slice(clean.lastIndexOf('@') + 1).replace(/[>\s]+$/, '')
+	return clean.includes('@') && domain.includes('.') && domain.length <= 253 ? domain : null
+}
+
+/**
+ * Writing to someone new: a recipient domain this agent has never written to before is counted, and
+ * many new ones inside the burst window pause the agent. One new domain is normal. A domain of a
+ * member of this workspace is never new. Like the burst check it acts only once daily_cap is on, and
+ * it never throws: a failed check must not fail the send that was counted.
+ */
+export async function countNewDomains(
+	db: Database,
+	p: { workspaceId: string; agentId: string; recipients: readonly string[] },
+): Promise<{ paused: boolean; reason?: string }> {
+	try {
+		const wanted = [...new Set(p.recipients.map(domainOf).filter((d): d is string => d !== null))]
+		if (wanted.length === 0) return { paused: false }
+		const internal = await db
+			.select({ email: actors.email })
+			.from(workspaceMembers)
+			.innerJoin(actors, eq(actors.id, workspaceMembers.actorId))
+			.where(eq(workspaceMembers.workspaceId, p.workspaceId))
+		const own = new Set(internal.map((r) => (r.email ? domainOf(r.email) : null)))
+		const candidates = wanted.filter((d) => !own.has(d))
+		if (candidates.length === 0) return { paused: false }
+		const seen = await db
+			.select({ domain: sql<string>`${events.data}->>'domain'` })
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, p.workspaceId),
+					eq(events.actorId, p.agentId),
+					eq(events.action, ACCESS_NEW_DOMAIN_ACTION),
+					inArray(sql<string>`${events.data}->>'domain'`, candidates),
+				),
+			)
+		const known = new Set(seen.map((r) => r.domain))
+		for (const domain of candidates.filter((d) => !known.has(d))) {
+			await recordEventReturning(db, {
+				workspaceId: p.workspaceId,
+				actorId: p.agentId,
+				action: ACCESS_NEW_DOMAIN_ACTION,
+				entityType: 'actor',
+				entityId: p.agentId,
+				data: { domain },
+			})
+		}
+		const since = await burstWindowStart(db, p)
+		const [row] = await db
+			.select({ total: sql<string>`count(*)` })
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, p.workspaceId),
+					eq(events.actorId, p.agentId),
+					eq(events.action, ACCESS_NEW_DOMAIN_ACTION),
+					gt(events.createdAt, since),
+				),
+			)
+		const reason = newDomainReason(Number(row?.total ?? 0))
+		if (!reason) return { paused: false }
+		return await pauseForReason(db, p, reason)
+	} catch (err) {
+		logger.warn('Could not check an agent for new recipient domains', {
+			workspaceId: p.workspaceId,
+			error: err instanceof Error ? err.name : 'unknown',
+		})
+		return { paused: false }
+	}
+}
 
 /** How many items this agent did today under this capability and tag. */
 export async function countToday(
@@ -567,6 +754,7 @@ export async function countKindAction(
 			by: p.items ?? 1,
 			data: { kind: p.kind, day: dayKey() },
 		})
+		await pauseOnBurst(db, p)
 	} catch (err) {
 		logger.warn('Could not count an action of a kind', {
 			workspaceId: p.workspaceId,
@@ -753,6 +941,8 @@ export async function protectionsFor(
 		draft?: boolean
 		/** kr the call moves, read from its own arguments (call-amount.ts). */
 		amount?: number | null
+		/** The call only saves a draft. An agent's own Pause lets it through, the workspace Stop does not. */
+		draft?: boolean
 		door: AccessDoor
 	},
 ): Promise<CallProtections> {

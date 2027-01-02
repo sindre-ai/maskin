@@ -10,7 +10,7 @@ import { decideAction } from './decide'
 import { detectFloor } from './floors'
 import { resolveInitiator } from './initiator'
 import { recordGateDecision } from './record'
-import { countKindAction, countKindToday } from './resolver'
+import { countKindAction, countKindToday, countNewDomains } from './resolver'
 import { loadMandateRows } from './rows'
 import { SEND_KIND_LABELS, type SendMode, isSendKind } from './send-kinds'
 import type { ActionDescription, GateDecision, GroupLevel, MandateRowInput } from './types'
@@ -167,6 +167,8 @@ export interface SendRuleCall {
 	kind: string
 	mode: SendMode
 	facts: AudienceFacts
+	/** The addresses the send goes to, when it has any. Feeds the new-recipient-domain check. */
+	recipients?: readonly string[]
 	text: string | null
 	viaDraft: boolean
 	objectId?: string | null
@@ -293,6 +295,13 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 				agentId: call.agentId,
 				kind: call.kind,
 			})
+			if (call.recipients && call.recipients.length > 0) {
+				await countNewDomains(db, {
+					workspaceId: call.workspaceId,
+					agentId: call.agentId,
+					recipients: call.recipients,
+				})
+			}
 		}
 		return {
 			// A check that passed releases the send: in the send gate's words a Check row is

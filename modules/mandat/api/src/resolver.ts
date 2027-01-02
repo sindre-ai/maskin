@@ -44,6 +44,36 @@ export const DAILY_COUNT_CAPS: Readonly<Partial<Record<CapabilityTag, number>>> 
  */
 export const DAILY_SPEND_CAP_KR = 500
 
+/**
+ * What counts as a burst (ASSUMED: no measured effect of windows or auto-pause was found, so these
+ * are starting values to change after a week of receipts). Past either line inside the window, an
+ * agent pauses itself.
+ */
+export const BURST_WINDOW_MINUTES = 10
+export const BURST_ACTIONS = 15
+export const BURST_SPEND_KR = 2000
+/** One new recipient domain is normal. This many new ones inside the window is not (ASSUMED). */
+export const BURST_NEW_DOMAINS = 5
+
+/** The words a person reads for why an agent paused itself, or null when nothing is a burst. */
+export function burstReason(recent: { actions: number; spendKr: number }): string | null {
+	if (recent.actions >= BURST_ACTIONS) {
+		return `It did ${recent.actions} actions that leave the company or change something in ${BURST_WINDOW_MINUTES} minutes.`
+	}
+	if (recent.spendKr >= BURST_SPEND_KR) {
+		return `It spent ${recent.spendKr} kr in ${BURST_WINDOW_MINUTES} minutes.`
+	}
+	return null
+}
+
+/** The words a person reads when an agent wrote to many domains it had never written to before. */
+export function newDomainReason(newDomains: number): string | null {
+	if (newDomains >= BURST_NEW_DOMAINS) {
+		return `It wrote to ${newDomains} new recipient domains in ${BURST_WINDOW_MINUTES} minutes.`
+	}
+	return null
+}
+
 /** The per-agent daily caps a person may pick. A cap of null means no cap. */
 export const SEND_CAP_CHOICES = [10, 20, 50] as const
 export const SPEND_CAP_CHOICES_KR = [null, 500, 2000] as const

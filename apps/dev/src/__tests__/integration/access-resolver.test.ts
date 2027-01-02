@@ -1,6 +1,13 @@
 import { PROTECTION_IDS } from '@mandat/api'
 import type { Database } from '@maskin/db'
-import { events, accessStops, agentCaps, sessions } from '@maskin/db/schema'
+import {
+	events,
+	accessStops,
+	agentCaps,
+	notifications,
+	sessions,
+	workspaceMembers,
+} from '@maskin/db/schema'
 import { GATE_DECISION_ACTION, GATE_FOLLOW_UP_ACTION } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
@@ -14,6 +21,7 @@ import {
 	countAllowedCall,
 	countKindAction,
 	countKindToday,
+	countNewDomains,
 	countSpendAction,
 	countSpendToday,
 	isAgentStopped,
@@ -642,6 +650,174 @@ describe('the new protections start in shadow', () => {
 		await countSpendAction(db as Database, { ...spend, tag: 'read' as never, amount: 9999 })
 		await countSpendAction(db as Database, { ...spend, amount: null })
 		expect(await countSpendToday(db as Database, spend)).toBe(401)
+	})
+
+	it('pauses an agent on a burst, with the reason, only once daily cap is on', async () => {
+		const s = await setup()
+		const kindCall = {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			kind: 'email',
+			tag: 'send' as const,
+		}
+		// In shadow the burst is only logged: the agent is not paused.
+		await countKindAction(db as Database, { ...kindCall, items: 20 })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(false)
+
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		await countKindAction(db as Database, { ...kindCall, items: 1 })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(true)
+		const [stop] = await db
+			.select()
+			.from(accessStops)
+			.where(and(eq(accessStops.workspaceId, s.ws.id), eq(accessStops.agentId, s.agent.id)))
+		expect(stop?.stoppedBy).toBeNull()
+		expect(stop?.reason).toContain('actions')
+		// One stop state: a second burst call does not add a second row.
+		await countKindAction(db as Database, { ...kindCall, items: 1 })
+		const rows = await db
+			.select()
+			.from(accessStops)
+			.where(and(eq(accessStops.workspaceId, s.ws.id), eq(accessStops.agentId, s.agent.id)))
+		expect(rows).toHaveLength(1)
+	})
+
+	it('does not pause a resumed agent again for actions from before the resume', async () => {
+		const s = await setup()
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		const kindCall = {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			kind: 'email',
+			tag: 'send' as const,
+		}
+		await countKindAction(db as Database, { ...kindCall, items: 20 })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(true)
+		await resumeAgent(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			resumedBy: getTestActorId(),
+		})
+		// One more action: the 20 from before the resume no longer count, so it keeps running.
+		await countKindAction(db as Database, { ...kindCall, items: 1 })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(false)
+		const rows = await db
+			.select()
+			.from(accessStops)
+			.where(and(eq(accessStops.workspaceId, s.ws.id), eq(accessStops.agentId, s.agent.id)))
+		expect(rows).toHaveLength(1)
+	})
+
+	it('pauses an agent on a burst of spend, and never a person', async () => {
+		const s = await setup()
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		await countSpendAction(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			tag: 'spend',
+			amount: 2500,
+		})
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(true)
+		const person = getTestActorId()
+		await countSpendAction(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: person,
+			tag: 'spend',
+			amount: 9000,
+		})
+		expect(await isAgentStopped(db as Database, s.ws.id, person)).toBe(false)
+	})
+})
+
+describe('writing to many new recipient domains', () => {
+	const domains = (n: number) => Array.from({ length: n }, (_, i) => `a@new-${i}.example.com`)
+
+	it('pauses an agent that writes to many new domains, only once daily cap is on', async () => {
+		const s = await setup()
+		const call = { workspaceId: s.ws.id, agentId: s.agent.id }
+		// One or a few new domains is normal, and in shadow nothing is paused.
+		await countNewDomains(db as Database, { ...call, recipients: domains(4) })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(false)
+		await countNewDomains(db as Database, { ...call, recipients: domains(8) })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(false)
+
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		await countNewDomains(db as Database, { ...call, recipients: ['a@one-more.example.com'] })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(true)
+		const [stop] = await db
+			.select()
+			.from(accessStops)
+			.where(and(eq(accessStops.workspaceId, s.ws.id), eq(accessStops.agentId, s.agent.id)))
+		expect(stop?.stoppedBy).toBeNull()
+		expect(stop?.reason).toContain('new recipient domains')
+	})
+
+	it('counts a domain once, and writing to the same domain again is not new', async () => {
+		const s = await setup()
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		const call = { workspaceId: s.ws.id, agentId: s.agent.id }
+		for (let i = 0; i < 10; i++) {
+			await countNewDomains(db as Database, { ...call, recipients: domains(2) })
+		}
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(false)
+	})
+
+	it('tells the owners with a For You card when an agent pauses itself, once', async () => {
+		const s = await setup()
+		// A card needs a non-human member as its source, and the alert goes to the Chief of Staff.
+		const chief = await insertActor(db, { type: 'agent', name: 'Chief of Staff' })
+		await db
+			.insert(workspaceMembers)
+			.values({ workspaceId: s.ws.id, actorId: chief.id, role: 'member' })
+		await setProtectionMode(db as Database, {
+			workspaceId: s.ws.id,
+			protection: 'daily_cap',
+			mode: 'on',
+			setBy: getTestActorId(),
+		})
+		const call = { workspaceId: s.ws.id, agentId: s.agent.id }
+		await countNewDomains(db as Database, { ...call, recipients: domains(6) })
+		await countNewDomains(db as Database, { ...call, recipients: domains(7) })
+		const autoPause = await db
+			.select()
+			.from(notifications)
+			.where(eq(notifications.workspaceId, s.ws.id))
+			.then((rows) =>
+				rows.filter((n) => (n.metadata as Record<string, unknown> | null)?.source === 'auto_pause'),
+			)
+		// The fixture workspace has one human owner: exactly one card for the one pause, never a
+		// second for the second call, and one alert for the Chief of Staff.
+		const cards = autoPause.filter((n) => n.type === 'needs_input')
+		expect(cards).toHaveLength(1)
+		expect(cards[0]?.targetActorId).toBe(getTestActorId())
+		const alerts = autoPause.filter((n) => n.type === 'alert')
+		expect(alerts).toHaveLength(1)
+		expect(alerts[0]?.targetActorId).toBe(chief.id)
 	})
 })
 

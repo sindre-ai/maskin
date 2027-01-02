@@ -605,6 +605,7 @@ app.openapi(sendRoute, async (c) => {
 				sessionId: callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId')),
 				kind: 'email',
 				mode: 'always_allow',
+				recipients: [...email.to.map((r) => r.address), ...(email.cc ?? []).map((r) => r.address)],
 				facts: await emailAudienceFacts(db, workspaceId, [
 					...email.to.map((r) => r.address),
 					...(email.cc ?? []).map((r) => r.address),

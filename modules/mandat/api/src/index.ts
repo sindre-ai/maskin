@@ -55,6 +55,10 @@ export {
 export {
 	type AgentCaps,
 	BATCH_HELD_OVER,
+	BURST_ACTIONS,
+	BURST_NEW_DOMAINS,
+	BURST_SPEND_KR,
+	BURST_WINDOW_MINUTES,
 	type CapabilityTag,
 	DAILY_COUNT_CAPS,
 	DAILY_SPEND_CAP_KR,
@@ -69,6 +73,7 @@ export {
 	SPEND_CAP_CHOICES_KR,
 	allProtectionsOn,
 	applyProtections,
+	burstReason,
 	dailyCountCap,
 	dailySpendCap,
 	decideByDate,
@@ -76,6 +81,7 @@ export {
 	directCallOutcome,
 	isUseCaseGrantFromFirstCall,
 	lowerRung,
+	newDomainReason,
 	outsideContentCeiling,
 	rungOfOutcome,
 } from './resolver'

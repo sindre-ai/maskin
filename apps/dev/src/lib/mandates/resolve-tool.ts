@@ -312,6 +312,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			items,
 			draft: savesDraft,
 			amount,
+			draft: savesDraft,
 			door: input.door,
 		})
 		decision = tightenDecision(decision, result)
