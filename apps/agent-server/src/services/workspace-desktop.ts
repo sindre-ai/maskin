@@ -101,8 +101,9 @@ const GROWTH_TRIM_INTERVAL_MS = 10 * 60_000
 // is deleted from a running desktop. One desktop was found at 205 GB.
 const DEFAULT_SANDBOX_CAP_BYTES = 100 * 1024 ** 3
 // Below this much free space on the archive volume a snapshot is skipped: it would
-// fail halfway and starve everything else on the host (logs, DB, new sessions).
-const DEFAULT_MIN_FREE_BYTES = 20 * 1024 ** 3
+// fail halfway and starve everything else on the host (logs, DB, new sessions). A full snapshot
+// of the biggest desktop wrote about 31 GB at once, so 35 GiB keeps the host above its floor.
+const DEFAULT_MIN_FREE_BYTES = 35 * 1024 ** 3
 // When the cap forces a suspend, a computer must have sat untouched this long to be picked.
 // Anything touched more recently is treated as in use, even if it is the longest idle.
 const EVICT_MIN_IDLE_MS = 60_000
@@ -191,7 +192,7 @@ export type DesktopSnapshotConfig = {
 	// Suspend a desktop after this long with no viewer and no agent call. 0 never
 	// suspends automatically.
 	idleSuspendMs: number
-	// Skip a suspend when the archive volume has less than this free. Default 20 GiB.
+	// Skip a suspend when the archive volume has less than this free. Default 35 GiB.
 	minFreeBytes?: number
 	// msb's home directory, where `sandboxes/<name>/checkpoints` lives. Defaults to $MSB_HOME,
 	// then the directory two levels above the msb binary (`<home>/bin/msb`).
@@ -1319,6 +1320,21 @@ export class WorkspaceDesktopRegistry {
 		return join(this.sandboxDir(name), 'checkpoints')
 	}
 
+	// msb's content-addressed object store for a sandbox's checkpoints. Checkpoint folders hold
+	// hard links to these objects, and an object stays here after its checkpoint folder is
+	// deleted, so the store is checkpoint data and counts as such.
+	private checkpointStoreDir(name: string): string {
+		return join(this.sandboxDir(name), 'checkpoint-store')
+	}
+
+	// Everything a desktop's checkpoints take on disk: the folders and the object store.
+	private async checkpointDataBytes(name: string): Promise<number> {
+		return (
+			(await diskUsageBytes(this.checkpointsDir(name))) +
+			(await diskUsageBytes(this.checkpointStoreDir(name)))
+		)
+	}
+
 	// Deletes all but the newest KEEP_CHECKPOINTS checkpoints of a desktop that is staying
 	// up (after a failed suspend, or on the periodic trim). Never throws: this is cleanup on a path that is already
 	// failing, and a leftover layer is no worse than before.
@@ -1375,7 +1391,7 @@ export class WorkspaceDesktopRegistry {
 					const sandboxDir = this.sandboxDir(desktop.name)
 					const before = await diskUsageBytes(sandboxDir)
 					if (before <= cap) return
-					const checkpointsBefore = await diskUsageBytes(this.checkpointsDir(desktop.name))
+					const checkpointsBefore = await this.checkpointDataBytes(desktop.name)
 					const ref = {
 						workspaceId: desktop.workspaceId,
 						agentId: desktop.agentId,
@@ -1391,7 +1407,7 @@ export class WorkspaceDesktopRegistry {
 					}
 					await this.pruneCheckpoints(desktop.name, 'because the sandbox is over the cap')
 					const after = await diskUsageBytes(sandboxDir)
-					const checkpointsAfter = await diskUsageBytes(this.checkpointsDir(desktop.name))
+					const checkpointsAfter = await this.checkpointDataBytes(desktop.name)
 					logger.warn('workspace desktop sandbox was over the cap, old checkpoints pruned', {
 						...ref,
 						sandboxBytesAfter: after,

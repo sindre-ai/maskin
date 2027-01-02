@@ -535,6 +535,31 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 			expect((warn.mock.calls[0] as [string])[0]).toContain('live disk')
 		})
 
+		it('counts the checkpoint store as checkpoint data, so that sandbox is pruned, not only reported', async () => {
+			const { msb, clock } = makeSnapshotMsb()
+			const registry = registryWithHome(msb, 1)
+			const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+			await registry.ensure(WS_A, AGENT_A)
+			await seedCheckpoints()
+			// The store holds most of the bytes, the live disk and the checkpoint folders little.
+			const sandbox = join(msbHome, 'sandboxes', NAME())
+			const shard = join(sandbox, 'checkpoint-store', 'objects', 'sha256', 'ab')
+			await mkdir(shard, { recursive: true })
+			await writeFile(join(shard, 'a'.repeat(64)), Buffer.alloc(1024 * 1024, 1))
+			await writeFile(join(sandbox, 'disk.qcow2'), Buffer.alloc(64 * 1024, 1))
+			clock.t += IDLE_MS
+			await registry.trimGrowth()
+			expect(await remaining()).toEqual(['checkpoint_cp3', 'checkpoint_cp4'])
+			expect(warn).toHaveBeenCalledTimes(1)
+			const [message, ctx] = warn.mock.calls[0] as [string, Record<string, number>]
+			expect(message).toContain('checkpoints pruned')
+			expect(ctx.checkpointBytesBefore).toBeGreaterThanOrEqual(1024 * 1024)
+			expect(ctx.otherBytesBefore).toBeLessThan(1024 * 1024)
+			expect(ctx.sandboxBytesBefore).toBeGreaterThan(ctx.sandboxBytesAfter as number)
+			// The store is never deleted from: only the checkpoint folders go.
+			expect(await exists(join(shard, 'a'.repeat(64)))).toBe(true)
+		})
+
 		it('trims after the suspend loop in the idle sweep, not before it', async () => {
 			const { msb, clock, calls } = makeSnapshotMsb()
 			const registry = registryWithHome(msb, 1)
@@ -600,6 +625,28 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 		clock.t += 5 * 60_000
 		await registry.sweepIdle()
 		expect(registry.get(WS_A, AGENT_A)?.status).toBe('suspended')
+	})
+
+	it('skips the snapshot under 35 GiB free and takes it above that', async () => {
+		const { msb, calls, clock } = makeSnapshotMsb()
+		const registry = makeRegistry(msb)
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+		await registry.ensure(WS_A, AGENT_A)
+		clock.t += IDLE_MS
+		disk.free = 35 * 1024 ** 3 - 1
+
+		expect(await registry.suspend(WS_A, AGENT_A)).toBe(false)
+		expect(snapshotCalls(calls)).toBe(0)
+		const [message, ctx] = warn.mock.calls[0] as [string, Record<string, number>]
+		expect(message).toContain('nearly full')
+		expect(ctx.minFreeBytes).toBe(35 * 1024 ** 3)
+
+		// After the back-off, with exactly 35 GiB free, the snapshot is taken.
+		disk.free = 35 * 1024 ** 3
+		clock.t += 10 * 60_000
+		expect(await registry.suspend(WS_A, AGENT_A)).toBe(true)
+		expect(snapshotCalls(calls)).toBe(1)
+		disk.free = 500 * 1024 ** 3
 	})
 
 	it('keeps the archive and stays suspended when a restore fails', async () => {
