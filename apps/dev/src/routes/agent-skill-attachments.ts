@@ -27,6 +27,8 @@ type Env = {
 		db: Database
 		actorId: string
 		actorType: string
+		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
 	}
 }
 
@@ -99,7 +101,10 @@ app.openapi(listAttachedSkillsRoute, (async (c) => {
 	const callerActorId = c.get('actorId')
 	const { actorId } = c.req.valid('param')
 
-	const [actor] = await db
+	// An agent belongs to many workspaces, and on the runtime login the request's db shows it only
+	// when it is a member of the request's workspace. Existence is read on the owner connection;
+	// who may attach what is still decided below from memberships.
+	const [actor] = await (c.get('systemDb') ?? db)
 		.select({ id: actors.id, metadata: actors.metadata })
 		.from(actors)
 		.where(eq(actors.id, actorId))
@@ -201,7 +206,10 @@ app.openapi(attachSkillRoute, (async (c) => {
 	const { actorId } = c.req.valid('param')
 	const { workspaceSkillId } = c.req.valid('json')
 
-	const [actor] = await db
+	// An agent belongs to many workspaces, and on the runtime login the request's db shows it only
+	// when it is a member of the request's workspace. Existence is read on the owner connection;
+	// who may attach what is still decided below from memberships.
+	const [actor] = await (c.get('systemDb') ?? db)
 		.select({ id: actors.id, metadata: actors.metadata })
 		.from(actors)
 		.where(eq(actors.id, actorId))
@@ -356,7 +364,10 @@ app.openapi(attachSkillsBatchRoute, (async (c) => {
 	const { actorId } = c.req.valid('param')
 	const { workspaceSkillIds } = c.req.valid('json')
 
-	const [actor] = await db
+	// An agent belongs to many workspaces, and on the runtime login the request's db shows it only
+	// when it is a member of the request's workspace. Existence is read on the owner connection;
+	// who may attach what is still decided below from memberships.
+	const [actor] = await (c.get('systemDb') ?? db)
 		.select({ id: actors.id, metadata: actors.metadata })
 		.from(actors)
 		.where(eq(actors.id, actorId))
@@ -574,7 +585,10 @@ app.openapi(detachSkillRoute, (async (c) => {
 	const callerActorId = c.get('actorId')
 	const { actorId, workspaceSkillId } = c.req.valid('param')
 
-	const [actor] = await db
+	// An agent belongs to many workspaces, and on the runtime login the request's db shows it only
+	// when it is a member of the request's workspace. Existence is read on the owner connection;
+	// who may attach what is still decided below from memberships.
+	const [actor] = await (c.get('systemDb') ?? db)
 		.select({ id: actors.id, metadata: actors.metadata })
 		.from(actors)
 		.where(eq(actors.id, actorId))

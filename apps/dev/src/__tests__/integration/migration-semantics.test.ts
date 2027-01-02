@@ -38,16 +38,18 @@ describe('Migration semantics — pg_constraint / pg_trigger assertions', () => 
 		const actorId = getTestActorId()
 		const srcId = '11111111-1111-1111-1111-111111111111'
 		const tgtId = '22222222-2222-2222-2222-222222222222'
+		// Neither end exists, so the workspace is given (a link needs one, and none can be found).
+		const workspaceId = '33333333-3333-3333-3333-333333333333'
 
 		await sql`
-			INSERT INTO relationships (source_type, source_id, target_type, target_id, type, created_by)
-			VALUES ('object', ${srcId}, 'object', ${tgtId}, 'blocks', ${actorId})
+			INSERT INTO relationships (source_type, source_id, target_type, target_id, type, created_by, workspace_id)
+			VALUES ('object', ${srcId}, 'object', ${tgtId}, 'blocks', ${actorId}, ${workspaceId})
 		`
 
 		await expect(
 			sql`
-				INSERT INTO relationships (source_type, source_id, target_type, target_id, type, created_by)
-				VALUES ('object', ${srcId}, 'object', ${tgtId}, 'blocks', ${actorId})
+				INSERT INTO relationships (source_type, source_id, target_type, target_id, type, created_by, workspace_id)
+				VALUES ('object', ${srcId}, 'object', ${tgtId}, 'blocks', ${actorId}, ${workspaceId})
 			`,
 		).rejects.toThrow(/unique/i)
 	})
