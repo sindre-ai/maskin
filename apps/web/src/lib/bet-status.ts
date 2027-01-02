@@ -1,3 +1,4 @@
+import { isStalledByFailedSession } from '@/lib/work-state'
 import type { SafeMetadata } from '@maskin/shared'
 
 // 'progressing' is the stored enum value for the state people read as "working" when the
@@ -66,6 +67,9 @@ export interface ChildTaskLike {
 	metadata: SafeMetadata | null
 	updatedAt: string | null
 	activeSessionId: string | null
+	/** Status of the newest session of a claimed task with no live one (Objects list and graph
+	 *  payloads). A failed one reads as stalled. Absent on rows built by hand. */
+	last_session_state?: string | null
 }
 
 const OPEN_STATUSES = new Set(['backlog', 'todo', 'in_progress', 'in_review'])
@@ -225,6 +229,9 @@ export function rollUpBetWorkState(
 			mutedLine: `Silent for ${formatAge(longestSilence)}`,
 		}
 	}
+	if (claimed.some((t) => isStalledByFailedSession(t, t.last_session_state))) {
+		return { ...base, state: 'stalled', pendingAction: null, mutedLine: 'Last session failed' }
+	}
 
 	return {
 		...base,
@@ -273,6 +280,9 @@ export function rowWorkState(row: ChildTaskLike, now: Date = new Date()): BetSta
 	}
 	if (!isTask) return null
 	if (WIP_STATUSES.has(row.status)) {
+		if (isStalledByFailedSession(row, row.last_session_state)) {
+			return { ...base, state: 'stalled', pendingAction: null, mutedLine: 'Last session failed' }
+		}
 		const silence = Number.isNaN(updated) ? null : now.getTime() - updated
 		if (silence !== null && silence > STALLED_CLAIMED_TASK_MS) {
 			return {
@@ -374,7 +384,8 @@ export interface BetProgress {
 	working: number
 	/** Open human-decision tasks. */
 	waiting: number
-	/** Claimed (in progress or in review), no live session, no update for STALLED_CLAIMED_TASK_MS. */
+	/** Claimed (in progress or in review), no live session, and either no update for
+	 *  STALLED_CLAIMED_TASK_MS or a failed last session. */
 	stalled: number
 	/** Counted, not done, not working, not waiting, not stalled. */
 	notStarted: number
@@ -411,7 +422,11 @@ export function computeBetProgress(
 		if (DONE_STATUSES.has(task.status)) progress.done += 1
 		else if (isHumanDecision(task) && OPEN_STATUSES.has(task.status)) progress.waiting += 1
 		else if (WIP_STATUSES.has(task.status) && task.activeSessionId) progress.working += 1
-		else if (WIP_STATUSES.has(task.status) && isSilent(task, now)) progress.stalled += 1
+		else if (
+			WIP_STATUSES.has(task.status) &&
+			(isSilent(task, now) || isStalledByFailedSession(task, task.last_session_state))
+		)
+			progress.stalled += 1
 		else progress.notStarted += 1
 	}
 	return progress

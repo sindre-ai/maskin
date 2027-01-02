@@ -39,8 +39,9 @@ export interface WorkItem {
 	humanDecision?: boolean
 	/** The live session is idle and waiting for a person (read from its log by the caller). */
 	awaitingInput?: boolean
-	/** The latest session that is no longer live, when the caller looked it up. */
-	lastSession?: { id: string; status: string; at: string | null } | null
+	/** The latest session that is no longer live, when the caller looked it up. The list and graph
+	 *  payloads carry only its status (last_session_state), so id and at are optional. */
+	lastSession?: { id?: string; status: string; at?: string | null } | null
 }
 
 export interface WorkStateResult {
@@ -81,6 +82,22 @@ function isOpenDecision(item: WorkItem): boolean {
 	)
 }
 
+/**
+ * The failed-last-session rule, shared by every work-state surface (this file, the bet roll-up, the
+ * bet progress bar and the Objects list row): a claimed task (in progress or in review) with no
+ * live session whose last session failed is stalled, whatever the silence clock says.
+ */
+export function isStalledByFailedSession(
+	item: { status: string; activeSessionId: string | null },
+	lastSessionStatus: string | null | undefined,
+): boolean {
+	return (
+		CLAIMED_STATUSES.has(item.status) &&
+		!item.activeSessionId &&
+		deriveAgentDisplay(lastSessionStatus) === 'failed'
+	)
+}
+
 export function isTaskDone(item: Pick<WorkItem, 'status'>): boolean {
 	return DONE_STATUSES.has(item.status)
 }
@@ -100,7 +117,7 @@ export function deriveTaskWorkState(item: WorkItem, now: Date = new Date()): Wor
 	if (CLAIMED_STATUSES.has(item.status)) {
 		const last = lastActivityAt(item)
 		const quietMs = last === null ? null : Math.max(0, now.getTime() - last)
-		if (item.lastSession && deriveAgentDisplay(item.lastSession.status) === 'failed') {
+		if (isStalledByFailedSession(item, item.lastSession?.status)) {
 			return { state: 'stalled', line: 'Last session failed', stalledMs: quietMs }
 		}
 		if (quietMs !== null && quietMs > WORK_STATE_STALLED_MS) {

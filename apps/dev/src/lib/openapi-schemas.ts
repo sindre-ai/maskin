@@ -67,6 +67,10 @@ export const objectResponseSchema = z.object({
 	// the ring on states where the agent isn't actively working. Null when
 	// there is no active session, or when the session row has been deleted.
 	active_session_state: z.string().nullable().optional(),
+	// Status of the newest session started for a claimed (in progress or in review) object with no
+	// live session. List and graph connected objects only; one batch lookup, never per row. The
+	// work-state roll-up reads a failed one as stalled. Null when none, or the caller may not read it.
+	last_session_state: z.string().nullable().optional(),
 	// Newest session started for this object (failure, origin and Watch/Stop
 	// cards). Detail endpoint only; null when there is no session or the caller
 	// may not read it. failure_reason is a short message, never raw log text.

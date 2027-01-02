@@ -5,8 +5,11 @@ import {
 	STALLED_THRESHOLD_MS,
 	buildBetStatuses,
 	classifyBetStatus,
+	computeBetProgress,
 	rollUpBetWorkState,
+	rowWorkState,
 } from '@/lib/bet-status'
+import { deriveTaskWorkState } from '@/lib/work-state'
 import { describe, expect, it } from 'vitest'
 
 const BET: BetLike = { id: 'bet-1', type: 'bet', status: 'active' }
@@ -413,5 +416,61 @@ describe('classifyBetStatus and buildBetStatuses with the work-state option', ()
 		)
 		expect(map.get('bet-1')?.state).toBe('progressing')
 		expect(map.get('bet-2')?.state).toBe('done')
+	})
+})
+
+// A claimed task whose last session failed was Not started in the bar and the list but Stalled on
+// its own page. Every surface now reads the same rule, with a fresh update (no silence).
+describe('a claimed task with a failed last session reads stalled everywhere', () => {
+	const failed = task({ id: 'f1', status: 'in_progress', last_session_state: 'failed' })
+
+	it('counts it as stalled in the bet progress bar', () => {
+		expect(computeBetProgress([failed], NOW)).toMatchObject({ stalled: 1, notStarted: 0 })
+	})
+
+	it('reads stalled on the Objects list row, with the same line as the task page', () => {
+		const row = rowWorkState(failed, NOW)
+		expect(row?.state).toBe('stalled')
+		expect(row?.mutedLine).toBe('Last session failed')
+		const page = deriveTaskWorkState(
+			{ ...failed, lastSession: { status: 'failed' }, driver: null },
+			NOW,
+		)
+		expect(page).toMatchObject({ state: 'stalled', line: 'Last session failed' })
+	})
+
+	it('rolls the bet up as stalled', () => {
+		const result = rollUpBetWorkState([failed, task({ id: 'd', status: 'done' })], NOW)
+		expect(result.state).toBe('stalled')
+		expect(result.mutedLine).toBe('Last session failed')
+	})
+
+	it('treats a timeout like a failure and an in review task like an in progress one', () => {
+		expect(
+			rowWorkState(task({ id: 'x', status: 'in_review', last_session_state: 'timeout' }), NOW)
+				?.state,
+		).toBe('stalled')
+	})
+
+	it('leaves todo tasks, live sessions and completed last sessions alone', () => {
+		expect(
+			rowWorkState(task({ id: 'a', status: 'todo', last_session_state: 'failed' }), NOW)?.state,
+		).toBe('idle')
+		expect(
+			rowWorkState(
+				task({
+					id: 'b',
+					status: 'in_progress',
+					activeSessionId: 's1',
+					last_session_state: 'failed',
+				}),
+				NOW,
+			)?.state,
+		).toBe('progressing')
+		expect(
+			rowWorkState(task({ id: 'c', status: 'in_progress', last_session_state: 'completed' }), NOW)
+				?.state,
+		).toBe('idle')
+		expect(computeBetProgress([task({ id: 'c', status: 'in_progress' })], NOW).stalled).toBe(0)
 	})
 })
