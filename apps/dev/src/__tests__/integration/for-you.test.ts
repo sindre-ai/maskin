@@ -12,16 +12,19 @@ import {
 	workspaceMembers,
 } from '@maskin/db/schema'
 import { FOR_YOU_KIND, slimForYouItems } from '@maskin/shared'
+import type { StorageProvider } from '@maskin/storage'
 import { eq } from 'drizzle-orm'
 import { createApiError, formatZodError } from '../../lib/errors'
 import { insertActor, insertObject, insertSession, insertWorkspace } from '../factories'
 import { jsonGet, jsonRequest } from '../helpers'
-import { db, getTestActorId } from './global-setup'
+import { createIntegrationApp, db, getTestActorId, setTestAgentStorage } from './global-setup'
 
 type Env = { Variables: { db: Database; actorId: string; actorType: string } }
 
 const { default: forYouRoutes } = await import('../../routes/for-you')
 const { default: eventsRoutes } = await import('../../routes/events')
+const { default: actorsRoutes } = await import('../../routes/actors')
+const { AgentStorageManager } = await import('../../services/agent-storage')
 
 function appAs(actorId: string, actorType = 'human') {
 	const app = new OpenAPIHono<Env>({
@@ -1201,8 +1204,17 @@ describe('GET /api/for-you', () => {
 			const { cardId } = await liveCard()
 			const cos = await chiefOfStaff()
 			expect((await withdraw(cardId, cos)).status).toBe(200)
-			await db.delete(workspaceMembers).where(eq(workspaceMembers.actorId, cos))
-			await db.delete(actors).where(eq(actors.id, cos))
+			// Withdrawing also writes a decision record (an object and an event) that names the
+			// withdrawer. Delete the agent through the real route, which clears or reassigns both.
+			setTestAgentStorage(
+				new AgentStorageManager({ list: async () => [] } as unknown as StorageProvider, db),
+			)
+			const res = await createIntegrationApp({ path: '/api/actors', module: actorsRoutes }).request(
+				jsonRequest('DELETE', `/api/actors/${cos}`, undefined, { 'x-workspace-id': workspaceId }),
+			)
+			setTestAgentStorage(undefined)
+			expect(res.status).toBe(200)
+			expect(await db.select().from(actors).where(eq(actors.id, cos))).toHaveLength(0)
 			const [row] = await db
 				.select()
 				.from(forYouWithdrawals)

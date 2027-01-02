@@ -193,7 +193,7 @@ export async function recordGateDecision(
 
 	const wording = wordDecision(decision, p.kindLabel)
 	const cause = decision.cause
-	const tier = 'tier' in cause ? cause.tier : null
+	const tier = ('tier' in cause ? cause.tier : null) ?? null
 	const objectId = p.objectId ?? null
 	const data: GateDecisionData = {
 		v: GATE_RECORD_VERSION,

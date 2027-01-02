@@ -15,6 +15,7 @@ import {
 	workspaceMembers,
 	workspaces,
 } from '@maskin/db/schema'
+import { DECISION_TYPE } from '@maskin/ext-decisions/shared'
 import { TARGET_TYPE } from '@maskin/ext-targets/shared'
 import { getAllValidTypes, getEnabledModuleIds } from '@maskin/module-sdk'
 import {
@@ -65,6 +66,7 @@ import {
 	or,
 	sql,
 } from 'drizzle-orm'
+import { recordStatusMove } from '../lib/action-decision-record'
 import { trackAgentOnboardingDone } from '../lib/analytics/agent-onboarding-events'
 import { trackLockSet } from '../lib/analytics/edit-lock-events'
 import {
@@ -83,6 +85,7 @@ import { trackSupportItemOpened, trackSupportItemResolved } from '../lib/analyti
 import { resolveTypeRuleCreatedVia, trackTypeRuleRefused } from '../lib/analytics/type-rule-events'
 import { COMMENT_AMENDMENT_ACTIONS, foldCommentAmendments } from '../lib/comment-amendments'
 import { contactDuplicateConflict, findContactDuplicate } from '../lib/contact-dedup'
+import { ensureAgentReportedSource } from '../lib/decision-record'
 import { getDoneWhen } from '../lib/done-when'
 import { guardEdit, guardEditMany, objectGuardPayload } from '../lib/edit-lock'
 import { createApiError, createInvalidTypeError, validationFailureHook } from '../lib/errors'
@@ -745,6 +748,12 @@ app.openapi(createObjectRoute, async (c) => {
 			settings: settings as Record<string, unknown>,
 			metadata: body.metadata,
 		})
+	}
+	// A decision record an agent writes is about its own call: always marked agent_reported.
+	if (body.type === DECISION_TYPE && actorType === 'agent') {
+		body.metadata = ensureAgentReportedSource(
+			body.metadata as Record<string, unknown> | undefined,
+		) as typeof body.metadata
 	}
 	const ruleViolations = checkTypeRules({
 		type: body.type,
@@ -2662,6 +2671,18 @@ export async function applyObjectPatch(
 		}
 	}
 
+	// An agent cannot change where a decision record came from, so it cannot turn its own record
+	// into a card answer.
+	if (
+		ctx.actorType === 'agent' &&
+		existing.type === DECISION_TYPE &&
+		body.metadata &&
+		'source' in body.metadata
+	) {
+		const { source: _kept, ...rest } = body.metadata as Record<string, unknown>
+		body.metadata = rest as typeof body.metadata
+	}
+
 	// An agent closing a job that has an approved done-when list is held for the outcome check.
 	// The check runs here, before the write, and the write refuses a close that skipped it.
 	let outcomeCheckId: string | undefined
@@ -3664,6 +3685,17 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 			continue
 		}
 
+		// Same rule as the single update: an agent cannot change where a decision record came from.
+		if (
+			c.get('actorType') === 'agent' &&
+			existing.type === DECISION_TYPE &&
+			patchMetadata &&
+			'source' in patchMetadata
+		) {
+			const { source: _kept, ...rest } = patchMetadata
+			patchMetadata = rest
+		}
+
 		// A bet moves to active or live only with a countable success event, read as it will be
 		// after this patch so one call can fix the field and move the bet.
 		const successEventMessage = successEventRefusal({
@@ -3748,6 +3780,19 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 						data: { changes },
 						provenance: { sessionId: c.get('maskinSessionId'), entityKind: 'object' },
 					})
+					if (plan.action === 'status_changed') {
+						await recordStatusMove(tx, {
+							workspaceId: plan.previous.workspaceId,
+							actorId,
+							actorType: c.get('actorType'),
+							sessionId: c.get('maskinSessionId'),
+							objectId: plan.id,
+							objectType: plan.previous.type,
+							fromStatus: plan.previous.status,
+							toStatus: updated.status,
+							at: updated.updatedAt ?? now,
+						})
+					}
 					if (plan.action === 'status_changed' && plan.previous.type === 'task') {
 						await trackSupportItemResolved(tx, {
 							workspaceId: plan.previous.workspaceId,

@@ -1096,6 +1096,7 @@ describe('Events Routes', () => {
 					[], // the same card read again for a delete_agent tap: nothing stamped
 					[], // the same card read again for a done-when tap: nothing stamped
 					[], // mirroring the comment into the object's chat: the object has no chat
+					[], // the decision record looks for the card this reply answers: none in the thread
 					[], // the card asker lookup: no decision card in the thread
 					// Driver lookup for the fallback exclusion — no driver on this object,
 					// so the thread-reply spawn is unaffected.
@@ -1270,6 +1271,7 @@ describe('Events Routes', () => {
 					[], // the same card read again for a delete_agent tap: nothing stamped
 					[], // the same card read again for a done-when tap: nothing stamped
 					[], // mirroring the comment into the object's chat: the object has no chat
+					[], // the decision record looks for the card this reply answers: none in the thread
 					[], // the card asker lookup: no decision card in the thread
 					// Driver lookup for the fallback exclusion — no driver on this object.
 					[{ driver: null }],

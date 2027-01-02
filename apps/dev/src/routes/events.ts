@@ -46,7 +46,9 @@ import {
 	releaseCommentResponderClaim,
 } from '../lib/comment-responder-claims'
 import { postComment } from '../lib/comments'
+import { linkDecisionToActions } from '../lib/decision-action-links'
 import { findDecisionCardAsker } from '../lib/decision-card-asker'
+import { recordDecisionForReply } from '../lib/decision-record'
 import {
 	DoneWhenError,
 	approveDraftDoneWhen,
@@ -750,6 +752,31 @@ app.openapi(createCommentRoute, (async (c) => {
 			objectId: approval.objectId,
 			kind: approval.preview.kind,
 			actorId,
+		})
+	}
+
+	// A person's answer to a decision card leaves one decision record, whether they tapped an option
+	// or typed a reply. Only a person's own client counts, as for approvals above. It never fails the
+	// reply: the record is written after the answer has committed.
+	if (mayApprove) {
+		const decisionId = await recordDecisionForReply(db, {
+			workspaceId,
+			entityId: body.entity_id,
+			threadRootEventId: parentEventId,
+			replyEventId: Number(comment.id),
+			content: body.content,
+			actorId,
+			actorType: 'human',
+		})
+		// The sends and the status change that answer set off point back to that record.
+		await linkDecisionToActions(db, {
+			workspaceId,
+			actorId,
+			entityId: body.entity_id,
+			decisionId,
+			cardEventId: body.parent_event_id,
+			content: body.content,
+			statusChangedObjectId: statusAction?.applied ? statusAction.object_id : undefined,
 		})
 	}
 

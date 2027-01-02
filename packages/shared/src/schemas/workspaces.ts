@@ -164,7 +164,7 @@ export const workspaceSettingsSchema = z.object({
 	// only applies when settings are parsed at creation time (POST /workspaces,
 	// signup in routes/actors.ts). The runtime fallback for rows with no
 	// `enabled_modules` at all stays `['work']` (module-sdk `getEnabledModuleIds`).
-	enabled_modules: z.array(z.string()).default(['work', 'knowledge', 'crm']),
+	enabled_modules: z.array(z.string()).default(['work', 'knowledge', 'crm', 'decisions']),
 	max_concurrent_sessions: z.coerce.number().int().min(1).max(50).default(10),
 	// Chat sessions bypass max_concurrent_sessions entirely (a live human is
 	// waiting), but still need *some* aggregate ceiling so a workspace with

@@ -120,6 +120,29 @@ export const FLAGS = {
 	 */
 	HIDDEN_SAVED_KEYS: 'hidden-saved-keys',
 	/**
+	 * Gates the decision trail page and its export (bet
+	 * [Protokol decision record](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d40d4b21-e47b-4896-821a-c20226e6b93b),
+	 * task [Show the trail page and export it](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/0ab6e64b-c8d1-4348-beb8-ed7c8aa30fa4)):
+	 * one page listing every decision record with who decided, the outcome, the actions that follow
+	 * and the source, and an export (markdown or CSV) made after a preview. Web, actor-scoped: the
+	 * route reads it once. Off means no page opens. The two routes behind it (GET and POST under
+	 * /api/decision-trail) are additive and safe with the flag off: the first reads, the second
+	 * returns text and writes nothing. Retire once the page is on for everyone.
+	 */
+	DECISION_TRAIL: 'decision-trail',
+	/**
+	 * Gates colour in the send gate (bet [Protokol decision record](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d40d4b21-e47b-4896-821a-c20226e6b93b),
+	 * task [Let trail and gate read decision pages](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/4bc648ea-4ad5-4f67-b3d2-c703d1ec6ada)):
+	 * the strictest colour among the Protokol decision pages that inform the object being sent
+	 * makes the answer stricter. Red raises Allow and Check to Ask, amber raises Allow to Check,
+	 * green changes nothing, and a Refuse or a hard floor is never moved. Backend only,
+	 * workspace-scoped: read once with isFlagEnabledForWorkspace in lib/mandates/send-rules.ts
+	 * before any page is read. Off means the gate ignores colour and no lookup is made. Turning it
+	 * on changes what goes out in a person's name, so it waits for Sebastian's yes. Not on any
+	 * tester list. Retire once colour is on for everyone.
+	 */
+	DECISION_COLOUR_GATE: 'decision-colour-gate',
+	/**
 	 * Gates the heartbeat running on quiet days when its owner drives open work (bet [Agents drive
 	 * goals between messages](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d0eba8a3-c185-471d-a264-db8cfa3b0c4f),
 	 * task [Heartbeat runs while an agent drives work](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/8579b46b-a367-403f-898b-05052fdb255c)).

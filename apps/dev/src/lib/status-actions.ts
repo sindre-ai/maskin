@@ -216,6 +216,7 @@ export async function applyStatusTap(
 		body: { status: tap.status },
 		sessionId: params.sessionId,
 		onlyIfStatus: tap.stampedStatus,
+		viaCard: true,
 	})
 	if (result.row) return { applied: true, object_id: tap.objectId, status: result.row.status }
 	return {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Transaction } from '@maskin/db'
 import { actors, triggers } from '@maskin/db/schema'
 import { and, eq, inArray, ne } from 'drizzle-orm'
+import { recordTriggerToggle } from './action-decision-record'
 import { recordEvent } from './events/record-event'
 import { setTriggerMetadataKey } from './trigger-metadata'
 
@@ -118,6 +119,19 @@ export async function stampEnabledChange(
 		entityId: triggerId,
 		data: eventData(row, stamp),
 	})
+	// A person or an agent switching one trigger leaves a decision record. A flow's own move
+	// (via flow_status) is not counted per trigger: one move, many triggers.
+	if (source.via === 'trigger_patch') {
+		await recordTriggerToggle(tx, {
+			workspaceId,
+			actorId: source.actorId,
+			actorType: source.actorType,
+			sessionId: source.sessionId,
+			triggerId,
+			to,
+			at: new Date(stamp.at),
+		})
+	}
 	return row
 }
 

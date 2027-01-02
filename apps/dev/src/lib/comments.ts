@@ -9,6 +9,7 @@ import {
 import type { CommentDecision } from '@maskin/shared'
 import { and, eq, inArray, lt, sql } from 'drizzle-orm'
 import { mirrorCommentIntoChat } from '../services/object-chat-sync'
+import { recordCardWithNoAnswer } from './decision-record'
 import { recordEventReturning } from './events/record-event'
 
 export interface PostCommentInput {
@@ -82,7 +83,7 @@ const SUPERSEDED_CARD_REASON = 'Replaced by a newer card from the same author'
 async function withdrawSupersededCards(
 	tx: Transaction,
 	input: { workspaceId: string; actorId: string; entityId: string; newCommentId: number },
-): Promise<void> {
+): Promise<number[]> {
 	const earlier = await tx
 		.select({ id: events.id })
 		.from(events)
@@ -103,8 +104,8 @@ async function withdrawSupersededCards(
 				sql`${events.data}->'flow_gate_card' IS NULL`,
 			),
 		)
-	if (earlier.length === 0) return
-	await tx
+	if (earlier.length === 0) return []
+	const withdrawn = await tx
 		.insert(forYouWithdrawals)
 		.values(
 			earlier.map((row) => ({
@@ -116,6 +117,8 @@ async function withdrawSupersededCards(
 		)
 		// An earlier card that was already withdrawn keeps its first reason.
 		.onConflictDoNothing()
+		.returning({ id: forYouWithdrawals.sourceCommentId })
+	return withdrawn.map((row) => Number(row.id))
 }
 
 /**
@@ -145,7 +148,8 @@ export async function postComment(
 ): Promise<PostCommentResult> {
 	const entityType = input.entityType ?? 'object'
 
-	return db.transaction(async (tx) => {
+	let supersededCardIds: number[] = []
+	const result = await db.transaction(async (tx) => {
 		const comment = await recordEventReturning(tx, {
 			workspaceId: input.workspaceId,
 			actorId: input.actorId,
@@ -174,7 +178,7 @@ export async function postComment(
 			!input.youtubeActionId &&
 			!input.flowGateCard
 		) {
-			await withdrawSupersededCards(tx, {
+			supersededCardIds = await withdrawSupersededCards(tx, {
 				workspaceId: input.workspaceId,
 				actorId: input.actorId,
 				entityId: input.entityId,
@@ -263,4 +267,17 @@ export async function postComment(
 
 		return { comment, unresolvedMentions }
 	})
+
+	// A card an agent replaced with a newer one ended with no answer (unless it already has a
+	// record). Written after the comment has committed, and it never fails the comment.
+	for (const commentId of supersededCardIds) {
+		await recordCardWithNoAnswer(db as Database, {
+			workspaceId: input.workspaceId,
+			commentId,
+			reason: 'withdrawn',
+			deciderId: input.actorId,
+			deciderType: 'agent',
+		})
+	}
+	return result
 }
