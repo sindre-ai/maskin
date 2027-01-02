@@ -73,6 +73,15 @@ private struct SearchScreenContent: View {
 		self.open = open
 	}
 
+	/// The field sits at the top under the title, as on the web Search page. iOS 26 would put it at the bottom.
+	private static var fieldPlacement: SearchFieldPlacement {
+		#if os(iOS)
+			.navigationBarDrawer(displayMode: .always)
+		#else
+			.automatic
+		#endif
+	}
+
 	var body: some View {
 		NavigationStack(path: $path) {
 			SearchContentView(
@@ -98,6 +107,7 @@ private struct SearchScreenContent: View {
 				.searchable(
 					text: Binding(get: { store.query }, set: { store.setQuery($0) }),
 					tokens: Binding(get: { store.tokens }, set: { store.setTokens($0) }),
+					placement: Self.fieldPlacement,
 					prompt: "Search everything"
 				) { token in
 					Text(token.title)

@@ -25,6 +25,26 @@ public enum SearchHighlight {
 		return needle.isEmpty || text.range(of: needle, options: options) != nil
 	}
 
+	/// Text that starts as markdown read as plain words, the same steps as `plainSnippet` on the web:
+	/// links keep their label, heading, quote and list marks go, and so do bold and code marks. The server
+	/// cuts a snippet at 160 characters, so a link can end half way ("[label](https://"): its label stays too.
+	public static func plain(_ text: String) -> String {
+		let steps: [(pattern: String, with: String)] = [
+			("```", " "),
+			("!\\[([^\\]]*)\\]\\([^)]*\\)", "$1"),
+			("\\[([^\\]]*)\\]\\([^)]*\\)", "$1"),
+			("\\[([^\\]]*)\\]\\([^)]*$", "$1"),
+			("(?m)^\\s{0,3}(?:#{1,6}|>+|[-*+]|\\d+\\.)\\s+", ""),
+			("(\\*\\*|__|~~|\\*|`)", ""),
+			("\\s+", " "),
+		]
+		var result = text
+		for step in steps {
+			result = result.replacingOccurrences(of: step.pattern, with: step.with, options: .regularExpression)
+		}
+		return result.trimmingCharacters(in: .whitespacesAndNewlines)
+	}
+
 	/// One line of `text` centred on the first match (ellipsised when cut), whitespace collapsed.
 	/// Without a match it is the start of the text.
 	public static func snippet(of text: String, around query: String, radius: Int = 60) -> String {

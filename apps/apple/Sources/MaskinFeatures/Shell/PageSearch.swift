@@ -38,25 +38,27 @@ private struct PageSearchModifier: ViewModifier {
 			}
 			.safeAreaInset(edge: .top, spacing: 0) {
 				if isPresented {
-					// iOS glass: a 52 pt pill field and a separate 52 pt round close button, 10 pt apart.
+					// iOS glass: a 52 pt pill field with one cross inside it (Clear search), and a separate
+					// "Cancel" beside it that closes the search. Only the clear button is a cross.
 					HStack(spacing: MaskinSpace.s5) {
 						HStack(spacing: MaskinSpace.s5) {
 							Image(systemName: "magnifyingglass")
 								.foregroundStyle(MaskinColor.ink4)
 								.accessibilityHidden(true)
-							if let filters {
-								ForEach(filters.pills) { pill in
-									ListSearchPillView(pill: pill) { filters.remove(pill) }
+							if let filters, !filters.pills.isEmpty {
+								// Pills and words scroll sideways inside the field, so a long pill is never cut to "CFO (…".
+								ScrollView(.horizontal, showsIndicators: false) {
+									HStack(spacing: MaskinSpace.s3) {
+										ForEach(filters.pills) { pill in
+											ListSearchPillView(pill: pill) { filters.remove(pill) }
+												.fixedSize(horizontal: true, vertical: false)
+										}
+										textField(prompt: "Search").frame(minWidth: 120)
+									}
 								}
+							} else {
+								textField(prompt: prompt)
 							}
-							TextField(prompt, text: $text)
-								.focused($focused)
-								.font(MaskinTypeface.sans(MaskinFontSize.t17, relativeTo: .body))
-								.submitLabel(.search)
-								.autocorrectionDisabled()
-								#if os(iOS)
-									.textInputAutocapitalization(.never)
-								#endif
 							if !text.isEmpty || !(filters?.pills.isEmpty ?? true) {
 								Button {
 									text = ""
@@ -73,17 +75,20 @@ private struct PageSearchModifier: ViewModifier {
 						}
 						.padding(.horizontal, MaskinSpace.s9)
 						.frame(height: Self.fieldHeight)
+						.contentShape(Capsule())
+						.onTapGesture { focused = true }
 						.maskinGlassCapsule(interactive: true)
 						Button {
 							text = ""
 							isPresented = false
 						} label: {
-							Image(systemName: "xmark")
-								.maskinSymbol(MaskinFontSize.t17, weight: .semibold)
+							Text("Cancel")
+								.maskinText(.body)
 								.foregroundStyle(MaskinColor.ink)
-								.frame(width: Self.fieldHeight, height: Self.fieldHeight)
-								.maskinGlass(in: Circle(), interactive: true)
-								.contentShape(Circle())
+								.padding(.horizontal, MaskinSpace.s8)
+								.frame(height: Self.fieldHeight)
+								.maskinGlass(in: Capsule(), interactive: true)
+								.contentShape(Capsule())
 						}
 						.buttonStyle(.plain)
 						.accessibilityLabel("Close search")
@@ -107,6 +112,18 @@ private struct PageSearchModifier: ViewModifier {
 				}
 			}
 			.animation(MaskinMotion.quick, value: isPresented)
+	}
+
+	/// The words field of the search pill.
+	private func textField(prompt: String) -> some View {
+		TextField(prompt, text: $text)
+			.focused($focused)
+			.font(MaskinTypeface.sans(MaskinFontSize.t17, relativeTo: .body))
+			.submitLabel(.search)
+			.autocorrectionDisabled()
+			#if os(iOS)
+				.textInputAutocapitalization(.never)
+			#endif
 	}
 }
 

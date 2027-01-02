@@ -25,6 +25,30 @@ import Testing
 			compactDayLimit: dayLimit, calendar: Self.calendar, locale: Self.locale)
 	}
 
+	func short(_ secondsAgo: Int) -> String {
+		RelativeTimeFormatter.string(
+			for: Self.now.addingTimeInterval(-Double(secondsAgo)), now: Self.now, style: .short,
+			calendar: Self.calendar, locale: Self.locale)
+	}
+
+	@Test func shortReadsLikeTheWebSearchRows() {
+		#expect(short(10) == "now")
+		#expect(short(20 * 60) == "20m")
+		#expect(short(3600) == "1h")
+		#expect(short(3 * 86_400) == "3d")
+		#expect(short(6 * 86_400) == "6d")
+		#expect(short(7 * 86_400) == "1w")
+		#expect(short(14 * 86_400) == "2w")
+		#expect(short(29 * 86_400) == "4w")
+		#expect(short(30 * 86_400) == "Jun 15")
+	}
+
+	@Test func shortNeverMixesDaysAndADateInsideAMonth() {
+		// 28 days was "28d" next to "Nov 26" on the phone; now it is "4w", and only a month or more is a date.
+		#expect(short(28 * 86_400) == "4w")
+		#expect(short(34 * 86_400) == "Jun 11")
+	}
+
 	@Test func dateFollowsTheLocale() {
 		let day = Self.calendar.date(from: DateComponents(year: 2026, month: 11, day: 25, hour: 9))!
 		#expect(RelativeTimeFormatter.date(day, calendar: Self.calendar, locale: Self.locale) == "Nov 25, 2026")
