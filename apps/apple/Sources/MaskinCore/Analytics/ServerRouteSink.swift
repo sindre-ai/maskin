@@ -56,6 +56,8 @@ public final class ServerRouteSink: AnalyticsSink {
 	private let clock: @Sendable () -> Date
 	/// Tests turn this off and call `flushNow()` themselves, so a send never races an assertion.
 	private let sendsOnItsOwn: Bool
+	/// Which list of allowed events applies: the phone's or the watch's.
+	private let surface: AnalyticsSurface
 	private var queue: [AnalyticsEvent] = []
 	private var loaded = false
 	private var started = false
@@ -76,8 +78,10 @@ public final class ServerRouteSink: AnalyticsSink {
 
 	public init(
 		transport: any AnalyticsTransport, storage: any AnalyticsStorage = UserDefaultsAnalyticsStorage(),
-		clock: @escaping @Sendable () -> Date = { Date() }, sendsOnItsOwn: Bool = true
+		clock: @escaping @Sendable () -> Date = { Date() }, sendsOnItsOwn: Bool = true,
+		surface: AnalyticsSurface = .iphone
 	) {
+		self.surface = surface
 		self.transport = transport
 		self.storage = storage
 		self.clock = clock
@@ -108,7 +112,7 @@ public final class ServerRouteSink: AnalyticsSink {
 		let actor = rest.removeValue(forKey: "actor_id")
 		for base in ["actor_type", "surface"] { rest[base] = nil }
 		guard case .string(let workspaceId)? = workspace, case .string(let actorId)? = actor,
-			let clean = AnalyticsAllowlist.clean(event: event, properties: rest)
+			let clean = AnalyticsAllowlist.clean(event: event, properties: rest, surface: surface)
 		else { return }
 		queue.append(
 			AnalyticsEvent(

@@ -158,6 +158,12 @@ public final class WatchChatsStore {
 	public func thread(for row: WatchChatRow) -> WatchConversationThread {
 		WatchConversationThread(chat: makeChat(row.id), chiefID: row.agentID, agentName: row.name)
 	}
+
+	/// A chat was tapped in the list: the thread to show, and the opening counted once.
+	public func open(_ row: WatchChatRow) -> WatchConversationThread {
+		WatchEvents.sink.record(WatchChatOpenedEvent(chatID: row.id))
+		return thread(for: row)
+	}
 }
 
 extension WatchChatsStore {
@@ -176,6 +182,7 @@ extension WatchChatsStore {
 	/// the same chat iPhone and web show, and it joins the Chats list.
 	public func newChatThread(with agent: WatchAgentChoice) async throws -> WatchConversationThread {
 		let chat = try await conversations.openDirect(with: agent.id, title: agent.name)
+		WatchEvents.sink.record(WatchChatStartedEvent(chatID: chat.id))
 		return WatchConversationThread(chat: makeChat(chat.id), chiefID: agent.id, agentName: agent.name)
 	}
 }

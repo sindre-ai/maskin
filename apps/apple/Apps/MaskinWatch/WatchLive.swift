@@ -22,6 +22,8 @@ struct WatchLiveScreen: View {
 	@Environment(\.scenePhase) private var scenePhase
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	@State private var pulsing = false
+	/// When the answer being read began to sound, for the spoken and stopped events.
+	@State private var speechStartedAt: Date?
 
 	init(run: WatchLiveRun) {
 		self.run = run
@@ -52,6 +54,14 @@ struct WatchLiveScreen: View {
 		.onChange(of: run.conversation.isWaitingToSend) { _, _ in forwardConversation() }
 		// The speech ended on its own (or never started): the microphone reopens.
 		.onChange(of: speaker.phase) { _, phase in
+			// Counted when sound starts, like the answer screen's event.
+			if phase == .speaking, live.state == .speaking {
+				speechStartedAt = Date()
+				WatchEvents.sink.record(
+					WatchAnswerSpokenEvent(
+						setting: SpokenAnswersSetting.stored(), spoken: live.spokenText, answer: live.answerText,
+						source: .live))
+			}
 			guard phase == .idle || phase == .failed else { return }
 			live.speechEnded()
 		}
@@ -101,7 +111,12 @@ struct WatchLiveScreen: View {
 			Text(live.heard).font(WatchType.caption()).foregroundStyle(MaskinColor.ink3)
 				.multilineTextAlignment(.center).lineLimit(3)
 		case .speaking:
-			Button { live.skip() } label: { WatchCapsule(title: "Stop", prominent: true, font: WatchType.action()) }
+			Button {
+				if let speechStartedAt {
+					WatchEvents.sink.record(WatchAnswerStoppedEvent(source: .live, speechStartedAt: speechStartedAt))
+				}
+				live.skip()
+			} label: { WatchCapsule(title: "Stop", prominent: true, font: WatchType.action()) }
 				.buttonStyle(.plain)
 				.accessibilityLabel("Stop speaking")
 			label("SPEAKING")

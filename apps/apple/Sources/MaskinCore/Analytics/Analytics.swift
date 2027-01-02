@@ -51,6 +51,21 @@ public enum FirstLaunchStep: String, Sendable, CaseIterable {
 	case computerViewOpened = "computer_view_opened"
 }
 
+/// Which app an event comes from. The server stamps the surface itself from the route the batch
+/// arrives on: the phone posts to `/api/telemetry/client`, the watch to `/api/telemetry/watch`.
+public enum AnalyticsSurface: String, Sendable, Equatable {
+	case iphone
+	case watch
+
+	/// The path of the server route for this surface.
+	var route: String {
+		switch self {
+		case .iphone: "api/telemetry/client"
+		case .watch: "api/telemetry/watch"
+		}
+	}
+}
+
 /// Whether the person has agreed to share product usage from this phone. Nothing is sent while it
 /// is `undecided` or `denied`.
 public enum AnalyticsConsent: String, Sendable, Equatable {
@@ -163,7 +178,17 @@ public final class Analytics {
 		"subject", "query", "label", "note", "phone",
 	]
 
-	public init() {}
+	/// Which app this instance belongs to. The phone's is `shared`; the watch makes its own, and it
+	/// follows the phone's consent answer (`follow(consent:)`) because the wrist has no Settings.
+	public let surface: AnalyticsSurface
+
+	public init(surface: AnalyticsSurface = .iphone) {
+		self.surface = surface
+	}
+
+	/// The app opened, and the once-only install and first sign-in events, belong to the phone. The
+	/// watch counts its own moments only.
+	private var sendsAppLifecycleEvents: Bool { surface == .iphone }
 
 	/// Wires the tool in. A nil sink (no project token in this build) keeps everything inert.
 	public func configure(
@@ -192,6 +217,16 @@ public final class Analytics {
 	/// not answered yet.
 	public var needsConsentPrompt: Bool { isAvailable && consent == .undecided && actorId != nil }
 
+	/// The watch: take the answer the person gave on the phone. Nothing is asked on the wrist, and
+	/// undecided on the phone changes nothing here.
+	public func follow(consent phoneConsent: AnalyticsConsent) {
+		switch phoneConsent {
+		case .granted where consent != .granted: setConsent(true)
+		case .denied where consent != .denied: setConsent(false)
+		default: break
+		}
+	}
+
 	public func setConsent(_ granted: Bool) {
 		storage.set(granted ? AnalyticsConsent.granted.rawValue : AnalyticsConsent.denied.rawValue, for: Self.consentKey)
 		consent = granted ? .granted : .denied
@@ -199,7 +234,7 @@ public final class Analytics {
 		if granted {
 			sink.start()
 			syncIdentity()
-			appOpened()
+			if sendsAppLifecycleEvents { appOpened() }
 		} else {
 			sink.stop()
 			identifiedActorId = nil
@@ -243,6 +278,7 @@ public final class Analytics {
 			sink.group(type: "workspace", key: workspaceId)
 			groupedWorkspaceId = workspaceId
 		}
+		guard sendsAppLifecycleEvents else { return }
 		sendOnce(Self.installedKey, event: "app_installed")
 		sendOnce(Self.firstSignInKey(actorId), event: "first_sign_in")
 		if openWaitingForSignIn {
@@ -403,12 +439,14 @@ public final class Analytics {
 	public func track(_ event: String, _ properties: AnalyticsProperties = [:]) {
 		guard isActive, let sink, let actorId else { return }
 		sink.capture(event, properties: Self.compose(
-			event: event, properties: properties, actorId: actorId, workspaceId: workspaceId))
+			event: event, properties: properties, actorId: actorId, workspaceId: workspaceId,
+			surface: surface))
 	}
 
 	/// The properties an event leaves with: caller values minus blocked keys, then the shared ones.
 	static func compose(
-		event: String, properties: AnalyticsProperties, actorId: String, workspaceId: String?
+		event: String, properties: AnalyticsProperties, actorId: String, workspaceId: String?,
+		surface: AnalyticsSurface = .iphone
 	) -> AnalyticsProperties {
 		var result: AnalyticsProperties = [:]
 		if let area = AnalyticsFeatureArea.forEvent(event) { result["feature_area"] = .string(area.rawValue) }
@@ -418,7 +456,7 @@ public final class Analytics {
 		if let workspaceId { result["workspace_id"] = .string(workspaceId) }
 		result["actor_id"] = .string(actorId)
 		result["actor_type"] = "human"
-		result["surface"] = "iphone"
+		result["surface"] = .string(surface.rawValue)
 		return result
 	}
 

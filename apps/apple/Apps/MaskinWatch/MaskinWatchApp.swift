@@ -10,6 +10,9 @@ struct MaskinWatchApp: App {
 	private let marker = UserDefaultsHandoffMarker()
 	private let widgets = makeWidgetReloader()
 	@State private var watchStore: MaskinWatchStore
+	/// Product usage from the wrist: the five watch events, sent to the watch route. It follows the
+	/// answer given on the phone; the wrist asks nothing.
+	@State private var analytics = Analytics(surface: .watch)
 	@Environment(\.scenePhase) private var scenePhase
 
 	/// Identifier of the background refresh; carried as the task's `userInfo` so
@@ -29,7 +32,14 @@ struct MaskinWatchApp: App {
 	var body: some Scene {
 		WindowGroup {
 			GlanceRoot(environment: environment) { forYou in WatchHome(environment: environment, store: forYou?.store, watch: watchStore) }
-				.task { listenForPhone() }
+				.task {
+					startAnalytics()
+					listenForPhone()
+				}
+				// The server needs the person and the workspace on every event.
+				.onChange(of: environment.auth.session, initial: true) { _, session in
+					analytics.sessionChanged(actorId: session?.actorId, workspaceId: session?.workspaceId)
+				}
 				// Complications fetch with this session, so any change (handoff, sign-in on the watch,
 				// sign-out) should refresh them rather than wait for the next scheduled reload.
 				.onChange(of: environment.auth.session?.apiKey) { widgets.reload() }
@@ -54,6 +64,21 @@ struct MaskinWatchApp: App {
 		) { _ in }
 	}
 
+	/// Sends the watch events through `Analytics`. Nothing leaves until the phone says the person
+	/// agreed, and debug builds have no sink, so every call there is a no-op.
+	private func startAnalytics() {
+		#if !DEBUG
+			analytics.configure(
+				sink: ServerRouteSink(
+					transport: APIAnalyticsTransport(
+						baseURL: environment.baseURL, clientSource: environment.clientSource,
+						credentials: environment.auth.credentialsProvider, surface: .watch),
+					surface: .watch),
+				storage: UserDefaultsAnalyticsStorage())
+			WatchEvents.sink = WatchAnalyticsSink(analytics: analytics)
+		#endif
+	}
+
 	/// Mirror the iPhone's sign-in. The watch still works alone: signing in on it stays possible,
 	/// and a phone sign-out only ends a session the phone gave it (see `WatchHandoffPolicy`).
 	private func listenForPhone() {
@@ -66,6 +91,11 @@ struct MaskinWatchApp: App {
 		}
 		// The Spoken answers choice made on the phone; the watch has no Settings of its own.
 		bridge.onSpokenAnswers { setting in setting.store(notify: false) }
+		// The product-usage answer given on the phone.
+		let analytics = analytics
+		bridge.onAnalyticsConsent { consent in
+			Task { @MainActor in analytics.follow(consent: consent) }
+		}
 		bridge.onHandoff { handoff in
 			Task { @MainActor in
 				switch WatchHandoffPolicy.decide(

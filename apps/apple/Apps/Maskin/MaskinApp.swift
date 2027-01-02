@@ -117,6 +117,13 @@ struct MaskinApp: App {
 				Task { await IntentDeepLinkRelay.openSpotlight(identifier: id) }
 			}
 			#if os(iOS)
+				// The product-usage answer goes to the watch too: it sends its own events only when the
+				// person agreed here.
+				.onChange(of: Analytics.shared.consent, initial: true) { _, consent in
+					watchBridge.publish(analyticsConsent: consent)
+				}
+			#endif
+			#if os(iOS)
 				// The Spoken answers choice goes to the watch as soon as it changes.
 				.onReceive(NotificationCenter.default.publisher(for: SpokenAnswersSetting.didChange)) { _ in
 					watchBridge.publish(spokenAnswers: SpokenAnswersSetting.stored())

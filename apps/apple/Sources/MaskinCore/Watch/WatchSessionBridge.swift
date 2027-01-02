@@ -13,6 +13,8 @@ import Foundation
 		private var snapshotHandler: (@Sendable (WatchSnapshot) -> Void)?
 		private var spokenAnswersHandler: (@Sendable (SpokenAnswersSetting) -> Void)?
 		private var lastSpokenAnswers: SpokenAnswersSetting?
+		private var analyticsConsentHandler: (@Sendable (AnalyticsConsent) -> Void)?
+		private var lastAnalyticsConsent: AnalyticsConsent?
 		private var lastHandoff: WatchHandoff?
 		private var lastSnapshot: WatchSnapshot?
 
@@ -51,7 +53,26 @@ import Foundation
 			#endif
 		}
 
+		/// Watch side: the product-usage answer the person gave on the phone. The wrist asks nothing.
+		public func onAnalyticsConsent(_ handler: @escaping @Sendable (AnalyticsConsent) -> Void) {
+			lock.withLock { self.analyticsConsentHandler = handler }
+			#if os(watchOS)
+				if let session, session.activationState == .activated {
+					deliver(session.receivedApplicationContext)
+				}
+			#endif
+		}
+
 		#if os(iOS)
+			/// iPhone side: the product-usage answer, sent with the rest of the application context.
+			public func publish(analyticsConsent: AnalyticsConsent) {
+				let merged = lock.withLock {
+					lastAnalyticsConsent = analyticsConsent
+					return mergedContext()
+				}
+				send(merged)
+			}
+
 			/// iPhone side: the Spoken answers choice, sent with the rest of the application context.
 			public func publish(spokenAnswers: SpokenAnswersSetting) {
 				let merged = lock.withLock {
@@ -86,6 +107,7 @@ import Foundation
 				if let lastHandoff, lastHandoff.session == nil { context[WatchHandoff.signedOutKey] = true }
 				if let lastSnapshot { context.merge(lastSnapshot.context()) { _, new in new } }
 				if let lastSpokenAnswers { context.merge(lastSpokenAnswers.context) { _, new in new } }
+				if let lastAnalyticsConsent { context.merge(lastAnalyticsConsent.context) { _, new in new } }
 				return context
 			}
 
@@ -98,9 +120,10 @@ import Foundation
 		#endif
 
 		private func deliver(_ context: [String: Any]) {
-			let (handler, snapshotHandler, spokenAnswersHandler) = lock.withLock {
-				(self.handler, self.snapshotHandler, self.spokenAnswersHandler)
+			let (handler, snapshotHandler, spokenAnswersHandler, consentHandler) = lock.withLock {
+				(self.handler, self.snapshotHandler, self.spokenAnswersHandler, self.analyticsConsentHandler)
 			}
+			if let consent = AnalyticsConsent(context: context) { consentHandler?(consent) }
 			if let setting = SpokenAnswersSetting(context: context) { spokenAnswersHandler?(setting) }
 			if let handoff = WatchHandoff.decode(context: context) { handler?(handoff) }
 			if let snapshot = WatchSnapshot(context: context) { snapshotHandler?(snapshot) }
