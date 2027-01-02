@@ -145,6 +145,18 @@ function withParticipantFilter() {
 const menu = () => screen.queryByRole('listbox', { name: 'Search in, and people and agents' })
 const lastParams = () => vi.mocked(api.search.query).mock.calls.at(-1)?.[1]
 
+describe('SearchPageV2 top of the page', () => {
+	it('puts the full-width field before the count line, with no Words header or Search row label', async () => {
+		renderPage()
+		const input = field()
+		expect(screen.queryByRole('heading', { name: 'Words' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('heading', { name: 'Search', level: 1 })).not.toBeInTheDocument()
+		expect(screen.queryByText('Search', { selector: 'span' })).not.toBeInTheDocument()
+		const count = (await screen.findAllByText(/result/))[0]
+		expect(input.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	})
+})
+
 describe('SearchPageV2 @ menu', () => {
 	it('lists people and agents after an @, and Enter turns the pick into a pill that filters', async () => {
 		withParticipantFilter()
