@@ -9,6 +9,10 @@ enum WatchRoute: Hashable {
 	case conversation
 	/// An earlier chat opened from the Chats list: its last answer, and Reply into the same chat.
 	case openedChat
+	/// New chat: the agents a person can start a chat with.
+	case agentPicker
+	/// New chat with this agent: Tap to ask.
+	case newChat(WatchAgentChoice)
 	/// The watch listening by itself, then tap to talk when the line is weak.
 	case listening
 }

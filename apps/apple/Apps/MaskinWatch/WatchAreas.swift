@@ -13,6 +13,8 @@ struct WatchChatsArea: View {
 	let chats: WatchChatsStore?
 	/// A chat row was tapped: its last answer opens.
 	let open: @MainActor (WatchChatRow) -> Void
+	/// Plus was tapped: the agent picker opens.
+	let newChat: @MainActor () -> Void
 	/// The mic was tapped: the watch starts listening by itself.
 	let listen: @MainActor () -> Void
 	let showForYou: @MainActor () -> Void
@@ -20,10 +22,22 @@ struct WatchChatsArea: View {
 	var body: some View {
 		ScrollView {
 			VStack(spacing: MaskinSpace.s3) {
-				Text("Chats").font(WatchType.title()).foregroundStyle(MaskinColor.ink)
-					.frame(maxWidth: .infinity, alignment: .leading)
-					// Clear of the page indicator the Digital Crown draws on the right edge.
-					.padding(.trailing, MaskinSpace.s5)
+				HStack(spacing: MaskinSpace.gapDefault) {
+					Text("Chats").font(WatchType.title()).foregroundStyle(MaskinColor.ink)
+					Spacer(minLength: 0)
+					Button(action: newChat) {
+						Image(systemName: "plus")
+							.font(.system(size: MaskinFontSize.t16, weight: .bold))
+							.foregroundStyle(MaskinColor.ink)
+							.frame(width: WatchMetrics.target, height: WatchMetrics.target)
+							.background(MaskinSurface.fillStrong, in: Circle())
+							.contentShape(Circle())
+					}
+					.buttonStyle(.plain)
+					.accessibilityLabel("New chat")
+				}
+				// Clear of the page indicator the Digital Crown draws on the right edge.
+				.padding(.trailing, MaskinSpace.s5)
 				Button(action: listen) {
 					HStack(spacing: MaskinSpace.gapLoose) {
 						Image(systemName: "mic.fill")

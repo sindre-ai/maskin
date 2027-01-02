@@ -28,7 +28,7 @@ public enum ChiefOfStaffThreads {
 
 	public struct NoChiefOfStaff: Error, Equatable {}
 
-	public static func isChiefOfStaff(_ actor: ChatActor) -> Bool {
+	public nonisolated static func isChiefOfStaff(_ actor: ChatActor) -> Bool {
 		actor.isSystem && actor.participant.kind == .agent && actor.participant.name == "Chief of Staff"
 	}
 
