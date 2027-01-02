@@ -38,6 +38,13 @@ describe('amountInKrOfArgs', () => {
 		expect(amountInKrOfArgs({ invoice: { amount: 10.1, currencyCode: 'USD' } })).toBe(71)
 	})
 
+	it('reads a currency named at the top when the amount is one object down', () => {
+		const named = (currency: unknown) => ({ currency: 'EUR', invoice: { amount: 100, currency } })
+		expect(amountInKrOfArgs({ currency: 'EUR', invoice: { amount: 100 } })).toBe(750)
+		expect(amountInKrOfArgs(named('DKK'))).toBe(100)
+		expect(amountInKrOfArgs(named(5))).toBe(1000)
+	})
+
 	it('counts a currency it cannot read at a high rate, never as kr', () => {
 		expect(amountInKrOfArgs({ amount: 100, currency: 'XYZ' })).toBe(1000)
 		expect(amountInKrOfArgs({ amount: 100, currency: 5 })).toBe(1000)

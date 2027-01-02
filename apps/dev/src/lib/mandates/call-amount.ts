@@ -71,7 +71,10 @@ function currencyFrom(o: Record<string, unknown>): string | null | undefined {
 	return undefined
 }
 
-/** The currency a call names, read where its amount is read. Undefined when it names none. */
+/**
+ * The currency a call names, read beside its amount, else at the top of the call. Undefined when it
+ * names none.
+ */
 export function currencyOfArgs(args: unknown): string | null | undefined {
 	if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined
 	const top = args as Record<string, unknown>
@@ -79,7 +82,10 @@ export function currencyOfArgs(args: unknown): string | null | undefined {
 	for (const value of Object.values(top)) {
 		if (value && typeof value === 'object' && !Array.isArray(value)) {
 			const nested = value as Record<string, unknown>
-			if (fromObject(nested) !== null) return currencyFrom(nested)
+			if (fromObject(nested) === null) continue
+			// The currency sits beside the amount; a call that names it only at the top still counts.
+			const own = currencyFrom(nested)
+			return own === undefined ? currencyFrom(top) : own
 		}
 	}
 	return undefined
