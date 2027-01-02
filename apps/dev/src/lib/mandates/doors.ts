@@ -100,6 +100,11 @@ export const DOORS: Readonly<Record<string, Door>> = {
 		refuses:
 			'recheckToolCall reads the stop, the level and the caps again: a stopped or tightened agent’s call goes back to Ask, it is not replayed.',
 	},
+	'lib/mandates/agent-limits.ts': {
+		door: 'Activity today for one agent: reads whether it is stopped to show Paused, and decides nothing',
+		via: 'stop_only',
+		refuses: 'Decides nothing by itself: it only reports the stop the resolver already holds.',
+	},
 	'lib/object-write-check.ts': {
 		door: 'An agent’s risky object writes (status change, archive, delete, editing others’ work)',
 		via: 'object_write',
