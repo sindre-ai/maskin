@@ -91,7 +91,7 @@ private struct PageSearchModifier: ViewModifier {
 								.contentShape(Capsule())
 						}
 						.buttonStyle(.plain)
-						.accessibilityLabel("Close search")
+						.accessibilityLabel("Cancel")
 					}
 					.padding(.horizontal, MaskinSpace.s9)
 					.padding(.vertical, MaskinSpace.s3)

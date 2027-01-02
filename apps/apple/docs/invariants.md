@@ -15,7 +15,7 @@ The hidden things in `apps/apple` that a design change must not drop. Each line 
 - **IN-01 The Chats list keeps its swipe actions.** Swipe left on a row offers Archive, Read or Unread, Pin or Unpin and Later. Row: MK-23. Status: row.
 - **IN-02 A stopped chat keeps its Retry swipe.** Swipe right on a chat that stopped offers Retry. Row: MK-23b. Status: row.
 - **IN-03 The Chats list keeps its long press menu.** A long press on a row offers Archive, Later, Pin and Mark read. Row: MK-24. Status: row.
-- **IN-04 Pulling the Chats list down opens its search.** The field "Search chats" opens and Close search closes it. Row: MK-25. Status: row.
+- **IN-04 Pulling the Chats list down opens its search.** The field "Search chats" opens and Cancel closes it. Row: MK-25. Status: row.
 
 ## Shortcuts
 

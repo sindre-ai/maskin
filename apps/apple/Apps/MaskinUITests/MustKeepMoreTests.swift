@@ -640,7 +640,7 @@ final class MustKeepMoreTests: XCTestCase {
 		XCTAssertGreaterThan(laters.count, laterBefore, "a long-press on a chat row offers Later (one more than before the press)")
 	}
 
-	/// MK-25: pull the Chats list down past its top: its search field opens, and Close search closes it.
+	/// MK-25: pull the Chats list down past its top: its search field opens, and Cancel closes it.
 	func testMK25_PullDownOnChatsOpensSearch() throws {
 		let tab = app.tabBars.buttons["Chats"]
 		XCTAssertTrue(tab.waitForExistence(timeout: 10), "Chats tab")
@@ -652,8 +652,8 @@ final class MustKeepMoreTests: XCTestCase {
 		let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
 		start.press(forDuration: 0.1, thenDragTo: end)
 		expectExists(field, "pulling the Chats list down opens its search field", dump: "mk25-field", timeout: 5)
-		app.buttons["Close search"].tap()
-		XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Close search closes the field")
+		app.buttons["Cancel"].tap()
+		XCTAssertTrue(field.waitForNonExistence(timeout: 5), "Cancel closes the field")
 	}
 
 	/// MK-27: the round + at the end of the tab bar opens the new message sheet addressed to the Chief of Staff.
