@@ -6,6 +6,12 @@ const WORKSPACE_ID = '11111111-1111-4111-8111-111111111111'
 const ACTOR_ID = '22222222-2222-4222-8222-222222222222'
 const PASSWORD = 'abcdEFGHijklMNOPqrst'
 
+vi.mock('../../lib/integrations/first-read/run', async (importActual) => ({
+	...(await importActual<typeof import('../../lib/integrations/first-read/run')>()),
+	// The first read has its own tests; the route tests only count the route's own writes.
+	scheduleFirstRead: vi.fn(),
+}))
+
 const visible = vi.hoisted(() => vi.fn(() => true))
 vi.mock('../../routes/integrations', () => ({ providerVisible: visible }))
 vi.mock('../../lib/logger', () => ({

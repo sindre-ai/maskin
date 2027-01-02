@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { trackIntegrationToolCalled } from '../../../analytics/integration-events'
 import { logger } from '../../../logger'
+import { countRowsInToolResult } from '../../count-rows'
 import { IntegrationAuthRevokedError } from '../../errors'
 import { getCredential } from '../../lookup'
 import { TokenManager } from '../../oauth/token-manager'
@@ -210,6 +211,7 @@ export function createDeepdotsMcpServer(
 					actorId: ctx.actorId,
 					sessionId: ctx.sessionId ?? null,
 					workspaceId: ctx.workspaceId,
+					...countRowsInToolResult(outcome.result),
 				})
 				return outcome.result
 			},

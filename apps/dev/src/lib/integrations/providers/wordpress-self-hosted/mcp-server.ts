@@ -3,6 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { trackIntegrationToolCalled } from '../../../analytics/integration-events'
 import { logger } from '../../../logger'
+import { countRowsInToolResult } from '../../count-rows'
 import { getCredential } from '../../lookup'
 import { readContextFor } from '../../read-context'
 import { type SiteFetch, WordPressError, discoverSite, whoAmI, wpCall } from './client'
@@ -228,6 +229,7 @@ export function createWordPressMcpServer(
 				actorId: ctx.actorId,
 				sessionId: ctx.sessionId ?? null,
 				workspaceId: ctx.workspaceId,
+				...countRowsInToolResult(outcome.result),
 			})
 			return outcome.result
 		})

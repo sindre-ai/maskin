@@ -3,6 +3,13 @@ import MaskinAPI
 import Observation
 import OpenAPIRuntime
 
+/// Flag ids the app reads. Same ids as `FLAGS` in `apps/dev/src/lib/feature-flags.ts`.
+public enum FeatureFlagID {
+	/// The first-read line on a connected tool's row in Integrations: Data found, or why the first
+	/// read found nothing.
+	public static let integrationFirstReadRow = "integration-first-read-row"
+}
+
 /// Network seam for the resolved flags (`GET /api/feature-flags`).
 public protocol FeatureFlagsAPI: Sendable {
 	func flags() async throws -> [String: Bool]

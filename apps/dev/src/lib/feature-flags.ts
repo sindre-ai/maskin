@@ -79,6 +79,14 @@ export const FLAGS = {
 	 */
 	PLAN_LIMIT_EMAIL: 'plan-limit-email',
 	/**
+	 * Gates the first-read line on a connected tool's row in Settings, Integrations (bet Connected
+	 * tools that deliver no data, task Show empty and failed reads on each tool). Actor-scoped,
+	 * web and iPhone: the row reads it once. Off means the row shows what it shows today (the
+	 * provider's own note, else Connected). The saved first-read result it displays is written by the
+	 * backend either way. Retire once the line is on for everyone.
+	 */
+	INTEGRATION_FIRST_READ_ROW: 'integration-first-read-row',
+	/**
 	 * Gates "Buy usage credits" on every screen, toast and mail that stops work for lack of budget
 	 * (task [Offer top-up on every stop screen](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/2bea7f72-9bba-4131-af86-4888bdaefdef)):
 	 * the amber bar at 100%, its plan dialog, the composer notice, the stop toast and the expired
