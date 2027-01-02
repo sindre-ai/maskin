@@ -998,6 +998,11 @@ export const heldSends = pgTable(
 		// The destination the tool call named rather than the draft: a Slack reply's parent message
 		// ts, so a held reply lands in its thread instead of at the channel root.
 		target: text('target'),
+		// A delayed tool call (kind "tool_call") keeps the call itself: the tool's name, and its
+		// arguments as JSON text. The arguments are financial data at rest: cleared when the row
+		// settles, is cancelled or is put back.
+		toolName: text('tool_name'),
+		toolArgs: text('tool_args'),
 		status: text('status').$type<HeldSendStatus>().notNull().default('held'),
 		windowSeconds: integer('window_seconds').notNull(),
 		releaseAt: timestamp('release_at', { withTimezone: true }).notNull(),

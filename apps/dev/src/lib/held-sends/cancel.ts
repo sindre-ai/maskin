@@ -16,7 +16,7 @@ import { recordOverrideSafely } from '../mandates/corrections'
 import { isWorkspaceMoved } from '../mandates/moved-marker'
 import { lowerNamedRowTraced, restoreNamedRow } from '../mandates/named-row'
 import { isWorkspaceHumanAdminOrOwner, isWorkspaceHumanNonViewer } from '../workspace-auth'
-import type { HeldSendRow } from './hold'
+import { type HeldSendRow, TOOL_CALL_KIND } from './hold'
 
 /**
  * Cancel, the drop of a row, and Put back (spec section 5b.2).
@@ -191,6 +191,8 @@ export async function cancelHeldSend(
 				cancelledBy: params.actorId,
 				cancelReason: reason,
 				settledAt: sql`now()`,
+				// A delayed call's arguments are financial data: gone as soon as it is cancelled.
+				toolArgs: null,
 			})
 			.where(
 				and(
@@ -222,7 +224,9 @@ export async function cancelHeldSend(
 			heldSendId: held.id,
 			cause: `cancelled${reason ? ` (${reason === 'wrong' ? 'wrong content' : 'changed mind'})` : ''}`,
 		})
-		const evalCase = await addCancelCase(tx, held, reason, params.actorId)
+		// A delayed tool call has no draft text for the checker to have read, so no eval case.
+		const evalCase =
+			held.kind === TOOL_CALL_KIND ? false : await addCancelCase(tx, held, reason, params.actorId)
 		await recordEvent(tx, {
 			workspaceId: held.workspaceId,
 			actorId: params.actorId,
