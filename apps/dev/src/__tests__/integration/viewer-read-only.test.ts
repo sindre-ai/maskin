@@ -152,13 +152,14 @@ describe('Viewer role is read-only', () => {
 		expect(asMemberVerdict.status).toBe(403)
 	})
 
-	it('returns 403 to a viewer and a member on stop, resume and the protection switch', async () => {
+	it('returns 403 to a viewer and a member on stop, resume, the protection switch and agent limits', async () => {
 		const app = createApp()
 		const calls: Array<['POST' | 'PUT', string, Record<string, unknown>]> = [
 			['POST', '/api/access/stop', {}],
 			['POST', '/api/access/resume', {}],
 			['PUT', '/api/access/protections', { protection: 'outside_content', mode: 'on' }],
 			['POST', '/api/access/protections/turn-all-on', {}],
+			['PUT', '/api/access/agents/00000000-0000-4000-8000-000000000000/limits', { send_cap: 20 }],
 		]
 		for (const [method, path, body] of calls) {
 			for (const key of [viewerKey, memberKey]) {

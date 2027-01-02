@@ -291,6 +291,11 @@ export const HAND_GATED_ROUTES: OpenRoute[] = [
 		'person only, checked in the handler: a human admin or owner turns every protection on',
 	],
 	[
+		'PUT',
+		'/api/access/agents/:agentId/limits',
+		'person only, checked in the handler: a human admin or owner sets the caps and cancel window of one agent',
+	],
+	[
 		'POST',
 		'/api/invites/from-result',
 		'viewer invite from a first-routine result, gated on human owner or admin in the handler',
