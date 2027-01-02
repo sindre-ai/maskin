@@ -941,8 +941,6 @@ export async function protectionsFor(
 		draft?: boolean
 		/** kr the call moves, read from its own arguments (call-amount.ts). */
 		amount?: number | null
-		/** The call only saves a draft. An agent's own Pause lets it through, the workspace Stop does not. */
-		draft?: boolean
 		door: AccessDoor
 	},
 ): Promise<CallProtections> {
