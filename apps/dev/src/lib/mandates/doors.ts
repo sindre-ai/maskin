@@ -94,6 +94,12 @@ export const DOORS: Readonly<Record<string, Door>> = {
 		via: 'send_gate',
 		refuses: 'Through the send gate: a stopped agent’s send goes back to Ask, it is not released.',
 	},
+	'lib/held-sends/tool-call.ts': {
+		door: 'A delayed Dinero call waiting to go out: asked again at release, so a stop keeps it from going',
+		via: 'stop_only',
+		refuses:
+			'recheckToolCall reads the stop, the level and the caps again: a stopped or tightened agent’s call goes back to Ask, it is not replayed.',
+	},
 	'lib/object-write-check.ts': {
 		door: 'An agent’s risky object writes (status change, archive, delete, editing others’ work)',
 		via: 'object_write',
