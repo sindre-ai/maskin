@@ -170,8 +170,8 @@ jobs:
           set -euo pipefail
           xcodegen generate >/dev/null
           xcodebuild -project Maskin.xcodeproj -scheme Maskin \
-            -destination "id=${{ steps.sim.outputs.phone }}" \
-            -destination "id=${{ steps.sim.outputs.pad }}" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.phone }}" \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.pad }}" \
             -configuration Debug -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO \
             "MASKIN_API_BASE_URL=http://localhost:$PORT" \
             build-for-testing >"$LOGS/build.log" 2>&1 || { tail -40 "$LOGS/build.log"; exit 1; }
@@ -190,6 +190,22 @@ jobs:
               --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
           done
 
+      # Diagnostics only (the 2 Jan run lost the iPhone device: xcodebuild exit 70, "Unable to find a
+      # device matching the provided destination"). Prints what simctl and xcodebuild each see, and
+      # keeps it in the diag-ios artifact. Never fails the job.
+      - name: Print the simulators and destinations
+        working-directory: apps/apple
+        run: |
+          set +e
+          {
+            echo "== simctl list devices =="
+            xcrun simctl list devices
+            echo
+            echo "== xcodebuild -showdestinations =="
+            xcodebuild -project Maskin.xcodeproj -scheme Maskin -showdestinations
+          } 2>&1 | tee "$DIAG/destinations.txt"
+          exit 0
+
       # Each tour writes PNGs into its own folder (the test runner only sees TEST_RUNNER_ variables).
       # A tour that ends red is not fatal: the tour is best effort and the file check below decides.
       # Order matters: the iPhone settings tour and the iPad tour run first, because the first run
@@ -199,9 +215,10 @@ jobs:
         working-directory: apps/apple
         run: |
           set -uo pipefail
+          set +e
           mkdir -p /tmp/tour-iphone-settings
           TEST_RUNNER_SCREEN_TOUR_DIR=/tmp/tour-iphone-settings xcodebuild -project Maskin.xcodeproj -scheme Maskin \
-            -destination "id=${{ steps.sim.outputs.phone }}" -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.phone }}" -configuration Debug \
             -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO \
             "MASKIN_API_BASE_URL=http://localhost:$PORT" \
             $TEST_CAP -resultBundlePath "$DIAG/iphone-testSettings.xcresult" \
@@ -219,9 +236,10 @@ jobs:
         working-directory: apps/apple
         run: |
           set -uo pipefail
+          set +e
           mkdir -p /tmp/tour-ipad
           TEST_RUNNER_SCREEN_TOUR_DIR=/tmp/tour-ipad xcodebuild -project Maskin.xcodeproj -scheme Maskin \
-            -destination "id=${{ steps.sim.outputs.pad }}" -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.pad }}" -configuration Debug \
             -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO \
             "MASKIN_API_BASE_URL=http://localhost:$PORT" \
             $TEST_CAP -resultBundlePath "$DIAG/ipad-testTour.xcresult" \
@@ -256,9 +274,10 @@ jobs:
         working-directory: apps/apple
         run: |
           set -uo pipefail
+          set +e
           mkdir -p /tmp/tour-iphone
           TEST_RUNNER_SCREEN_TOUR_DIR=/tmp/tour-iphone xcodebuild -project Maskin.xcodeproj -scheme Maskin \
-            -destination "id=${{ steps.sim.outputs.phone }}" -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.phone }}" -configuration Debug \
             -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO \
             "MASKIN_API_BASE_URL=http://localhost:$PORT" \
             $TEST_CAP -resultBundlePath "$DIAG/iphone-testTour.xcresult" \
