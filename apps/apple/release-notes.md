@@ -1,3 +1,9 @@
+# 1.7.2
+
+- The item page now opens with the open question, the Now card (next step, owner, due date) and one Done when row, in the same order as the web.
+- A Running chip with the time sits under the title and opens the watch view, where Stop now lives.
+- Settings, Flows and the Display panels got small layout fixes to match the web.
+
 # 1.7.1
 
 - Chats: a denser list with one row per chat, and a Live button next to dictation in the message box.
