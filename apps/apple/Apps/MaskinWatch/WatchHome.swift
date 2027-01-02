@@ -19,6 +19,11 @@ struct WatchHome: View {
 	/// The earlier chats, and the one opened from them (its own thread, apart from "Watch").
 	@State private var chats: WatchChatsStore?
 	@State private var openedChat: WatchConversationStore?
+	/// The Live conversation that is open, if any.
+	@State private var liveRun: WatchLiveRun?
+	/// The newest answer the last Live conversation took in, so the answer screen it returns to does
+	/// not read it again.
+	@State private var liveAnswerID: String?
 	@State private var listening: WatchListeningStore
 	@State private var page: Page = WatchHome.startingPage
 	@State private var path: [WatchRoute] = []
@@ -44,12 +49,14 @@ struct WatchHome: View {
 		_listening = State(
 			initialValue: WatchListeningStore(
 				transcriber: environment.auth.session == nil ? nil : APIBackendDictation(client: client),
-				makeMicrophone: {
-					// A wrist microphone is quiet: count a lower level as speech than on the iPhone.
-					var options = PhraseSegmenter.Options()
-					options.voiceRMS = 0.006
-					return EnginePhraseMicrophone(options: options)
-				}))
+				makeMicrophone: WatchHome.makeMicrophone))
+	}
+
+	/// A wrist microphone is quiet: count a lower level as speech than on the iPhone.
+	private static func makeMicrophone() -> any PhraseMicrophone {
+		var options = PhraseSegmenter.Options()
+		options.voiceRMS = 0.006
+		return EnginePhraseMicrophone(options: options)
 	}
 
 	/// Design review only: `MASKIN_DEMO_PAGE=flows` opens that page, because a simulator has no
@@ -95,6 +102,11 @@ struct WatchHome: View {
 		}
 		// Back from an earlier chat: stop listening to it, and read the list again (unread, order).
 		.onChange(of: path) { _, next in
+			if !next.contains(.live), let run = liveRun {
+				run.session.end()
+				liveAnswerID = run.session.lastAnswerID
+				liveRun = nil
+			}
 			guard !next.contains(.openedChat), let closing = openedChat else { return }
 			closing.stop()
 			openedChat = nil
@@ -165,13 +177,15 @@ struct WatchHome: View {
 						case .decisions:
 							WatchNeedsYou(store: store, watch: watch, workspaceId: environment.workspaceId)
 						case .conversation:
-							WatchConversationScreen(conversation: conversation)
+							WatchConversationScreen(conversation: conversation, live: { startLive(in: conversation) }, isQuiet: liveOwns)
 						case .openedChat:
-							if let openedChat { WatchConversationScreen(conversation: openedChat) }
+							if let openedChat { WatchConversationScreen(conversation: openedChat, live: { startLive(in: openedChat) }, isQuiet: liveOwns) }
 						case .agentPicker:
 							WatchAgentPicker(chats: chats) { path.append(.newChat($0)) }
 						case .newChat(let agent):
 							WatchNewChatScreen(agent: agent) { startChat(with: agent, asking: $0) }
+						case .live:
+							if let liveRun { WatchLiveScreen(run: liveRun) }
 						case .listening:
 							WatchListeningScreen(listening: listening, ask: ask)
 						}
@@ -208,6 +222,8 @@ struct WatchHome: View {
 							WatchAgentPicker(chats: chats) { path.append(.newChat($0)) }
 						case .newChat(let agent):
 							WatchNewChatScreen(agent: agent) { startChat(with: agent, asking: $0) }
+						case .live:
+							if let liveRun { WatchLiveScreen(run: liveRun) }
 						case .listening:
 							WatchListeningScreen(listening: listening, ask: ask)
 						}
@@ -224,10 +240,30 @@ struct WatchHome: View {
 		.onOpenURL(perform: open)
 	}
 
+	/// Live speaks while it is open, and already spoke its last answer: the answer screen under it
+	/// says nothing for those.
+	private func liveOwns(_ answerID: String) -> Bool {
+		liveRun != nil || answerID == liveAnswerID
+	}
+
 	/// The mic was tapped: listen by itself, and show what is heard.
 	private func listen() {
 		listening.begin()
 		if path.last != .listening { path.append(.listening) }
+	}
+
+	/// Live was tapped on an answer: talk turn by turn in that chat. The mic opens only now, after
+	/// the tap, and every turn goes into the same chat.
+	private func startLive(in chat: WatchConversationStore) {
+		let listening = WatchListeningStore(
+			transcriber: environment.auth.session == nil ? nil : APIBackendDictation(client: environment.client),
+			settle: WatchLive.silenceBeforeSend, maxDuration: WatchLive.longestTurn,
+			makeMicrophone: WatchHome.makeMicrophone)
+		let session = WatchLiveSession(
+			listening: listening, conversation: chat, isMuted: { BriefingSpeaker.outputIsMuted })
+		liveRun = WatchLiveRun(session: session, listening: listening, conversation: chat)
+		path.append(.live)
+		session.start()
 	}
 
 	/// A chat was tapped in the list: show its last answer, with Reply going into the same chat.
