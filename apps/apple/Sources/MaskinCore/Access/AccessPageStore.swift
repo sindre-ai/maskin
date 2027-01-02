@@ -26,6 +26,11 @@ public final class AccessPageStore {
 	/// Held actions, waiting first and then those that settled in the last 7 days, as the server orders them.
 	public private(set) var heldActions: [HeldAction] = []
 
+	/// What the last read of Activity today held, for the agent it names.
+	public private(set) var activity: AgentActivityToday?
+	public private(set) var activityError: String?
+	public private(set) var limitsError: String?
+
 	@ObservationIgnored private let remote: any AccessPageRemote
 
 	public init(remote: any AccessPageRemote) { self.remote = remote }
@@ -132,6 +137,64 @@ public final class AccessPageStore {
 		} catch {
 			actionError = Self.text(error)
 		}
+	}
+
+	/// Activity today of the selected agent. Nil while another agent's is the one held, so a picker
+	/// change never shows the wrong agent's counts.
+	public var selectedActivity: AgentActivityToday? {
+		guard let activity, activity.agentId == selectedAgent?.id else { return nil }
+		return activity
+	}
+
+	/// Reads Activity today of the selected agent. A failed read keeps what the page has for that
+	/// agent and says so. The view calls it only when the flag is on.
+	public func loadActivity() async {
+		guard let agent = selectedAgent else { return }
+		activityError = nil
+		do {
+			let fresh = try await remote.activityToday(agent: agent.id)
+			// The picker moved while this was in flight: that answer is for another agent.
+			guard agent.id == selectedAgent?.id else { return }
+			activity = fresh
+		} catch {
+			guard agent.id == selectedAgent?.id else { return }
+			activityError = Self.activityText(error)
+		}
+	}
+
+	/// The dialog opens clean: an error from an earlier try does not show again.
+	public func clearLimitsError() { limitsError = nil }
+
+	/// Saves the limits of the selected agent. The server answers with the refreshed activity.
+	/// Returns true when it saved. Says so and changes nothing if the server refuses.
+	@discardableResult
+	public func setLimits(_ draft: AgentLimitsDraft) async -> Bool {
+		guard canEdit, let agent = selectedAgent else { return false }
+		limitsError = nil
+		do {
+			let fresh = try await remote.setAgentLimits(agent: agent.id, limits: draft)
+			if agent.id == selectedAgent?.id { activity = fresh }
+			return true
+		} catch {
+			limitsError = Self.text(error)
+			return false
+		}
+	}
+
+	/// Cancel on a call that waits to go out. A call that cannot be cancelled is not sent to the
+	/// server. The lists are read again either way, so a call that already went shows as it is.
+	public func cancelWaiting(_ call: AgentActivityToday.Waiting) async {
+		guard call.canCancel else { return }
+		activityError = nil
+		do {
+			try await remote.cancelHeldAction(id: call.id)
+		} catch {
+			activityError = Self.text(error)
+		}
+		await loadHeldActions()
+		let kept = activityError
+		await loadActivity()
+		if let kept { activityError = kept }
 	}
 
 	public func narrowedBy(_ thing: AccessThing) -> Int {
@@ -338,6 +401,10 @@ public final class AccessPageStore {
 			return changed
 		}
 		snapshot = current
+	}
+
+	static func activityText(_ error: any Error) -> String {
+		(error as? AccessPageError)?.message ?? "Couldn't load today's activity."
 	}
 
 	static func text(_ error: any Error) -> String {

@@ -26,6 +26,12 @@ public protocol AccessPageRemote: Sendable {
 	func cancelHeldAction(id: String) async throws
 	/// `POST /api/held-sends/:id/not-gone`: Mark wrong on an action that went out. A person only.
 	func markHeldActionWrong(id: String) async throws
+	/// `GET /api/access/agents/:id/activity-today`: what one agent did today against its caps and
+	/// what waits to go out. Any member may read it.
+	func activityToday(agent: String) async throws -> AgentActivityToday
+	/// `PUT /api/access/agents/:id/limits`: the send cap, spend cap and cancel window of one agent.
+	/// A person who is an admin or owner only. Answers with the refreshed activity.
+	func setAgentLimits(agent: String, limits: AgentLimitsDraft) async throws -> AgentActivityToday
 	/// `POST /api/access/stop`: stops one agent, or every agent when `agent` is nil. A person only.
 	func stop(agent: String?) async throws
 	/// `POST /api/access/resume`: resumes one agent, or the workspace Stop when `agent` is nil.
@@ -109,6 +115,29 @@ public struct URLSessionAccessPage: AccessPageRemote {
 		let data = try await send(path: "api/held-sends", method: "GET", body: nil)
 		do {
 			return try JSONDecoder().decode(HeldActionsResponse.self, from: data).heldSends
+		} catch {
+			throw AccessPageError("The server's answer could not be read.")
+		}
+	}
+
+	public func activityToday(agent: String) async throws -> AgentActivityToday {
+		let data = try await send(
+			path: "api/access/agents/\(agent)/activity-today", method: "GET", body: nil)
+		return try Self.decodeActivity(data)
+	}
+
+	public func setAgentLimits(agent: String, limits: AgentLimitsDraft) async throws
+		-> AgentActivityToday
+	{
+		let body = try JSONSerialization.data(withJSONObject: limits.body)
+		let data = try await send(
+			path: "api/access/agents/\(agent)/limits", method: "PUT", body: body)
+		return try Self.decodeActivity(data)
+	}
+
+	static func decodeActivity(_ data: Data) throws -> AgentActivityToday {
+		do {
+			return try JSONDecoder().decode(AgentActivityToday.self, from: data)
 		} catch {
 			throw AccessPageError("The server's answer could not be read.")
 		}
