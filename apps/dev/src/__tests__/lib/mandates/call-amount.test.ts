@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { amountOfArgs } from '../../../lib/mandates/call-amount'
+import { amountInKrOfArgs, amountOfArgs } from '../../../lib/mandates/call-amount'
 
 describe('amountOfArgs', () => {
 	it('reads a top-level number or a plain numeric string under a known name', () => {
@@ -24,5 +24,33 @@ describe('amountOfArgs', () => {
 		expect(amountOfArgs({ amount: -5 })).toBeNull()
 		expect(amountOfArgs({ amount: 'lots' })).toBeNull()
 		expect(amountOfArgs({ amount: Number.NaN })).toBeNull()
+	})
+})
+
+describe('amountInKrOfArgs', () => {
+	it('counts a call with no currency as kr', () => {
+		expect(amountInKrOfArgs({ amount: 250 })).toBe(250)
+	})
+
+	it('converts another currency at the fixed rate, rounded up', () => {
+		expect(amountInKrOfArgs({ amount: 100, currency: 'DKK' })).toBe(100)
+		expect(amountInKrOfArgs({ amount: 100, currency: 'eur' })).toBe(750)
+		expect(amountInKrOfArgs({ invoice: { amount: 10.1, currencyCode: 'USD' } })).toBe(71)
+	})
+
+	it('reads a currency named at the top when the amount is one object down', () => {
+		const named = (currency: unknown) => ({ currency: 'EUR', invoice: { amount: 100, currency } })
+		expect(amountInKrOfArgs({ currency: 'EUR', invoice: { amount: 100 } })).toBe(750)
+		expect(amountInKrOfArgs(named('DKK'))).toBe(100)
+		expect(amountInKrOfArgs(named(5))).toBe(1000)
+	})
+
+	it('counts a currency it cannot read at a high rate, never as kr', () => {
+		expect(amountInKrOfArgs({ amount: 100, currency: 'XYZ' })).toBe(1000)
+		expect(amountInKrOfArgs({ amount: 100, currency: 5 })).toBe(1000)
+	})
+
+	it('gives null when there is no amount', () => {
+		expect(amountInKrOfArgs({ currency: 'EUR' })).toBeNull()
 	})
 })

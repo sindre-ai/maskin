@@ -7,7 +7,7 @@ import { type ToolLevel, savesOnlyDraft } from '../integrations/tool-kinds'
 import { logger } from '../logger'
 import { checkPilotHold, holdOutsideFlow } from '../pilot-hold'
 import { batchItemCount } from './batch-items'
-import { amountOfArgs } from './call-amount'
+import { amountInKrOfArgs } from './call-amount'
 import { readsGrants } from './moved-marker'
 import { recordGateDecision } from './record'
 import {
@@ -296,7 +296,7 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 		})
 
 		const items = input.items ?? batchItemCount(input.args)
-		const amount = amountOfArgs(input.args)
+		const amount = amountInKrOfArgs(input.args)
 		// Stop and the other ceilings. A call with no session has no origin and no starter, so only
 		// Stop limits it. A read is never limited.
 		const capability = toolRowKind(provider)
