@@ -91,6 +91,29 @@ describe('loadActivityToday', () => {
 		const cancelled = await loadActivityToday(db, ids)
 		expect(cancelled.waiting).toEqual([])
 	})
+
+	it('keeps a call that went back to Ask in the list, with no Cancel and no arguments', async () => {
+		const s = await setup()
+		const ids = { workspaceId: s.workspace.id, agentId: s.agent.id }
+		const held = await holdToolCall(db, {
+			...ids,
+			integrationId: s.integrationId,
+			toolName: 'send_invoice_email',
+			args: { invoiceGuid: '22222222-2222-4222-8222-222222222222' },
+		})
+		await db
+			.update(heldSends)
+			.set({ status: 'asked', askCause: 'setting_changed', settledAt: new Date(), toolArgs: null })
+			.where(eq(heldSends.id, held.id))
+		const after = await loadActivityToday(db, ids)
+		expect(after.waiting).toHaveLength(1)
+		expect(after.waiting[0]).toMatchObject({
+			id: held.id,
+			cancel: false,
+			status_line: 'Not sent, back to a person',
+			ask_cause: 'setting_changed',
+		})
+	})
 })
 
 describe('the cancel window of one agent', () => {

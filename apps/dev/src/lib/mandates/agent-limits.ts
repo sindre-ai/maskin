@@ -2,7 +2,7 @@ import { type CapabilityTag, dailyCountCap, dailySpendCap } from '@mandat/api'
 import type { Database } from '@maskin/db'
 import { events, agentCaps, heldSends } from '@maskin/db/schema'
 import { DEFAULT_RELEASE_WINDOW_SECONDS, heldSendActions, heldSendStatusLine } from '@maskin/shared'
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm'
+import { and, desc, eq, gte, inArray, or, sql } from 'drizzle-orm'
 import {
 	ACCESS_DAILY_COUNT_ACTION,
 	agentStopKind,
@@ -52,6 +52,8 @@ export interface WaitingLine {
 	release_at: string
 	status_line: string
 	cancel: boolean
+	/** Why a call went back to a person. Set only for a returned call. */
+	ask_cause: string | null
 }
 
 export interface ActivityToday {
@@ -136,7 +138,12 @@ export async function loadActivityToday(
 			and(
 				eq(heldSends.workspaceId, p.workspaceId),
 				eq(heldSends.agentId, p.agentId),
-				inArray(heldSends.status, ['held', 'claimed']),
+				or(
+					inArray(heldSends.status, ['held', 'claimed']),
+					// A delayed call that went back to Ask has no card and no arguments left, so
+					// this list is the only place a person sees that it was not sent.
+					and(eq(heldSends.kind, 'tool_call'), eq(heldSends.status, 'asked')),
+				),
 				gte(heldSends.createdAt, startOfDay),
 			),
 		)
@@ -170,6 +177,7 @@ export async function loadActivityToday(
 				timezone: null,
 			}),
 			cancel: heldSendActions(r.status).cancel,
+			ask_cause: r.status === 'asked' ? (r.askCause ?? null) : null,
 		})),
 		counted: counted.slice(0, MAX_LINES).map((r) => ({
 			at: r.at.toISOString(),
