@@ -1,5 +1,11 @@
 import { CHIEF_ID, OUTREACH_ID, PRIYA_ID } from './actor-ids.mjs'
-import { CONTOSO_ROOM, GESTURE_ROOMS, keyConnected, mustKeepMore } from './must-keep-fixtures.mjs'
+import {
+	CONTOSO_ROOM,
+	GESTURE_ROOMS,
+	itemPageTop,
+	keyConnected,
+	mustKeepMore,
+} from './must-keep-fixtures.mjs'
 import { addPerfRoom, perfOverrides } from './perf-fixtures.mjs'
 
 // Demo data for the design review: the Northwind workspace from the Watch, iPad and TV prototypes.
@@ -312,6 +318,7 @@ const rooms = [
 	{
 		n: 303,
 		title: 'Webinars',
+		topical: true,
 		with: [CHIEF],
 		unread: 0,
 		snippet: 'Signups are at 210 of 600.',
@@ -567,7 +574,12 @@ export function overrides({ method, path, params, query, body, base, item }) {
 	// Session log reader: one finished session with a spread of envelope kinds, newest rows paged
 	// by `before` / `since` the way the real route does.
 	if (method === 'get' && path === '/api/sessions' && query.get('verbose') === 'true') {
-		const wantsOutreach = !query.get('actor_id') || query.get('actor_id') === OUTREACH_AGENT
+		// A chat asks for its own sessions (conversation_id): none of them is running, so every demo chat is at rest
+		// and its composer offers the Live disc. The Agents list and the agent page (no conversation) keep the
+		// one running Outreach session.
+		const wantsOutreach =
+			!query.get('conversation_id') &&
+			(!query.get('actor_id') || query.get('actor_id') === OUTREACH_AGENT)
 		const sessionRow = (over) => ({
 			...item,
 			workspaceId: WORKSPACE_ID,
@@ -805,7 +817,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 			}
 		}
 		const d = decisions.find((x) => x.obj.id === id)
-		if (d) return { body: { ...base, object: d.obj, events } }
+		if (d) return { body: { ...base, object: { ...d.obj, ...itemPageTop(d.obj.id) }, events } }
 		const extra = extraItems.find((x) => x.id === id)
 		if (extra) return { body: { ...base, object: extra, events } }
 		return events.length ? { body: { ...base, events } } : null
@@ -912,6 +924,9 @@ export function overrides({ method, path, params, query, body, base, item }) {
 					updatedAt: ago(r.at),
 					pinned: false,
 					archived: false,
+					// The sample fills this required field with '', which reads as a direct message. A topical chat
+					// has none, so its row shows its subject first and the agent names under it (spec N).
+					...(r.topical ? { directPairKey: null } : {}),
 					unread_count: r.unread,
 					snippet: r.snippet,
 					snippet_actor_id: r.with[0],

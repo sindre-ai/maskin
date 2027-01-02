@@ -11,13 +11,13 @@ struct ForYouDisplaySheet: View {
 	var body: some View {
 		@Bindable var store = store
 		DisplaySheet(canReset: !store.options.isDefaultDisplay, onReset: { store.options.resetDisplay() }) {
-			DisplaySection(title: nil, showsDivider: false) {
+			DisplaySection(showsDivider: false) {
 				DisplayChoice(
 					label: "Cards",
 					options: [(ForYouDisplayOptions.Opening.compact, "Compact"), (.expanded, "Expanded")],
 					selection: $store.options.opening)
 			}
-			DisplaySection(title: "Filters") {
+			DisplaySection() {
 				DisplayChoice(
 					label: "Filter bar",
 					options: [(false, "Hidden"), (true, "Shown")],

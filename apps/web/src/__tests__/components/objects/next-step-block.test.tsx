@@ -91,6 +91,39 @@ describe('continuationLine', () => {
 	})
 })
 
+describe('continuationLine beside a step', () => {
+	it.each([
+		'done',
+		'blocked_on_person',
+		'blocked_on_object',
+		'waiting_with_reason',
+		'nothing_changed',
+	] as const)('hides the stop part for %s', (reason) => {
+		expect(
+			continuationLine(continuation({ last_stop_reason: reason, last_stop_detail: 'x' }), {
+				hasStep: true,
+			}),
+		).toBe('Ran 3 times today.')
+	})
+
+	it.each([
+		['cap_in_a_row', 'reached the limit of runs in a row'],
+		['cap_per_day', 'reached the daily run limit'],
+		['cap_cost', 'reached the daily cost limit'],
+		['paused', 'the agent is paused'],
+	] as const)('keeps the stop part for %s', (reason, phrase) => {
+		expect(continuationLine(continuation({ last_stop_reason: reason }), { hasStep: true })).toBe(
+			`Ran 3 times today. Last stopped: ${phrase}.`,
+		)
+	})
+
+	it('still shows every stop reason when there is no step', () => {
+		expect(continuationLine(continuation({ last_stop_reason: 'done' }), { hasStep: false })).toBe(
+			'Ran 3 times today. Last stopped: nothing left to do.',
+		)
+	})
+})
+
 describe('isNextStepOverdue', () => {
 	it('is true only for an open step past its due time', () => {
 		expect(isNextStepOverdue(step({ due_at: hours(-1) }))).toBe(true)
@@ -121,7 +154,75 @@ describe('NextStepBlock', () => {
 		expect(document.querySelector('[data-next-step]')).toHaveAttribute('data-overdue', 'true')
 	})
 
-	it('says what a blocked step waits on', () => {
+	it('shows a Blocked marker on the owner and due line', () => {
+		render(
+			<NextStepBlock
+				step={step({ status: 'blocked', blocked_on_actor_id: 'human-1' })}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.getByText('Blocked')).toBeInTheDocument()
+		expect(screen.getByText(/Due/)).toBeInTheDocument()
+	})
+
+	it('hides the waiting line when the action already names who it waits on', () => {
+		render(
+			<NextStepBlock
+				step={step({
+					action: 'Waiting for Sebastian to approve the price',
+					status: 'blocked',
+					blocked_on_actor_id: 'human-1',
+				})}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.queryByText(/Waiting on/)).toBeNull()
+		expect(screen.getByText('Blocked')).toBeInTheDocument()
+	})
+
+	it('hides the waiting line for a decision the action already mentions', () => {
+		render(
+			<NextStepBlock
+				step={step({
+					action: 'Waiting for the decision on pricing',
+					status: 'blocked',
+					blocked_on_decision_comment_id: 12,
+				})}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.queryByText(/Waiting on/)).toBeNull()
+		expect(screen.getByText('Blocked')).toBeInTheDocument()
+	})
+
+	it('names what it waits on when the action does not', () => {
+		render(
+			<NextStepBlock
+				step={step({ status: 'blocked', blocked_on_actor_id: 'human-1' })}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.getByText(/Waiting on/)).toHaveTextContent('Waiting on Sebastian')
+	})
+
+	it('keeps the reason and drops the repeated name', () => {
+		render(
+			<NextStepBlock
+				step={step({
+					action: 'Waiting for Sebastian to approve the price',
+					status: 'blocked',
+					blocked_on_actor_id: 'human-1',
+					blocked_reason: 'Which price do we show?',
+				})}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.getByText('Which price do we show?')).toBeInTheDocument()
+		expect(screen.queryByText(/Waiting on/)).toBeNull()
+		expect(screen.getByText('Blocked')).toBeInTheDocument()
+	})
+
+	it('shows name and reason together when the action does not name the blocker', () => {
 		render(
 			<NextStepBlock
 				step={step({
@@ -132,8 +233,8 @@ describe('NextStepBlock', () => {
 				workspaceId="w1"
 			/>,
 		)
-		expect(screen.getByText(/Blocked, waiting on/)).toHaveTextContent(
-			'Blocked, waiting on Sebastian: Which price do we show?',
+		expect(screen.getByText(/Waiting on/)).toHaveTextContent(
+			'Waiting on Sebastian: Which price do we show?',
 		)
 	})
 
@@ -147,16 +248,68 @@ describe('NextStepBlock', () => {
 		expect(screen.getByRole('link', { name: 'Fix the sign-up form' })).toBeInTheDocument()
 	})
 
-	it('shows the continuation line under the step when the task has a decision row', () => {
-		render(<NextStepBlock step={step()} continuation={continuation()} workspaceId="w1" />)
-		expect(document.querySelector('[data-continuation]')).toHaveTextContent(
-			'Ran 3 times today. Last stopped: waiting on Sebastian.',
+	it('keeps the link on the Blocked marker when the action already names the item', () => {
+		render(
+			<NextStepBlock
+				step={step({
+					action: 'Wait for Fix the sign-up form to land',
+					status: 'blocked',
+					blocked_on_object_id: 'o2',
+				})}
+				workspaceId="w1"
+			/>,
 		)
+		expect(screen.queryByText(/Waiting on/)).toBeNull()
+		expect(screen.getByRole('link', { name: 'Blocked' })).toBeInTheDocument()
+	})
+
+	it('shows no Blocked marker on an open step', () => {
+		render(<NextStepBlock step={step()} workspaceId="w1" />)
+		expect(screen.queryByText('Blocked')).toBeNull()
+	})
+
+	it('hides Last stopped under a blocked step', () => {
+		render(
+			<NextStepBlock
+				step={step({ status: 'blocked', blocked_on_decision_comment_id: 7 })}
+				continuation={continuation({ last_stop_reason: 'done', last_stop_detail: null })}
+				workspaceId="w1"
+			/>,
+		)
+		expect(screen.getByText(/Waiting on/)).toBeInTheDocument()
+		expect(document.querySelector('[data-continuation]')).toHaveTextContent(/^Ran 3 times today\.$/)
+		expect(screen.queryByText(/Last stopped/)).toBeNull()
+	})
+
+	it('keeps Last stopped under a step when a limit stopped the agent', () => {
+		render(
+			<NextStepBlock
+				step={step()}
+				continuation={continuation({ last_stop_reason: 'cap_per_day' })}
+				workspaceId="w1"
+			/>,
+		)
+		expect(document.querySelector('[data-continuation]')).toHaveTextContent(
+			'Ran 3 times today. Last stopped: reached the daily run limit.',
+		)
+	})
+
+	it('shows no line under a step when nothing ran and the stop is hidden', () => {
+		render(
+			<NextStepBlock
+				step={step()}
+				continuation={continuation({ sessions_today: 0, last_stop_reason: 'done' })}
+				workspaceId="w1"
+			/>,
+		)
+		expect(document.querySelector('[data-continuation]')).toBeNull()
 	})
 
 	it('shows the line alone when the task has no step left', () => {
 		render(<NextStepBlock step={null} continuation={continuation()} workspaceId="w1" />)
-		expect(document.querySelector('[data-continuation]')).toHaveTextContent('Ran 3 times today.')
+		expect(document.querySelector('[data-continuation]')).toHaveTextContent(
+			'Ran 3 times today. Last stopped: waiting on Sebastian.',
+		)
 		expect(document.querySelector('[data-next-step]')).toBeNull()
 	})
 })

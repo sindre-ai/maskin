@@ -38,7 +38,7 @@ const SelectTrigger = React.forwardRef<
 			// `line-clamp-1` on the children is a default-size affordance: it makes
 			// a long picked value truncate. It sets `display:-webkit-box`, which
 			// would flatten a chip's inline-flex label, so the chip opts out.
-			'flex w-fit items-center justify-between rounded-md ring-offset-background data-[placeholder]:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
+			'flex w-fit items-center justify-between rounded-md ring-offset-background data-[placeholder]:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
 			size === 'pill' && PILL_TRIGGER_CLASS,
 			size === 'chip'
 				? 'gap-1.5 rounded-[7px] border border-transparent px-1.5 py-[3px] text-[11.5px] transition-colors hover:border-border hover:bg-muted/50 data-[state=open]:border-border-strong data-[state=open]:bg-muted/50'

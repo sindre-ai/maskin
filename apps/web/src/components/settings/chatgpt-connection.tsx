@@ -66,9 +66,9 @@ export function ChatGptTabPanel({ mcpUrl }: { mcpUrl: string }) {
 				]}
 			/>
 			<CodeBlock
-				label="Server URL"
+				label="Server address"
 				text={mcpUrl}
-				toastMessage="Server URL copied"
+				toastMessage="Server address copied"
 				onCopy={() => trackEvent('mcp_copy', { tab: 'chatgpt' })}
 			/>
 			<p className="text-xs text-muted-foreground">

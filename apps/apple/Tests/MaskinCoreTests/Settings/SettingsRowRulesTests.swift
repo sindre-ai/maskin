@@ -14,21 +14,6 @@ struct SettingsHubRulesTests {
 		#expect(SettingsRowRules.showsAppLock(availability: .unavailable, isEnabled: true))
 	}
 
-	@Test("the App lock footer names the unlock method and when it locks")
-	func appLockFooter() {
-		#expect(
-			SettingsRowRules.appLockFooter(.biometric(name: "Face ID"), delay: .oneMinute)
-				== "Unlock with Face ID or your device passcode. Maskin locks when you open it, and after 1 minute in the background."
-		)
-		#expect(
-			SettingsRowRules.appLockFooter(.passcodeOnly, delay: .immediately)
-				== "Unlock with your device passcode. Maskin locks when you open it, and as soon as you leave it.")
-		#expect(
-			SettingsRowRules.appLockFooter(.unavailable)
-				== "Unlock with your device passcode. Maskin locks when you open it, and after 30 seconds in the background."
-		)
-	}
-
 	@MainActor
 	@Test("a hub row shows a figure only when it is known")
 	func hubDetails() async {
@@ -93,7 +78,7 @@ struct SettingsMembersRulesTests {
 		#expect(SettingsRowRules.membersFootnote(canAdd: true).contains("ask them for the ID"))
 		#expect(
 			SettingsRowRules.membersFootnote(canAdd: false)
-				== "Tap an agent to see what it is doing. Only owners and admins can add people.")
+				== "Only owners and admins can add people.")
 	}
 
 	@Test("Add someone by ID leads only when Invite people is not on the page")

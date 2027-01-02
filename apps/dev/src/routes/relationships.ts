@@ -24,6 +24,7 @@ import {
 	derivePairEndpointKinds,
 	findEndpointIdsInWorkspace,
 } from '../lib/relationships-endpoint-kind'
+import { systemDbOf } from '../lib/request-scope'
 import { serialize } from '../lib/serialize'
 import { moveToTrash } from '../lib/trash'
 import { reportTypeRuleRefusals, typeRuleRefusalBody } from '../lib/type-rule-refusal'
@@ -90,9 +91,9 @@ app.openapi(createRelationshipRoute, async (c) => {
 
 	const body = c.req.valid('json')
 
-	// Both endpoints must live in the caller's workspace. The table has no
-	// workspace column, so this is the only gate: a foreign id answers 404 before
-	// any row is written or read, and no foreign title can reach the response.
+	// Both endpoints must live in the caller's workspace: a foreign id answers 404 before
+	// any row is written or read, and no foreign title can reach the response. The database
+	// checks it again (a trigger on relationships refuses a link across workspaces).
 	const knownEndpoints = await findEndpointIdsInWorkspace(db, workspaceId, [
 		body.source_id,
 		body.target_id,
@@ -136,6 +137,7 @@ app.openapi(createRelationshipRoute, async (c) => {
 	const insertedRows = await db
 		.insert(relationships)
 		.values({
+			workspaceId,
 			sourceType,
 			sourceId: body.source_id,
 			targetType,
@@ -321,7 +323,10 @@ app.openapi(listRelationshipsRoute, (async (c) => {
 		: [relationships.createdAt]
 
 	const skipOffset = useKeysetSeek(query)
-	const results = await db
+	// The target check above looks for the target in another workspace, which this workspace's own
+	// connection cannot see. The conditions name the workspace themselves, so this runs on the
+	// system connection (the group this route is listed in, OWNER_ROUTES).
+	const results = await systemDbOf(c, db)
 		.select()
 		.from(relationships)
 		.where(conditions.length > 0 ? and(...conditions) : undefined)

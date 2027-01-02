@@ -4,7 +4,7 @@ import MaskinUI
 import SwiftUI
 
 extension View {
-	/// While Settings > Advanced > Preview forces a loading, empty or error state, shows that state
+	/// While Settings > Advanced > Preview (debug and TestFlight builds only) forces a loading, empty or error state, shows that state
 	/// in place of the tab. Without a preview it does nothing: the tab shows its real data.
 	func tabStateOverride(_ tab: ShellTab) -> some View {
 		modifier(TabStateOverride(tab: tab))
@@ -17,7 +17,7 @@ private struct TabStateOverride: ViewModifier {
 
 	func body(content: Content) -> some View {
 		content.overlay {
-			if let preview = StatePreview(rawValue: raw) {
+			if BuildChannel.showsDeveloperSwitches, let preview = StatePreview(rawValue: raw) {
 				Group {
 					switch preview {
 					case .loading:

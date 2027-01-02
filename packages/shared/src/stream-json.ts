@@ -92,8 +92,13 @@ export function parseResultLine(line: string): StreamJsonResult | null {
  * Model names accepted by buildSetModelRequest: provider slugs such as
  * `deepseek/deepseek-v4-flash` or Anthropic ids. Bounded and free of
  * whitespace and quotes because the value is written into the CLI's stdin.
+ *
+ * One optional trailing "[1m]" is allowed: the CLI's init line reports a model
+ * started with the 1M-window marker as e.g. `deepseek/deepseek-v4.1-flash[1m]`,
+ * and switching a session back to that value after a fallback turn must not be
+ * refused as an invalid name.
  */
-export const MODEL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/
+export const MODEL_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}(\[1m\])?$/
 
 /**
  * The stream-json control request that switches the running CLI onto another

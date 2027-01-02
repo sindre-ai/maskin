@@ -134,6 +134,25 @@ export function trackAgentsRosterRendered(p: {
 	trackEvent('agents_roster_rendered', p)
 }
 
+// The work-state popover on an Objects list row (bet work state roll-up). `state` is the work
+// state shown on the row, `object_type` the row's object type. Success measure: popover opens from
+// at least 2 people, and how many go on to open a session from it.
+export function trackWorkStatePopoverOpened(p: { state: string; object_type: string }): void {
+	trackEvent('object_work_state_popover_opened', p)
+}
+
+// Open session clicked inside the work-state popover. `from_popover` is always true; it is there so
+// the same event name can later come from the page banner without a rename.
+export function trackWorkStateOpenSessionClicked(p: { state: string; object_type: string }): void {
+	trackEvent('object_work_state_open_session_clicked', { ...p, from_popover: true })
+}
+
+// Ask for an update clicked on a stalled bet or task banner and the comment was posted. One event per
+// post, with the type of the object. Never the text or the driver's name.
+export function trackAskForUpdateSent(p: { object_type: string }): void {
+	trackEvent('ask_for_update_sent', p)
+}
+
 // A person added a tag to an agent on its page. Counts only: `tag_count_after` is how many tags
 // the agent has now. Never the tag text, because tags are free text and can name customers.
 export function trackAgentTeamTagAdded(p: { tag_count_after: number; source: 'agent_page' }): void {
@@ -1074,6 +1093,15 @@ export function trackObjectsListGroupToggled(p: {
 		expanded: p.expanded,
 		objectType: p.objectType,
 	})
+}
+
+// A work-state chip pressed on the Objects list (work-state-roll-up flag). `state` is the chip's
+// stored value ("progressing" reads Working), or "any" when the filter was cleared.
+export function trackObjectsWorkStateFilterApplied(p: {
+	state: string
+	objectType: string | null
+}): void {
+	trackEvent('objects_work_state_filter_applied', { state: p.state, objectType: p.objectType })
 }
 
 // Board-view arrival, mirroring the List's on-mount event so both surfaces

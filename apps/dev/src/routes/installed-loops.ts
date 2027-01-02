@@ -20,7 +20,6 @@ import {
 	sessions,
 	subscriptions,
 	triggers,
-	workspaceMembers,
 	workspaceSkills,
 	workspaces,
 } from '@maskin/db/schema'
@@ -34,6 +33,7 @@ import {
 	trackLoopUninstalled,
 } from '../lib/analytics/loop-events'
 import { clearRemovedDrivers } from '../lib/clear-removed-drivers'
+import { guardInstalledFlow } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
@@ -82,8 +82,10 @@ import {
 type Env = {
 	Variables: {
 		db: Database
+		// The system connection, set by the workspace scope middleware on the runtime login.
+		systemDb?: Database
 		actorId: string
-		/** Set by authMiddleware: 'agent' for an API key of an agent. */
+		/** From the auth middleware. Only 'human' is a person (see lib/edit-lock.ts). */
 		actorType?: string
 		agentStorage: AgentStorageManager
 		storageProvider: StorageProvider
@@ -761,9 +763,11 @@ app.openapi(updateInstalledLoopRoute, async (c) => {
 	const { id } = c.req.valid('param')
 
 	// By-id route: the workspace comes off the row, so check the caller's role
-	// against it before running anything.
-	const [install] = await db
-		.select({ workspaceId: installedLoops.workspaceId })
+	// against it before running anything. The row is read on the system connection when there
+	// is one: for a caller who is not a member the scoped login sees no row, and the answer
+	// must be the 403 below, not a 404. The role check itself stays on the scoped connection.
+	const [install] = await (c.get('systemDb') ?? db)
+		.select({ workspaceId: installedLoops.workspaceId, objectId: installedLoops.objectId })
 		.from(installedLoops)
 		.where(eq(installedLoops.id, id))
 		.limit(1)
@@ -773,6 +777,15 @@ app.openapi(updateInstalledLoopRoute, async (c) => {
 	if (!(await isWorkspaceWriter(db, actorId, install.workspaceId))) {
 		return c.json(createApiError('FORBIDDEN', 'You are not a member of the install workspace'), 403)
 	}
+
+	// An update rewrites the flow's agents, triggers and skills. An agent cannot do that while the
+	// flow or any of them is locked: a person must.
+	const lock = await guardInstalledFlow(db, {
+		install: { id, objectId: install.objectId },
+		caller: { actorId, actorType: c.get('actorType'), workspaceId: install.workspaceId },
+		operation: 'update',
+	})
+	if (lock.refusal) return c.json(lock.refusal.body as never, lock.refusal.status as never)
 
 	let result: Awaited<ReturnType<LoopVersionPusher['updateInstallNow']>>
 	try {
@@ -938,6 +951,15 @@ app.openapi(uninstallLoopRoute, async (c) => {
 	if (!(await isWorkspaceWriter(db, actorId, install.workspaceId))) {
 		return c.json(createApiError('FORBIDDEN', 'You are not a member of the install workspace'), 403)
 	}
+
+	// An uninstall deletes the flow's agents, triggers and skills, or detaches them. An agent cannot
+	// do that while the flow or any of them is locked, or it could walk around every lock inside it.
+	const lock = await guardInstalledFlow(db, {
+		install: { id, objectId: install.objectId },
+		caller: { actorId, actorType: c.get('actorType'), workspaceId: install.workspaceId },
+		operation: 'delete',
+	})
+	if (lock.refusal) return c.json(lock.refusal.body as never, lock.refusal.status as never)
 
 	// Removing the install deletes its flow object, so an agent's uninstall is checked like any
 	// other delete, before the transaction. Keeping the provisioned items keeps the object.
@@ -1208,8 +1230,18 @@ app.openapi(uninstallLoopRoute, async (c) => {
 				for (const aid of actorIds) {
 					await tx.update(actors).set({ createdBy: null }).where(eq(actors.createdBy, aid))
 				}
-				await tx.delete(workspaceMembers).where(inArray(workspaceMembers.actorId, actorIds))
-				await tx.delete(actors).where(inArray(actors.id, actorIds))
+				// One statement for the memberships and the actors. On the runtime login an actor is
+				// visible only while it is a member of the workspace (migration 0208), so deleting the
+				// memberships first would hide the actors from their own delete: the request would answer
+				// 200 and the agents would stay. Both deletes of one statement see the rows as they were
+				// when it started, and the foreign key from the membership is checked at the end of it.
+				const idList = sql.join(
+					actorIds.map((id) => sql`${id}::uuid`),
+					sql`, `,
+				)
+				await tx.execute(
+					sql`with gone as (delete from workspace_members where actor_id in (${idList})) delete from actors where id in (${idList})`,
+				)
 			}
 
 			removedElements = {

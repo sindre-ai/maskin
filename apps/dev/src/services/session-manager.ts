@@ -140,6 +140,7 @@ import { EU_ONLY_RESERVED_ENV_KEYS, isEuOnlyLlm } from '../lib/eu-only-llm'
 import { recordEvent, writeSpawnedEdge } from '../lib/events/record-event'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { frontendBaseUrl } from '../lib/file-urls'
+import { firstRoutineSkipsCardStep } from '../lib/first-routine-window'
 import { buildAgentGitIdentity } from '../lib/git-identity'
 import { githubBackupOwners, preflightWithBackup } from '../lib/github/backup-install'
 import {
@@ -324,6 +325,7 @@ import {
 } from './container-manager'
 import { heldNotReleased } from './daily-budget-hold'
 import { applyExtensionGuards } from './extension-guard-launch'
+import { recordFirstRoutineResult } from './first-routine-result'
 import { buildGoAheadBlock } from './go-ahead-block'
 import { InteractiveTurnFinalizer } from './interactive-turn-finalizer'
 import { isTriggerStartReason, notifyPlanLimitReached } from './plan-limit-email'
@@ -1282,6 +1284,11 @@ export class SessionManager extends EventEmitter {
 				wsSettings,
 				enterprise,
 				personStarted: config.start_reason === 'person',
+				firstRoutineWindowOpen: await firstRoutineSkipsCardStep(this.db, {
+					workspaceId,
+					wsSettings,
+					triggerId: params.triggerId,
+				}),
 				triggerStarted: isTriggerStartReason(config.start_reason),
 			})
 		}
@@ -3795,6 +3802,11 @@ ${cont.continues_prompt}
 					requested: requestedModel,
 					personStarted:
 						(session.config as Record<string, unknown> | null)?.start_reason === 'person',
+					firstRoutineWindowOpen: await firstRoutineSkipsCardStep(this.db, {
+						workspaceId: session.workspaceId,
+						wsSettings,
+						triggerId: session.triggerId,
+					}),
 					triggerStarted: isTriggerStartReason(
 						(session.config as Record<string, unknown> | null)?.start_reason,
 					),
@@ -5972,6 +5984,12 @@ ${cont.continues_prompt}
 		await this.maybeEmitLoopActiveDay(session.actorId, session.workspaceId).catch((err) => {
 			logger.warn('Failed loop_active_day emit', { sessionId, error: String(err) })
 		})
+
+		// A new outside workspace's first routine: its result becomes a chat and a For You card.
+		// Never throws, and a session with no trigger returns at once.
+		if (status === 'completed' && session.triggerId) {
+			await recordFirstRoutineResult(this.db, sessionId)
+		}
 
 		const llmRoute = (session.config as Record<string, unknown>)?.llm_route
 		if (llmRoute === LLM_ROUTE_MASKIN_PLAN && usage) {

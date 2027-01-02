@@ -33,6 +33,7 @@ export const queryKeys = {
 		boardPrefix: (workspaceId: string) => ['objects', workspaceId, 'board'] as const,
 		detail: (id: string) => ['objects', 'detail', id] as const,
 		graph: (id: string) => ['objects', 'graph', id] as const,
+		sessionActivity: (id: string) => ['objects', 'session-activity', id] as const,
 		references: (id: string) => ['objects', 'references', id] as const,
 	},
 	bets: {
@@ -81,6 +82,14 @@ export const queryKeys = {
 		all: (workspaceId: string) => ['relationships', workspaceId] as const,
 		byObject: (workspaceId: string, objectId: string) =>
 			['relationships', workspaceId, 'object', objectId] as const,
+	},
+	// Changes an agent asked for on a locked agent or trigger, waiting for a person.
+	pendingItemChanges: {
+		all: (workspaceId: string) => ['pending-item-changes', workspaceId] as const,
+		forItem: (workspaceId: string, kind: string, id: string) =>
+			['pending-item-changes', workspaceId, 'item', kind, id] as const,
+		count: (workspaceId: string, kind: string) =>
+			['pending-item-changes', workspaceId, 'count', kind] as const,
 	},
 	triggers: {
 		all: (workspaceId: string) => ['triggers', workspaceId] as const,

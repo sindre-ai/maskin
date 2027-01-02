@@ -8,6 +8,7 @@ import {
 	type SkillAttachSource,
 	trackWorkspaceSkillAttached,
 } from '../lib/analytics/workspace-skill-events'
+import { guardEdit } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent, recordEvents } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
@@ -25,6 +26,9 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		actorType: string
+		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
 	}
 }
 
@@ -97,8 +101,11 @@ app.openapi(listAttachedSkillsRoute, (async (c) => {
 	const callerActorId = c.get('actorId')
 	const { actorId } = c.req.valid('param')
 
-	const [actor] = await db
-		.select({ id: actors.id })
+	// An agent belongs to many workspaces, and on the runtime login the request's db shows it only
+	// when it is a member of the request's workspace. Existence is read on the owner connection;
+	// who may attach what is still decided below from memberships.
+	const [actor] = await (c.get('systemDb') ?? db)
+		.select({ id: actors.id, metadata: actors.metadata })
 		.from(actors)
 		.where(eq(actors.id, actorId))
 		.limit(1)
@@ -199,8 +206,11 @@ app.openapi(attachSkillRoute, (async (c) => {
 	const { actorId } = c.req.valid('param')
 	const { workspaceSkillId } = c.req.valid('json')
 
-	const [actor] = await db
-		.select({ id: actors.id })
+	// An agent belongs to many workspaces, and on the runtime login the request's db shows it only
+	// when it is a member of the request's workspace. Existence is read on the owner connection;
+	// who may attach what is still decided below from memberships.
+	const [actor] = await (c.get('systemDb') ?? db)
+		.select({ id: actors.id, metadata: actors.metadata })
 		.from(actors)
 		.where(eq(actors.id, actorId))
 		.limit(1)
@@ -220,6 +230,15 @@ app.openapi(attachSkillRoute, (async (c) => {
 	if (!(await isWorkspaceWriter(db, callerActorId, skill.workspaceId))) {
 		return c.json(createApiError('FORBIDDEN', "Not a member of the skill's workspace"), 403)
 	}
+
+	const lock = await guardEdit(db, {
+		kind: 'agent',
+		id: actorId,
+		caller: { actorId: callerActorId, actorType: c.get('actorType') },
+		operation: 'skill_attach',
+		entity: { workspaceId: null, metadata: actor.metadata },
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
 
 	if (!(await isWorkspaceMember(db, skill.workspaceId, actorId))) {
 		return c.json(
@@ -345,14 +364,26 @@ app.openapi(attachSkillsBatchRoute, (async (c) => {
 	const { actorId } = c.req.valid('param')
 	const { workspaceSkillIds } = c.req.valid('json')
 
-	const [actor] = await db
-		.select({ id: actors.id })
+	// An agent belongs to many workspaces, and on the runtime login the request's db shows it only
+	// when it is a member of the request's workspace. Existence is read on the owner connection;
+	// who may attach what is still decided below from memberships.
+	const [actor] = await (c.get('systemDb') ?? db)
+		.select({ id: actors.id, metadata: actors.metadata })
 		.from(actors)
 		.where(eq(actors.id, actorId))
 		.limit(1)
 	if (!actor) {
 		return c.json(createApiError('NOT_FOUND', 'Actor not found'), 404)
 	}
+
+	const lock = await guardEdit(db, {
+		kind: 'agent',
+		id: actorId,
+		caller: { actorId: callerActorId, actorType: c.get('actorType') },
+		operation: 'skill_attach',
+		entity: { workspaceId: null, metadata: actor.metadata },
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
 
 	const skills = await db
 		.select()
@@ -554,8 +585,11 @@ app.openapi(detachSkillRoute, (async (c) => {
 	const callerActorId = c.get('actorId')
 	const { actorId, workspaceSkillId } = c.req.valid('param')
 
-	const [actor] = await db
-		.select({ id: actors.id })
+	// An agent belongs to many workspaces, and on the runtime login the request's db shows it only
+	// when it is a member of the request's workspace. Existence is read on the owner connection;
+	// who may attach what is still decided below from memberships.
+	const [actor] = await (c.get('systemDb') ?? db)
+		.select({ id: actors.id, metadata: actors.metadata })
 		.from(actors)
 		.where(eq(actors.id, actorId))
 		.limit(1)
@@ -575,6 +609,15 @@ app.openapi(detachSkillRoute, (async (c) => {
 	if (!(await isWorkspaceWriter(db, callerActorId, skill.workspaceId))) {
 		return c.json(createApiError('FORBIDDEN', "Not a member of the skill's workspace"), 403)
 	}
+
+	const lock = await guardEdit(db, {
+		kind: 'agent',
+		id: actorId,
+		caller: { actorId: callerActorId, actorType: c.get('actorType') },
+		operation: 'skill_detach',
+		entity: { workspaceId: null, metadata: actor.metadata },
+	})
+	if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
 
 	const deleted = await db
 		.delete(agentSkills)

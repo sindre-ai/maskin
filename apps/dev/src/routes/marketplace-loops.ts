@@ -28,6 +28,7 @@ import {
 } from '@maskin/db/schema'
 import { type SQL, and, asc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm'
 import { clearRemovedDrivers } from '../lib/clear-removed-drivers'
+import { guardEdit } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
@@ -54,6 +55,7 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		actorType: string
 		agentStorage: AgentStorageManager
 		sessionManager: SessionManager
 	}
@@ -630,6 +632,16 @@ app.openapi(uninstallItemRoute, (async (c) => {
 	}
 
 	const { entityId } = localEntity
+	// A locked agent or trigger is not removed by an agent, even through its marketplace item.
+	if (type === 'actor' || type === 'trigger') {
+		const lock = await guardEdit(db, {
+			kind: type === 'actor' ? 'agent' : 'trigger',
+			id: entityId,
+			caller: { actorId: c.get('actorId'), actorType: c.get('actorType'), workspaceId },
+			operation: 'delete',
+		})
+		if (lock.refusal) return c.json(lock.refusal.body, lock.refusal.status)
+	}
 	const agentStorage = c.get('agentStorage')
 	// Set only on the skill hard-delete branch below; cleaned up from S3 after
 	// the tx commits (see the post-commit block), mirroring installed-loops.ts.
@@ -778,8 +790,12 @@ app.openapi(uninstallItemRoute, (async (c) => {
 						.set({ createdBy: actorId })
 						.where(eq(integrations.createdBy, entityId))
 					await tx.update(actors).set({ createdBy: null }).where(eq(actors.createdBy, entityId))
-					await tx.delete(workspaceMembers).where(eq(workspaceMembers.actorId, entityId))
-					await tx.delete(actors).where(eq(actors.id, entityId))
+					// One statement for the membership and the actor. On the runtime login an actor is visible
+					// only while it is a member of the workspace (migration 0208), so deleting the membership
+					// first would hide the actor from its own delete and the agent would stay.
+					await tx.execute(
+						sql`with gone as (delete from workspace_members where actor_id = ${entityId}::uuid) delete from actors where id = ${entityId}::uuid`,
+					)
 					break
 				}
 				case 'trigger':

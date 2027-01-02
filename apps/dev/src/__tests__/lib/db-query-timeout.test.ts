@@ -7,6 +7,7 @@ import {
 	createDb,
 	createInFlight,
 	describeInFlight,
+	isConnectionLostError,
 	isRetryableRead,
 	timeQueries,
 } from '@maskin/db'
@@ -505,11 +506,78 @@ describe('timeQueries read retry', () => {
 		expect(inner).toHaveBeenCalledTimes(1)
 	})
 
+	it('sends a select again when its connection was closed or destroyed under it', async () => {
+		for (const code of ['CONNECTION_DESTROYED', 'CONNECTION_CLOSED', 'CONNECTION_ENDED']) {
+			const unsafe = vi.fn(() =>
+				unsafe.mock.calls.length === 1
+					? failingQuery(Object.assign(new Error('write CONNECTION_DESTROYED'), { code }))
+					: fakeQuery(1, ['second']),
+			)
+			const retried = vi.fn()
+			const client = timeQueries({ unsafe }, undefined, {
+				queryTimeoutMs: 50,
+				retryReads: true,
+				onQueryRetry: retried,
+			})
+			await expect(client.unsafe('select 1')).resolves.toEqual(['second'])
+			expect(unsafe).toHaveBeenCalledTimes(2)
+			expect(retried).toHaveBeenCalledTimes(1)
+		}
+	})
+
+	it('does not send a write or a transaction query again when its connection was destroyed', async () => {
+		const lost = () =>
+			failingQuery(
+				Object.assign(new Error('write CONNECTION_DESTROYED'), { code: 'CONNECTION_DESTROYED' }),
+			)
+		const write = vi.fn(lost)
+		const client = timeQueries({ unsafe: write }, undefined, {
+			queryTimeoutMs: 50,
+			retryReads: true,
+		})
+		await expect(client.unsafe('update t set a = 1')).rejects.toThrow('CONNECTION_DESTROYED')
+		expect(write).toHaveBeenCalledTimes(1)
+
+		const inner = vi.fn(lost)
+		const tx = timeQueries(
+			{ begin: async (fn: (tx: unknown) => unknown) => fn({ unsafe: inner }) },
+			undefined,
+			{ queryTimeoutMs: 50, retryReads: true },
+		)
+		await expect(
+			tx.begin(async (t) =>
+				(t as { unsafe: (s: string) => PromiseLike<unknown> }).unsafe('select 1'),
+			),
+		).rejects.toThrow('CONNECTION_DESTROYED')
+		expect(inner).toHaveBeenCalledTimes(1)
+	})
+
+	it('gives up after the second send is also lost', async () => {
+		const unsafe = vi.fn(() =>
+			failingQuery(
+				Object.assign(new Error('write CONNECTION_CLOSED'), { code: 'CONNECTION_CLOSED' }),
+			),
+		)
+		const client = timeQueries({ unsafe }, undefined, { queryTimeoutMs: 50, retryReads: true })
+		await expect(client.unsafe('select 1')).rejects.toThrow('CONNECTION_CLOSED')
+		expect(unsafe).toHaveBeenCalledTimes(2)
+	})
+
 	it('does not send again after an error that is not a timeout', async () => {
 		const unsafe = vi.fn(() => failingQuery(new Error('boom')))
 		const client = timeQueries({ unsafe }, undefined, { queryTimeoutMs: 50, retryReads: true })
 		await expect(client.unsafe('select 1')).rejects.toThrow('boom')
 		expect(unsafe).toHaveBeenCalledTimes(1)
+	})
+})
+
+describe('isConnectionLostError', () => {
+	it('matches the postgres.js codes for a lost connection and nothing else', () => {
+		expect(isConnectionLostError({ code: 'CONNECTION_DESTROYED' })).toBe(true)
+		expect(isConnectionLostError({ code: 'CONNECTION_CLOSED' })).toBe(true)
+		expect(isConnectionLostError({ code: '23505' })).toBe(false)
+		expect(isConnectionLostError(new Error('boom'))).toBe(false)
+		expect(isConnectionLostError(null)).toBe(false)
 	})
 })
 

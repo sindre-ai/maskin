@@ -1,3 +1,10 @@
+# 1.7.1
+
+- Chats: a denser list with one row per chat, and a Live button next to dictation in the message box.
+- Cards are simpler: chat, file and link cards show only the essential rows, and chips use the same colours and icons as the web.
+- Answering a question card that has a recommended option now works, and closed questions show as one row.
+- Chat lists scroll more smoothly.
+
 # 1.7.0
 
 - Siri and Spotlight can find your decisions and tasks.

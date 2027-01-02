@@ -25,11 +25,14 @@ import {
 	ExternalLink,
 	FileText,
 	LayoutDashboard,
+	Lock,
 	MoreHorizontal,
 	Trash2,
+	Unlock,
 } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo } from 'react'
 import { toast } from 'sonner'
+import { useObjectLock } from './object-lock-controls'
 
 type Visibility = 'hide' | 'disable'
 
@@ -91,6 +94,8 @@ export function AuxiliaryActionMenu({
 		}
 	}, [object.is_subscribed, object.id, subscribe, unsubscribe])
 
+	const lock = useObjectLock(object, workspaceId)
+
 	const canArchive = object.type === 'bet' && !!onArchiveRequest && object.status !== 'archived'
 
 	const items = useMemo<MenuItemDef[]>(() => {
@@ -132,6 +137,17 @@ export function AuxiliaryActionMenu({
 				onSelect: onCreateViewRequest,
 			})
 		}
+		if (lock.enabled) {
+			base.push({
+				id: 'lock',
+				label: lock.locked ? 'Unlock' : 'Lock',
+				icon: lock.locked ? Unlock : Lock,
+				...writeBlock,
+				// A save in flight blocks a second tap.
+				...(lock.pending ? { visibility: 'disable' as const } : {}),
+				onSelect: () => lock.setLocked(!lock.locked),
+			})
+		}
 		if (canArchive && onArchiveRequest) {
 			base.push({
 				id: 'archive',
@@ -165,6 +181,10 @@ export function AuxiliaryActionMenu({
 		onCreateViewRequest,
 		canArchive,
 		writeBlock,
+		lock.enabled,
+		lock.locked,
+		lock.pending,
+		lock.setLocked,
 	])
 
 	const visibleItems = items.filter((item) => item.visibility !== 'hide')

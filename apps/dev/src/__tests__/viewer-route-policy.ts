@@ -290,6 +290,11 @@ export const HAND_GATED_ROUTES: OpenRoute[] = [
 		'/api/access/protections/turn-all-on',
 		'person only, checked in the handler: a human admin or owner turns every protection on',
 	],
+	[
+		'POST',
+		'/api/invites/from-result',
+		'viewer invite from a first-routine result, gated on human owner or admin in the handler',
+	],
 	['POST', '/api/integrations/deepdots/mcp', 'MCP endpoint, tools read as the workspace'],
 	['POST', '/api/integrations/icloud/mcp', 'MCP endpoint, tools read as the workspace'],
 	[

@@ -231,3 +231,12 @@ describe('FLOW_ERROR_CATEGORIES', () => {
 		).toBe('missing_model_key')
 	})
 })
+
+describe('product_compliance', () => {
+	it('has the two steps for a draft declaration a person accepts or turns down', () => {
+		expect(FLOW_STEPS.product_compliance).toEqual(['draft_accepted', 'draft_rejected'])
+		expect(isFlowStep('product_compliance', 'draft_accepted')).toBe(true)
+		expect(isFlowStep('product_compliance', 'draft_rejected')).toBe(true)
+		expect(isFlowStep('product_compliance', 'result_opened')).toBe(false)
+	})
+})

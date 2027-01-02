@@ -270,7 +270,7 @@ final class ScreenTourTests: XCTestCase {
 
 		section("display-sheet") {
 			if tap(app.buttons["Display"].firstMatch, "display-sheet") {
-				capture("09-display-sheet", expect: ["Layout", "Sort", "Filter", "Display"])
+				capture("09-display-sheet", expect: ["View", "Sort by", "Group by", "Display"])
 				closeSheet()
 			}
 		}

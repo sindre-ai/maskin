@@ -151,7 +151,7 @@ function buildPanels(mcpUrl: string, apiKey: string, workspaceId: string) {
 				'Add these two headers to every request.',
 			],
 			blocks: [
-				{ label: 'Server URL', text: mcpUrl, holdsKey: false },
+				{ label: 'Server address', text: mcpUrl, holdsKey: false },
 				{
 					label: 'Headers',
 					text: `Authorization: ${headers.Authorization}\nX-Workspace-Id: ${workspaceId}`,
@@ -273,7 +273,9 @@ export function McpConnectionSection({ workspaceId }: { workspaceId: string }) {
 										label={block.label}
 										fileName={block.fileName}
 										text={block.text}
-										toastMessage={block.holdsKey ? 'Copied with your API key' : 'Server URL copied'}
+										toastMessage={
+											block.holdsKey ? 'Copied with your API key' : 'Server address copied'
+										}
 										copyDisabled={block.holdsKey && !hasKey}
 										onCopy={() => trackEvent('mcp_copy', { tab: activeTab })}
 									/>

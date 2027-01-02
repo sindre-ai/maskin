@@ -361,6 +361,12 @@ export const relationships = pgTable(
 		// End date. NULL = open link (every existing row). Closing a link sets it and deletes
 		// nothing; default reads hide closed links (see apps/dev/src/lib/relationship-links.ts).
 		endedAt: timestamp('ended_at', { withTimezone: true }),
+		// The workspace both ends belong to (migrations 0209 to 0212). NOT NULL in the database and
+		// filled by a trigger from the ends when a writer leaves it out, so it is optional on insert
+		// here and writers need not change. The trigger refuses a link whose ends are in another
+		// workspace. No foreign key: edges have none by design. The runtime login's row policy keys
+		// on it.
+		workspaceId: uuid('workspace_id'),
 	},
 	(t) => [
 		// Open links are unique per (source, target, type); a closed link frees the slot so the
@@ -371,6 +377,8 @@ export const relationships = pgTable(
 		// Target-side edge lookups (graph, relationships list, spawned-session lookup); the unique
 		// above leads with source_id. Built CONCURRENTLY in migration 0143.
 		index('relationships_target_type_idx').on(t.targetId, t.type),
+		// Row policy and workspace deletion. Built CONCURRENTLY in migration 0210.
+		index('relationships_workspace_idx').on(t.workspaceId),
 		// S2 · widened to admit `conversation` and `session` endpoint kinds so
 		// the writer hook can persist automatic provenance edges
 		// (conversation→session `spawned`, session→object|file `produced_by`).
@@ -906,6 +914,52 @@ export const accessProtections = pgTable(
 	],
 )
 export type AccessProtection = typeof accessProtections.$inferSelect
+
+/**
+ * A change an agent asked for on a locked item, kept until a person approves or rejects it (bet
+ * "Lock items against agent changes", task "Approve one exact change"). One live proposal per item:
+ * a newer one voids the older one. The payload is the stored request, with tool secrets masked.
+ * Not tied to the item by a foreign key: the item may be an agent, trigger, object or skill, and a
+ * delete of the item must not be blocked by, or lose, its history here.
+ */
+export const pendingItemChanges = pgTable(
+	'pending_item_changes',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		entityType: text('entity_type').$type<'agent' | 'trigger' | 'object' | 'skill'>().notNull(),
+		entityId: text('entity_id').notNull(),
+		operation: text('operation').notNull(),
+		payload: jsonb('payload').notNull(),
+		proposedBy: uuid('proposed_by').references(() => actors.id, { onDelete: 'set null' }),
+		proposedAt: timestamp('proposed_at', { withTimezone: true }).notNull().defaultNow(),
+		contentHash: text('content_hash').notNull(),
+		status: text('status')
+			.$type<'pending' | 'approved' | 'rejected' | 'void'>()
+			.notNull()
+			.default('pending'),
+		resolvedBy: uuid('resolved_by').references(() => actors.id, { onDelete: 'set null' }),
+		resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+	},
+	(t) => [
+		// A newer proposal replaces the older one, which goes void in the same write.
+		uniqueIndex('pending_item_changes_one_pending_uniq')
+			.on(t.entityType, t.entityId)
+			.where(sql`${t.status} = 'pending'`),
+		index('pending_item_changes_workspace_status_idx').on(t.workspaceId, t.status, t.entityType),
+		check(
+			'pending_item_changes_entity_type_enum',
+			sql`${t.entityType} IN ('agent', 'trigger', 'object', 'skill')`,
+		),
+		check(
+			'pending_item_changes_status_enum',
+			sql`${t.status} IN ('pending', 'approved', 'rejected', 'void')`,
+		),
+	],
+)
+export type PendingItemChange = typeof pendingItemChanges.$inferSelect
 
 /**
  * One allowed send that waits for its release time (the undo window). The sweep releases due

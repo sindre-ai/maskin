@@ -40,10 +40,16 @@ public protocol ObjectsRemote: Sendable {
 	/// `continuation` from `GET /api/objects/{id}`: how often the platform started the agent today and
 	/// why it last stopped. Nil when there is nothing to show or it can't be read.
 	func continuation(objectId: String) async -> ObjectContinuation?
+	/// `DELETE /api/objects/{id}/go-ahead`: ends the job's go-ahead.
+	func takeBackGoAhead(objectId: String) async throws
 }
 
 extension ObjectsRemote {
 	public func continuation(objectId: String) async -> ObjectContinuation? { nil }
+
+	public func takeBackGoAhead(objectId: String) async throws {
+		throw ObjectsError("Taking the go-ahead back isn't available.")
+	}
 
 	public func editComment(eventId: Int, content: String) async throws {
 		throw ObjectsError("Editing a comment isn't available.")

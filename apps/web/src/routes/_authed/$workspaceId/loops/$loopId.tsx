@@ -26,6 +26,7 @@ import { TargetsAndOwners } from '@/components/loops/targets-and-owners'
 import { UninstallDialog } from '@/components/loops/uninstall-dialog'
 import { ListView } from '@/components/objects/list/list-view'
 import { ObjectDetailBody } from '@/components/objects/object-detail-body'
+import { ObjectLockControls, useObjectLock } from '@/components/objects/object-lock-controls'
 import { TimelineTab } from '@/components/objects/timeline-tab'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { EditableTitle } from '@/components/shared/editable-title'
@@ -101,10 +102,12 @@ import {
 	ChevronDown,
 	GitFork,
 	LayoutDashboard,
+	Lock,
 	MoreHorizontal,
 	Pause,
 	Play,
 	Trash2,
+	Unlock,
 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -186,6 +189,7 @@ function LoopDetailRoute() {
 		(isLoopError && lastGoodLoop.current?.id === loopId ? lastGoodLoop.current.loop : undefined)
 	const objectQuery = useObject(loopId)
 	const { data: object } = objectQuery
+	const lock = useObjectLock(object, workspaceId)
 	useDocumentTitle(loop?.name)
 	// One event per open of a loop page. Keyed on the id so refetches and
 	// StrictMode's double effect do not repeat it.
@@ -810,6 +814,22 @@ function LoopDetailRoute() {
 											<LayoutDashboard size={14} /> {CREATE_VIEW_LABEL}
 										</DropdownMenuItem>
 									)}
+									{lock.enabled && (
+										<DropdownMenuItem
+											onSelect={() => lock.setLocked(!lock.locked)}
+											disabled={lock.pending || !canWrite}
+										>
+											{lock.locked ? (
+												<>
+													<Unlock size={14} /> Unlock flow
+												</>
+											) : (
+												<>
+													<Lock size={14} /> Lock flow
+												</>
+											)}
+										</DropdownMenuItem>
+									)}
 									<DropdownMenuItem
 										onSelect={togglePause}
 										disabled={updateObject.isPending || !canWrite}
@@ -859,6 +879,7 @@ function LoopDetailRoute() {
 					placeholder="Untitled flow"
 					className="text-[clamp(24px,3vw,33px)]"
 				/>
+				{object && <ObjectLockControls object={object} showBadge />}
 
 				{/* The loop's promise, written the same way an object's document body
 				    is — the description IS the summary now. */}

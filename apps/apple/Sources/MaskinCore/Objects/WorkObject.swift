@@ -23,6 +23,12 @@ public struct WorkObject: Identifiable, Sendable, Equatable, Hashable, Codable {
 	public var hasActiveSession: Bool
 	/// The newest agent session started for this object (`last_session`), nil when none or not readable.
 	public var lastSession: ObjectSession?
+	/// What happens next on the job, when an open or blocked step exists (`next_step`).
+	public var nextStep: ObjectNextStep?
+	/// What will be true when the job is done (`done_when`), when it has a list.
+	public var doneWhen: ObjectDoneWhen?
+	/// A person's go-ahead to keep going on the job (`go_ahead`).
+	public var goAhead: ObjectGoAhead?
 
 	public init(
 		id: String, type: String, title: String? = nil, content: String? = nil, status: String,

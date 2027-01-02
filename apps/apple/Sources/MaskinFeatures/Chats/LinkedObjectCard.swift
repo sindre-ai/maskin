@@ -150,11 +150,7 @@ struct LinkedObjectCard: View {
 	private var topRow: some View {
 		HStack(spacing: MaskinSpace.s5) {
 			tile
-			Text(object.kindLabel.uppercased())
-				.maskinText(.microLabel)
-				.tracking(ChatType.mono11Tracking)
-				.foregroundStyle(MaskinColor.ink4)
-				.lineLimit(1)
+			LinkedEyebrow(text: object.kindLabel)
 			Spacer(minLength: 0)
 			badge
 			// Room for the fold button, which sits above this corner.
@@ -180,20 +176,32 @@ struct LinkedObjectCard: View {
 		}
 	}
 
+	/// The owner row: initials avatar and name, no label, and the Working mark while an agent is on the item.
+	/// Priority and the update time are not on the face.
+	@ViewBuilder
 	private var bottomBlock: some View {
-		VStack(alignment: .leading, spacing: MaskinSpace.s5) {
-			if let priority = object.priority { fact(label: "Priority", value: priority) }
-			Rectangle().fill(MaskinSurface.line).frame(height: 1)
-			footer
+		if stacked {
+			VStack(alignment: .leading, spacing: MaskinSpace.s2) {
+				owner
+				working
+			}
+		} else {
+			HStack(spacing: MaskinSpace.s4) {
+				owner
+				Spacer(minLength: 0)
+				working
+			}
 		}
 	}
 
 	private var tile: some View {
-		Image(systemName: MaskinObjectType.glyph(for: object.type))
+		// The type pair, as the web tile; a type with none keeps the neutral tile.
+		let pair = MaskinObjectType.typePair(for: object.type)
+		return Image(systemName: MaskinObjectType.glyph(for: object.type))
 			.maskinSymbol(MaskinFontSize.t14, weight: .semibold)
-			.foregroundStyle(MaskinColor.ink)
+			.foregroundStyle(pair?.fg ?? MaskinColor.ink)
 			.frame(width: MaskinSpace.s13, height: MaskinSpace.s13)
-			.background(MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
+			.background(pair?.bg ?? MaskinSurface.fill, in: RoundedRectangle(cornerRadius: MaskinRadius.btn, style: .continuous))
 			.accessibilityHidden(true)
 	}
 
@@ -209,45 +217,6 @@ struct LinkedObjectCard: View {
 		.fixedSize(horizontal: true, vertical: false)
 		.accessibilityElement(children: .ignore)
 		.accessibilityLabel("Status \(MaskinStatus.label(for: object.status))")
-	}
-
-	@ViewBuilder
-	private func fact(label: String, value: String) -> some View {
-		let labelText = Text(label).maskinText(.caption).foregroundStyle(MaskinColor.ink5)
-		let valueText = Text(value).maskinText(.caption).foregroundStyle(MaskinColor.ink2).lineLimit(1)
-		if stacked {
-			VStack(alignment: .leading, spacing: MaskinSpace.s1) {
-				labelText
-				valueText
-			}
-		} else {
-			HStack(alignment: .firstTextBaseline, spacing: MaskinSpace.s0) {
-				labelText.frame(width: Self.factLabelWidth, alignment: .leading)
-				valueText
-				Spacer(minLength: 0)
-			}
-		}
-	}
-
-	/// The fixed column the facts' labels sit in.
-	private static let factLabelWidth: CGFloat = 90
-
-	@ViewBuilder
-	private var footer: some View {
-		if stacked {
-			VStack(alignment: .leading, spacing: MaskinSpace.s2) {
-				owner
-				updated
-				working
-			}
-		} else {
-			HStack(spacing: MaskinSpace.s4) {
-				owner
-				Spacer(minLength: 0)
-				updated
-				working
-			}
-		}
 	}
 
 	private var owner: some View {
@@ -271,17 +240,6 @@ struct LinkedObjectCard: View {
 	@ViewBuilder
 	private var working: some View {
 		if object.isWorking { WorkingMark() }
-	}
-
-	@ViewBuilder
-	private var updated: some View {
-		if let date = object.updatedAt {
-			HStack(spacing: MaskinSpace.s1) {
-				Text("Updated")
-				RelativeTime(date, style: .compact)
-			}
-			.maskinText(.caption).foregroundStyle(MaskinColor.ink5).lineLimit(1)
-		}
 	}
 
 	private var foldButton: some View {

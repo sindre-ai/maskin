@@ -52,6 +52,7 @@ import {
 import { findDecisionCardAsker } from '../lib/decision-card-asker'
 import { recordEvent } from '../lib/events/record-event'
 import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
+import { FIRST_ROUTINE_CEILING_CENTS, readFirstRoutineWindow } from '../lib/first-routine-window'
 import { mentionStartsNoRun } from '../lib/flow-handover'
 import {
 	type DrivenOpenObject,
@@ -216,6 +217,7 @@ type CronSkipReason =
 	| 'retry_at_x'
 	| 'workspace_suppressed'
 	| 'idle'
+	| 'first_routine_ceiling'
 	| 'scope_matched_nothing'
 	| 'already_claimed'
 
@@ -1691,18 +1693,44 @@ export class TriggerRunner {
 				)
 				return false
 			})
-			if (idle) {
+			// The first flow of a new outside workspace keeps running while its owner is away, for the
+			// first 14 days and inside a spend ceiling (lib/first-routine-window.ts). Fails closed: if
+			// the window cannot be read, the idle skip stands as before.
+			const window = idle
+				? await readFirstRoutineWindow(this.db, {
+						workspaceId: trigger.workspaceId,
+						triggerId: trigger.id,
+					}).catch((err) => {
+						logger.warn(
+							`Cron trigger '${trigger.name}' first-routine window check failed — idle skip stands: ${String(err)}`,
+						)
+						return 'closed' as const
+					})
+				: 'closed'
+			if (idle && window === 'open') {
 				logger.info(
-					`Cron trigger '${trigger.name}' skipped — no human activity in workspace ${trigger.workspaceId} since its last run`,
+					`Cron trigger '${trigger.name}' runs although workspace ${trigger.workspaceId} is idle — first flow, first 14 days`,
+				)
+			} else if (idle) {
+				const ceiling = window === 'ceiling_reached'
+				logger.info(
+					ceiling
+						? `Cron trigger '${trigger.name}' skipped — first flow reached its spend ceiling in workspace ${trigger.workspaceId}`
+						: `Cron trigger '${trigger.name}' skipped — no human activity in workspace ${trigger.workspaceId} since its last run`,
 				)
 				void trackTriggerSkipped({
 					workspaceId: trigger.workspaceId,
 					triggerId: trigger.id,
 					agentId: trigger.targetActorId,
 					triggerType: trigger.type,
-					reason: 'workspace_idle',
+					reason: ceiling ? 'first_routine_ceiling' : 'workspace_idle',
 				})
-				await this.recordCronSkip(trigger, tick, 'idle')
+				await this.recordCronSkip(
+					trigger,
+					tick,
+					ceiling ? 'first_routine_ceiling' : 'idle',
+					ceiling ? { ceiling_usd_cents: FIRST_ROUTINE_CEILING_CENTS } : {},
+				)
 				return
 			}
 		}

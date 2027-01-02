@@ -20,6 +20,7 @@ final class FakeObjectsRemote: ObjectsRemote, @unchecked Sendable {
 	private var _editedComments: [(eventId: Int, content: String)] = []
 	private var _graphCalls = 0
 	private var _nextEventId = 900
+	private var _takenBack: [String] = []
 	private var _offline = false
 	var delay: Duration = .zero
 
@@ -33,7 +34,7 @@ final class FakeObjectsRemote: ObjectsRemote, @unchecked Sendable {
 	}
 	func setGraph(_ graph: ObjectGraph) { lock.withLock { _graphs[graph.object.id] = graph } }
 	/// Operations named here throw: "list", "graph", "create", "update", "delete", "star", "comment",
-	/// "relationship".
+	/// "relationship", "goAhead".
 	func fail(_ ops: String...) { lock.withLock { _failures = Set(ops) } }
 	func heal() { lock.withLock { _failures = [] } }
 	func goOffline(_ value: Bool) { lock.withLock { _offline = value } }
@@ -47,6 +48,7 @@ final class FakeObjectsRemote: ObjectsRemote, @unchecked Sendable {
 	var updateKeys: [String] { lock.withLock { _updateKeys } }
 	var editedComments: [(eventId: Int, content: String)] { lock.withLock { _editedComments } }
 	var relationshipKeys: [String] { lock.withLock { _relationshipKeys } }
+	var takenBackGoAheads: [String] { lock.withLock { _takenBack } }
 
 	private func check(_ op: String) throws {
 		let (failing, offline) = lock.withLock { (_failures.contains(op), _offline) }
@@ -118,6 +120,11 @@ final class FakeObjectsRemote: ObjectsRemote, @unchecked Sendable {
 	}
 
 	func setStarred(objectId: String, starred: Bool) async throws { try check("star") }
+
+	func takeBackGoAhead(objectId: String) async throws {
+		lock.withLock { _takenBack.append(objectId) }
+		try check("goAhead")
+	}
 
 	func postComment(
 		objectId: String, content: String, mentions: [String], refs: [String],

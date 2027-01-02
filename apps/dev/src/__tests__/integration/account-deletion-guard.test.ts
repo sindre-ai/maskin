@@ -91,6 +91,8 @@ const KEPT: Record<string, string> = {
 		'checker and author are agents; the row holds ids, a content hash and check counts, no message text, and belongs to a kept draft',
 	check_eval_cases:
 		'answered_by is who approved a kept draft; the stored text is a copy of that draft, which account deletion keeps too, attributed to the deleted user',
+	pending_item_changes:
+		'proposed_by and resolved_by are who asked and who tapped (ON DELETE SET NULL); the row stays as the record of what was asked of a kept item and how it ended, attributed to the deleted user',
 	imports: 'import record in a kept workspace',
 	orphan_thread_detections: 'internal detector state keyed on a kept thread',
 	// Agent-side tables: the actor_id is an agent, not the person.

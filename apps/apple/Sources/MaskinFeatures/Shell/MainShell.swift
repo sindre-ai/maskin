@@ -22,7 +22,9 @@ public struct MainShell: View {
 	/// The offline banner's View: what is waiting to send.
 	@State private var showQueue = false
 	/// Settings > Advanced > Preview > Show offline banner: draws the banner without losing the connection.
-	@AppStorage(StatePreview.offlineKey) private var previewOffline = false
+	@AppStorage(StatePreview.offlineKey) private var storedPreviewOffline = false
+	/// The stored switch only counts where the switch is offered, so a stale value never shows in an App Store build.
+	private var previewOffline: Bool { storedPreviewOffline && BuildChannel.showsDeveloperSwitches }
 	@Environment(\.scenePhase) private var scenePhase
 	@Environment(\.openURL) private var openURL
 	/// The workspace signed up through the card step and has no card yet (billing says so). The

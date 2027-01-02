@@ -93,6 +93,9 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Closing a link is not exposed as an MCP tool yet, so a mat_ token does not get it in v1.
 	'POST /api/relationships/:id/close',
 
+	// Feeds the structured Timeline rows in the web app. Not called by any MCP tool, so not offered to a mat_ token in v1.
+	'GET /api/objects/:id/session-activity',
+
 	// Not called by any MCP tool, so not offered to a mat_ token in v1. Rehearsal is a person's
 	// switch and verdict, and a delegated model credential must not read or judge its own run.
 	'GET /api/rehearsal/summary',
@@ -331,6 +334,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'DELETE /api/receipt-intake/:loopId/keys/:keyId',
 
 	// Billing is account-level.
+	'POST /api/billing/ask-owner',
 	'POST /api/billing/cancel',
 	'POST /api/billing/checkout',
 	'POST /api/billing/credits/checkout',
@@ -346,6 +350,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Create a workspace, change settings, or change who is in a workspace and with what role.
 	'GET /api/invites',
 	'POST /api/invites',
+	'POST /api/invites/from-result',
 	'DELETE /api/invites/:id',
 	'POST /api/invites/:id/resend',
 	'POST /api/workspaces',
@@ -524,12 +529,18 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/held-sends',
 	'GET /api/held-sends/digest',
 	'POST /api/held-sends/:id/put-back',
+	// A person's yes to a change an agent asked for on a locked item: never from a connector token.
+	'GET /api/pending-item-changes',
+	'GET /api/pending-item-changes/count',
+	'POST /api/pending-item-changes/:id/approve',
+	'POST /api/pending-item-changes/:id/reject',
 	'POST /api/live-activities/follows',
 	'POST /api/live-activities/tokens',
 	'POST /api/objects/:id/approval',
 	'POST /api/objects/:id/chat-approval',
 	'POST /api/objects/:id/check-result',
 	'PUT /api/actors/:id/checker-role',
+	'PUT /api/actors/:id/work-role',
 	'POST /api/objects/:id/chat-rejection',
 	'POST /api/objects/:id/done-when/skip',
 	'PATCH /api/objects/:id/done-when/lines/:lineId',

@@ -20,6 +20,7 @@ const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
 export const CONTOSO_ROOM = {
 	n: 304,
 	title: 'Contoso renewal',
+	topical: true,
 	with: [CHIEF.id],
 	unread: 0,
 	snippet: 'Draft the counter offer for Contoso.',
@@ -28,13 +29,14 @@ export const CONTOSO_ROOM = {
 	at: 2 * DAY + 30,
 }
 
-// Two chats for the Chats list gestures (MK-23 to MK-25). Two agents each, so the row reads their names; the
-// tests find the row by its preview line (the title is not on screen). Old enough to sort below the other chats.
+// Two chats for the Chats list gestures (MK-23 to MK-25). Topical chats with two agents each, so the row leads with
+// the subject and the agent names sit under it; the tests find the row by its subject (a row has no preview line). Old enough to sort below the other chats.
 // The second one stopped, as the real list sends it (`error` with a reason and the person's last message id), which offers the Retry swipe.
 export const GESTURE_ROOMS = [
 	{
 		n: 305,
 		title: 'Gesture check',
+		topical: true,
 		with: [OUTREACH_ID, CHIEF_ID],
 		unread: 1,
 		snippet: 'Nothing to do here, swipe me.',
@@ -44,6 +46,7 @@ export const GESTURE_ROOMS = [
 	{
 		n: 306,
 		title: 'Stalled run',
+		topical: true,
 		with: [OUTREACH_ID, CHIEF_ID],
 		unread: 0,
 		snippet: 'Working on the Contoso counter offer.',
@@ -122,11 +125,81 @@ function timeline() {
 	}))
 }
 
+// MK-29: the Q4 webinar bet (object 101) shows the top of an item page: a next step, a Done when row and a
+// go-ahead. Taking the go-ahead back (DELETE) ends it for the rest of the run.
+const WEBINAR_ID = uuid(101)
+let goAheadTakenBack = false
+
+/** The fields of the item page top for the Q4 webinar bet; `{}` for any other object. */
+export function itemPageTop(objectId) {
+	if (objectId !== WEBINAR_ID) return {}
+	const created = ago(DAY)
+	return {
+		next_step: {
+			id: uuid(8101),
+			object_id: WEBINAR_ID,
+			action: 'Send the speaker brief',
+			owner_id: CHIEF.id,
+			due_at: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
+			status: 'open',
+			blocked_on_object_id: null,
+			blocked_on_actor_id: null,
+			blocked_on_decision_comment_id: null,
+			blocked_reason: null,
+			evidence: null,
+			wake_count: 0,
+			created_by: CHIEF.id,
+			created_at: created,
+			updated_at: created,
+			closed_at: null,
+		},
+		done_when: {
+			object_id: WEBINAR_ID,
+			status: 'approved',
+			version: 1,
+			approved_by: ME.id,
+			approved_by_name: ME.name,
+			approved_at: created,
+			lines: [0, 1].map((i) => ({
+				id: uuid(8110 + i),
+				position: i,
+				text: i === 0 ? 'The speaker is booked' : 'Signups reach 600',
+				checked_by: 'person',
+				needs_yes: false,
+				reading: null,
+				comparison: null,
+				state: i === 0 ? 'true' : 'false',
+				state_set_at: null,
+			})),
+			true_count: 1,
+			total: 2,
+		},
+		go_ahead: goAheadTakenBack
+			? null
+			: {
+					id: uuid(8120),
+					object_id: WEBINAR_ID,
+					granted_by: ME.id,
+					granted_by_name: ME.name,
+					via: 'chat',
+					message_id: null,
+					granted_at: created,
+				},
+	}
+}
+
 /**
  * Answers the routes the must-keep rows MK-10 and up need, or returns null. Called before the
  * rest of `overrides`, which skips everything but GET and POST.
  */
 export function mustKeepMore({ method, path, query, body, item }) {
+	// Take a go-ahead back (MK-29).
+	const goAhead = path.match(/^\/api\/objects\/([^/]+)\/go-ahead$/)
+	if (method === 'delete' && goAhead?.[1] === WEBINAR_ID) {
+		goAheadTakenBack = true
+		return { body: {} }
+	}
+
 	if (method === 'get' && path === '/api/conversations/threads') {
 		return {
 			body: {
