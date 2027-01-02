@@ -838,6 +838,8 @@ export const accessStops = pgTable(
 		stoppedAt: timestamp('stopped_at', { withTimezone: true }).notNull().defaultNow(),
 		resumedBy: uuid('resumed_by').references(() => actors.id, { onDelete: 'set null' }),
 		resumedAt: timestamp('resumed_at', { withTimezone: true }),
+		// Why it paused, in words a person reads ("Paused after 14 sends"). Null for a person's own press.
+		reason: text('reason'),
 	},
 	(t) => [
 		// One live stop per agent (or per workspace): a second press finds the first.

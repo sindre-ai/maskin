@@ -166,14 +166,15 @@ export async function standsOnUseCaseGrant(
 }
 
 /**
- * Whether this agent, or the whole workspace, is stopped right now. Read on every call. A stop of
- * the whole workspace stops its agents only: a person's own calls are not stopped.
+ * Which stop holds this agent right now: its own Pause ('agent'), the Stop of the whole workspace
+ * ('workspace'), or none. Its own Pause wins when both are on. A stop of the whole workspace stops
+ * its agents only: a person's own calls are not stopped.
  */
-export async function isAgentStopped(
+export async function agentStopKind(
 	db: Database,
 	workspaceId: string,
 	agentId: string,
-): Promise<boolean> {
+): Promise<'agent' | 'workspace' | null> {
 	const [own] = await db
 		.select({ id: accessStops.id })
 		.from(accessStops)
@@ -185,7 +186,7 @@ export async function isAgentStopped(
 			),
 		)
 		.limit(1)
-	if (own) return true
+	if (own) return 'agent'
 	const [all] = await db
 		.select({ id: accessStops.id })
 		.from(accessStops)
@@ -197,19 +198,38 @@ export async function isAgentStopped(
 			),
 		)
 		.limit(1)
-	if (!all) return false
+	if (!all) return null
 	const [actor] = await db
 		.select({ type: actors.type })
 		.from(actors)
 		.where(eq(actors.id, agentId))
 		.limit(1)
-	return actor?.type === 'agent'
+	return actor?.type === 'agent' ? 'workspace' : null
 }
 
-/** The new row of a stop, or the live one when the agent is already stopped. */
+/** Whether this agent, or the whole workspace, is stopped right now. Read on every call. */
+export async function isAgentStopped(
+	db: Database,
+	workspaceId: string,
+	agentId: string,
+): Promise<boolean> {
+	return (await agentStopKind(db, workspaceId, agentId)) !== null
+}
+
+/**
+ * The new row of a stop, or the live one when the agent is already stopped. A person's Pause and an
+ * automatic pause are this one state: a person's press has stoppedBy and no reason, an automatic
+ * pause (the caps task) has a reason and no person.
+ */
 export async function stopAgent(
 	db: Database,
-	params: { workspaceId: string; agentId: string | null; stoppedBy: string },
+	params: {
+		workspaceId: string
+		agentId: string | null
+		stoppedBy: string | null
+		/** Why it paused, in words a person reads. Left out for a person's own press. */
+		reason?: string | null
+	},
 ): Promise<{ stopId: string; alreadyStopped: boolean }> {
 	return db.transaction(async (tx) => {
 		const [live] = await tx
@@ -230,16 +250,25 @@ export async function stopAgent(
 				workspaceId: params.workspaceId,
 				agentId: params.agentId,
 				stoppedBy: params.stoppedBy,
+				reason: params.reason ?? null,
 			})
 			.returning({ id: accessStops.id })
 		if (!row) throw new Error('stop insert returned no row')
+		const eventActor = params.stoppedBy ?? params.agentId
+		if (!eventActor) throw new Error('a pause of the whole workspace needs a person')
+		// The record of who paused and why. An automatic pause has no person: the agent it paused
+		// stands as the actor, so the line still has an owner.
 		await recordEventReturning(tx, {
 			workspaceId: params.workspaceId,
-			actorId: params.stoppedBy,
+			actorId: eventActor,
 			action: ACCESS_STOP_ACTION,
 			entityType: params.agentId ? 'actor' : 'workspace',
 			entityId: params.agentId ?? params.workspaceId,
-			data: { stop_id: row.id, scope: params.agentId ? 'agent' : 'workspace' },
+			data: {
+				stop_id: row.id,
+				scope: params.agentId ? 'agent' : 'workspace',
+				...(params.reason ? { reason: params.reason } : {}),
+			},
 		})
 		return { stopId: row.id, alreadyStopped: false }
 	})
@@ -720,6 +749,8 @@ export async function protectionsFor(
 		tag: CapabilityTag
 		rung: CapabilityGrantRung
 		items?: number
+		/** The call only saves a draft. An agent's own Pause lets it through, the workspace Stop does not. */
+		draft?: boolean
 		/** kr the call moves, read from its own arguments (call-amount.ts). */
 		amount?: number | null
 		door: AccessDoor
@@ -733,7 +764,8 @@ export async function protectionsFor(
 		capabilities: p.grantCapabilities ?? [p.capability],
 	})
 	const modes = fromFirstCall ? allProtectionsOn() : switches
-	const stopped = await isAgentStopped(db, p.workspaceId, p.agentId)
+	const stopKind = await agentStopKind(db, p.workspaceId, p.agentId)
+	const stopped = stopKind !== null
 	const origin = p.sessionId
 		? await resolveSessionOrigin(db, p.sessionId)
 		: { outsideContent: false, starterSessionId: null, kind: 'person' as const }
@@ -765,6 +797,8 @@ export async function protectionsFor(
 			tag: p.tag,
 			rung: p.rung,
 			stopped,
+			// Only an agent's own Pause lets a draft through. The Stop of the whole workspace holds all.
+			draft: p.draft && stopKind === 'agent',
 			outsideContent: origin.outsideContent,
 			starterRung,
 			countToday: today,

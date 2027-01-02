@@ -27,7 +27,13 @@ import {
 import { stopGuard } from '../../lib/mandates/stop-guard'
 import { recordToolEnding } from '../../lib/mandates/tool-outcome'
 import { resolveObjectWriteRung } from '../../lib/object-write-rung'
-import { buildSession, insertActor, insertTrigger, insertWorkspace } from '../factories'
+import {
+	buildSession,
+	insertActor,
+	insertObject,
+	insertTrigger,
+	insertWorkspace,
+} from '../factories'
 import { db, getTestActorId } from './global-setup'
 
 async function setup() {
@@ -95,7 +101,7 @@ describe('stop and resume', () => {
 		})
 		const refused = await writeCall(s, session.id)
 		expect(refused.answer).toBe('refuse')
-		expect(refused.answer === 'refuse' && refused.text).toContain('stopped')
+		expect(refused.answer === 'refuse' && refused.text).toContain('paused')
 		// With no session (a person's own call through the agent) a stop still holds.
 		expect((await writeCall(s, null)).answer).toBe('refuse')
 
@@ -123,6 +129,118 @@ describe('stop and resume', () => {
 		expect(again.stopId).toBe(first.stopId)
 		const [row] = await db.select().from(accessStops).where(eq(accessStops.id, first.stopId))
 		expect(row).toMatchObject({ stoppedBy: getTestActorId(), resumedAt: null })
+	})
+
+	it('keeps the reason of an automatic pause, with no person on it', async () => {
+		const s = await setup()
+		const paused = await stopAgent(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			stoppedBy: null,
+			reason: 'Paused after 14 sends',
+		})
+		const [row] = await db.select().from(accessStops).where(eq(accessStops.id, paused.stopId))
+		expect(row).toMatchObject({ stoppedBy: null, reason: 'Paused after 14 sends', resumedAt: null })
+		expect(await isAgentStopped(db as Database, s.ws.id, s.agent.id)).toBe(true)
+		// A person's own press leaves the reason empty.
+		const other = await insertActor(db, { type: 'agent' })
+		const own = await stopAgent(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: other.id,
+			stoppedBy: getTestActorId(),
+		})
+		const [ownRow] = await db.select().from(accessStops).where(eq(accessStops.id, own.stopId))
+		expect(ownRow?.reason).toBeNull()
+	})
+
+	it('lets a paused agent save a draft tool call, and still refuses a send', async () => {
+		const s = await setup()
+		const session = await insertSession(s)
+		await stopAgent(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			stoppedBy: getTestActorId(),
+		})
+		const gmail = (name: string) =>
+			resolveToolAccess({
+				db: db as Database,
+				workspaceId: s.ws.id,
+				actorId: s.agent.id,
+				integrationId: null,
+				provider: 'gmail',
+				providerLabel: 'Gmail',
+				tool: `gmail__${name}`,
+				name,
+				args: { to: 'a@example.com', subject: 'Hi', body: 'Hello' },
+				access: 'read_write',
+				sessionId: session.id,
+				door: 'gateway',
+			})
+		expect((await gmail('create_draft')).answer).toBe('allow')
+		expect((await gmail('send_message')).answer).not.toBe('allow')
+		// A call with no session (a person chatting as the agent) gets the same answers.
+		const noSession = (name: string) =>
+			resolveToolAccess({
+				db: db as Database,
+				workspaceId: s.ws.id,
+				actorId: s.agent.id,
+				integrationId: null,
+				provider: 'gmail',
+				providerLabel: 'Gmail',
+				tool: `gmail__${name}`,
+				name,
+				args: {},
+				access: 'read_write',
+				sessionId: null,
+				door: 'gateway',
+			})
+		expect((await noSession('create_draft')).answer).toBe('allow')
+		expect((await noSession('send_message')).answer).toBe('refuse')
+	})
+
+	it('refuses a paused agent on Slack and LinkedIn sends, which are not save-only', async () => {
+		const s = await setup()
+		const session = await insertSession(s)
+		await stopAgent(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			stoppedBy: getTestActorId(),
+		})
+		const call = (provider: string, name: string, sessionId: string | null) =>
+			resolveToolAccess({
+				db: db as Database,
+				workspaceId: s.ws.id,
+				actorId: s.agent.id,
+				integrationId: null,
+				provider,
+				providerLabel: provider,
+				tool: `${provider}__${name}`,
+				name,
+				args: {},
+				access: 'read_write',
+				sessionId,
+				door: 'gateway',
+			})
+		for (const [provider, name] of [
+			['slack', 'slack_send_message'],
+			['slack', 'slack_update_message'],
+			['linkedin-unipile', 'publish_post'],
+			['linkedin-unipile', 'send_message'],
+			['linkedin-unipile', 'comment_on_post'],
+			['linkedin-unipile', 'send_connection_request'],
+			['numina', 'create_invoice'],
+			['resend', 'create-contact'],
+		] as const) {
+			expect((await call(provider, name, session.id)).answer, `${provider} ${name}`).not.toBe(
+				'allow',
+			)
+			expect((await call(provider, name, null)).answer, `${provider} ${name} no session`).toBe(
+				'refuse',
+			)
+		}
+		// The save-only tools still pass.
+		expect((await call('resend', 'create-inbox-draft', session.id)).answer).toBe('allow')
+		expect((await call('numina', 'create_draft', null)).answer).toBe('allow')
 	})
 
 	it('a stop of the whole workspace stops its agents and not a person', async () => {
@@ -186,6 +304,145 @@ describe('stop and resume', () => {
 		expect((await call('GET', '/api/objects', s.agent.id, 'agent')).status).toBe(200)
 		expect((await call('POST', '/api/sessions/abc/complete', s.agent.id, 'agent')).status).toBe(200)
 		expect((await call('POST', '/api/objects', getTestActorId(), 'human')).status).toBe(200)
+	})
+
+	it('lets a paused agent save a draft at the API and refuses every other object write', async () => {
+		const s = await setup()
+		await stopAgent(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: s.agent.id,
+			stoppedBy: getTestActorId(),
+		})
+		const draft = await insertObject(db as Database, s.ws.id, s.agent.id, {
+			type: 'task',
+			metadata: { kind: 'email', to: 'a@example.com' },
+		})
+		const plain = await insertObject(db as Database, s.ws.id, s.agent.id, {
+			type: 'task',
+			metadata: {},
+		})
+		const app = new Hono<{ Variables: { actorId: string; actorType: string } }>()
+		app.use('*', async (c, next) => {
+			c.set('actorId', s.agent.id)
+			c.set('actorType', 'agent')
+			await next()
+		})
+		app.use('/api/*', stopGuard(db as Database))
+		app.all('/api/*', (c) => c.json({ ok: true }))
+		const send = (method: string, path: string, body: unknown) =>
+			app.request(path, {
+				method,
+				headers: { 'x-workspace-id': s.ws.id, 'content-type': 'application/json' },
+				body: JSON.stringify(body),
+			})
+		// A new draft: a send kind on the object, no status and no driver.
+		expect(
+			(await send('POST', '/api/objects', { type: 'task', metadata: { kind: 'email' } })).status,
+		).toBe(200)
+		// A status or a driver on a new draft could wake another agent: refused.
+		expect(
+			(
+				await send('POST', '/api/objects', {
+					type: 'task',
+					status: 'todo',
+					driver: s.agent.id,
+					metadata: { kind: 'email' },
+				})
+			).status,
+		).toBe(403)
+		expect(
+			(
+				await send('POST', '/api/objects', {
+					type: 'task',
+					status: 'todo',
+					metadata: { kind: 'email' },
+				})
+			).status,
+		).toBe(403)
+		expect(
+			(
+				await send('POST', '/api/objects', {
+					type: 'task',
+					driver: s.agent.id,
+					metadata: { kind: 'email' },
+				})
+			).status,
+		).toBe(403)
+		// A new object of any other kind, or with an unknown kind.
+		expect((await send('POST', '/api/objects', { type: 'task', status: 'backlog' })).status).toBe(
+			403,
+		)
+		expect(
+			(
+				await send('POST', '/api/objects', {
+					type: 'task',
+					metadata: { kind: 'note' },
+				})
+			).status,
+		).toBe(403)
+		// Editing the text of a draft. Moving it on, or editing a plain object, is refused.
+		expect((await send('PATCH', `/api/objects/${draft?.id}`, { content: 'New text' })).status).toBe(
+			200,
+		)
+		expect((await send('PATCH', `/api/objects/${draft?.id}`, { status: 'done' })).status).toBe(403)
+		expect((await send('PATCH', `/api/objects/${plain?.id}`, { content: 'New text' })).status).toBe(
+			403,
+		)
+		// A comment, a file and an edge are not drafts.
+		expect((await send('POST', '/api/comments', { content: 'hi' })).status).toBe(403)
+	})
+
+	it('holds drafts too when the whole workspace is stopped', async () => {
+		const s = await setup()
+		await stopAgent(db as Database, {
+			workspaceId: s.ws.id,
+			agentId: null,
+			stoppedBy: getTestActorId(),
+		})
+		const session = await insertSession(s)
+		const draft = await insertObject(db as Database, s.ws.id, s.agent.id, {
+			type: 'task',
+			metadata: { kind: 'email', to: 'a@example.com' },
+		})
+		// At the API: a new draft and an edit of a draft are both refused.
+		const app = new Hono<{ Variables: { actorId: string; actorType: string } }>()
+		app.use('*', async (c, next) => {
+			c.set('actorId', s.agent.id)
+			c.set('actorType', 'agent')
+			await next()
+		})
+		app.use('/api/*', stopGuard(db as Database))
+		app.all('/api/*', (c) => c.json({ ok: true }))
+		const send = (method: string, path: string, body: unknown) =>
+			app.request(path, {
+				method,
+				headers: { 'x-workspace-id': s.ws.id, 'content-type': 'application/json' },
+				body: JSON.stringify(body),
+			})
+		expect(
+			(await send('POST', '/api/objects', { type: 'task', metadata: { kind: 'email' } })).status,
+		).toBe(403)
+		expect((await send('PATCH', `/api/objects/${draft?.id}`, { content: 'New text' })).status).toBe(
+			403,
+		)
+		// At the tool door, with and without a session: a draft tool is refused.
+		const gmailDraft = (sessionId: string | null) =>
+			resolveToolAccess({
+				db: db as Database,
+				workspaceId: s.ws.id,
+				actorId: s.agent.id,
+				integrationId: null,
+				provider: 'gmail',
+				providerLabel: 'Gmail',
+				tool: 'gmail__create_draft',
+				name: 'create_draft',
+				args: { to: 'a@example.com', subject: 'Hi', body: 'Hello' },
+				access: 'read_write',
+				sessionId,
+				door: 'gateway',
+			})
+		expect((await gmailDraft(session.id)).answer).not.toBe('allow')
+		expect((await gmailDraft(null)).answer).toBe('refuse')
 	})
 })
 

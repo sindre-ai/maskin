@@ -20,7 +20,7 @@ type Env = {
 const app = new Hono<Env>()
 
 const STOPPED_MESSAGE =
-	'A person stopped this agent, so nothing it does outside the workspace goes out. Nothing was done. Do not try another way. A person can resume it from the access page.'
+	'This agent is paused, so nothing it does outside the workspace goes out. Nothing was done. Do not try another way. A person can resume it from the access page.'
 
 const checkSchema = z.object({
 	tool: z.string().min(1).max(200),

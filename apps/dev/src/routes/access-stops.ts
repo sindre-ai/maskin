@@ -29,10 +29,14 @@ type Env = {
 }
 
 /**
- * Stop and Resume, and the switches of the new protections. Person only: an agent can neither
- * stop another agent nor switch a protection off. Stop leaves every grant as it is, so Resume
- * restores the earlier rungs; it also stops the agent's running sessions through the existing
- * stop-session path.
+ * Pause and Resume of one agent, Stop and Resume of the whole workspace, and the switches of the new
+ * protections. Person only: an agent can neither pause another agent nor switch a protection off.
+ * Neither changes a grant, so Resume restores the earlier rungs. A Pause of one agent holds what
+ * leaves the company or changes things, and the agent keeps running and reading: its sessions are
+ * not stopped, and it still uses tokens. A Stop of the whole workspace also stops every running
+ * session through the existing stop-session path, as it was built.
+ *
+ * Not the agent Pause of a chat or a run (routes/sessions.ts), which stops the agent from running.
  */
 const app = new Hono<Env>()
 
@@ -73,11 +77,12 @@ app.post('/stop', async (c) => {
 		agentId,
 		stoppedBy: who.actorId,
 	})
-	// Running sessions of the stopped agents stop through the existing stop-session path. A session
+	// Only the Stop of the whole workspace stops running sessions, through the existing stop-session
+	// path. A Pause of one agent leaves its sessions running: they are held, not ended. A session
 	// that cannot be stopped is named, not hidden: the stop itself already holds every write.
 	const sessionManager = c.get('sessionManager')
 	const failed: string[] = []
-	if (sessionManager) {
+	if (sessionManager && agentId === null) {
 		const running = await who.db
 			.select({ id: sessions.id })
 			.from(sessions)
@@ -85,7 +90,6 @@ app.post('/stop', async (c) => {
 				and(
 					eq(sessions.workspaceId, who.workspaceId),
 					inArray(sessions.status, ['pending', 'starting', 'running']),
-					...(agentId ? [eq(sessions.actorId, agentId)] : []),
 				),
 			)
 		for (const s of running) {

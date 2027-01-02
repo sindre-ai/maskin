@@ -91,17 +91,17 @@ describe('MandatPage', () => {
 		}
 	})
 
-	describe('Stop and Resume', () => {
+	describe('Pause, Stop and Resume', () => {
 		const stopped = (stops: MandatSnapshot['stops']): MandatSnapshot => ({ ...data, stops })
 		const handlers = () => ({
 			onStop: vi.fn().mockResolvedValue({ ok: true }),
 			onResume: vi.fn().mockResolvedValue({ ok: true }),
 		})
 
-		it('stops one agent and the whole workspace with one press each', async () => {
+		it('pauses one agent and stops the whole workspace with one press each', async () => {
 			const h = handlers()
 			render(<MandatPage data={data} strings={ACCESS_STRINGS} onRungChange={vi.fn()} {...h} />)
-			fireEvent.click(screen.getByRole('button', { name: 'Stop Alma' }))
+			fireEvent.click(screen.getByRole('button', { name: 'Pause Alma' }))
 			await waitFor(() => expect(h.onStop).toHaveBeenCalledWith('a1'))
 			// One press at a time: the buttons are off until the first call has settled.
 			await waitFor(() =>
@@ -113,7 +113,7 @@ describe('MandatPage', () => {
 			await waitFor(() => expect(h.onStop).toHaveBeenCalledWith(null))
 		})
 
-		it('says who stopped an agent and when, and resumes it with no confirm', async () => {
+		it('says who paused an agent and when, and resumes it with no confirm', async () => {
 			const h = handlers()
 			render(
 				<MandatPage
@@ -123,11 +123,40 @@ describe('MandatPage', () => {
 					{...h}
 				/>,
 			)
-			expect(screen.getByText(/Alma is stopped\. Sam stopped it on/)).toBeTruthy()
-			expect(screen.getByText(/Resume puts back the rungs it had before/)).toBeTruthy()
+			expect(screen.getByText(/Alma is paused\. Sam paused it on/)).toBeTruthy()
+			expect(screen.getByText(/Resume puts back every setting as it was/)).toBeTruthy()
 			expect(screen.getByRole('button', { name: 'Stop all agents' })).toBeTruthy()
 			fireEvent.click(screen.getByRole('button', { name: 'Resume Alma' }))
 			await waitFor(() => expect(h.onResume).toHaveBeenCalledWith('a1'))
+		})
+
+		it('says what Pause holds, and that it does not stop token use, under the button', () => {
+			render(
+				<MandatPage data={data} strings={ACCESS_STRINGS} onRungChange={vi.fn()} {...handlers()} />,
+			)
+			expect(screen.getByText(/Pause holds what leaves the company or changes things/)).toBeTruthy()
+			expect(screen.getByText(/does not stop token use/)).toBeTruthy()
+		})
+
+		it('shows the reason when an agent paused itself, and the chip on its tab', () => {
+			render(
+				<MandatPage
+					data={stopped([
+						{
+							agent: 'a1',
+							by: null,
+							at: '2026-12-24T08:00:00.000Z',
+							reason: 'Paused after 14 sends',
+						},
+					])}
+					strings={ACCESS_STRINGS}
+					onRungChange={vi.fn()}
+					{...handlers()}
+				/>,
+			)
+			expect(screen.getByText(/Alma is paused\. Paused after 14 sends\. Since/)).toBeTruthy()
+			expect(screen.getByRole('tab', { name: /Alma\s*Paused/ })).toBeTruthy()
+			expect(screen.queryByRole('tab', { name: /Bo\s*Paused/ })).toBeNull()
 		})
 
 		it('asks before it resumes everyone and offers no single resume meanwhile', async () => {
@@ -145,7 +174,7 @@ describe('MandatPage', () => {
 			)
 			expect(screen.getByText(/All agents are stopped\. Sam stopped them on/)).toBeTruthy()
 			expect(screen.queryByRole('button', { name: 'Resume Alma' })).toBeNull()
-			expect(screen.queryByRole('button', { name: 'Stop Alma' })).toBeNull()
+			expect(screen.queryByRole('button', { name: 'Pause Alma' })).toBeNull()
 			fireEvent.click(screen.getByRole('button', { name: 'Resume all agents' }))
 			expect(h.onResume).not.toHaveBeenCalled()
 			const confirm = screen.getAllByRole('button', { name: 'Resume all agents' })
@@ -156,7 +185,7 @@ describe('MandatPage', () => {
 		it('says so and changes nothing on screen when the host refuses', async () => {
 			const h = { onStop: vi.fn().mockResolvedValue({ ok: false }), onResume: vi.fn() }
 			render(<MandatPage data={data} strings={ACCESS_STRINGS} onRungChange={vi.fn()} {...h} />)
-			fireEvent.click(screen.getByRole('button', { name: 'Stop Alma' }))
+			fireEvent.click(screen.getByRole('button', { name: 'Pause Alma' }))
 			await waitFor(() =>
 				expect(screen.getByRole('alert').textContent).toContain('Nothing changed'),
 			)
@@ -174,8 +203,8 @@ describe('MandatPage', () => {
 					{...handlers()}
 				/>,
 			)
-			expect(screen.getByText(/Alma is stopped\./)).toBeTruthy()
-			expect(screen.queryByRole('button', { name: /Resume|Stop/ })).toBeNull()
+			expect(screen.getByText(/Alma is paused\./)).toBeTruthy()
+			expect(screen.queryByRole('button', { name: /Resume|Stop|Pause/ })).toBeNull()
 		})
 	})
 

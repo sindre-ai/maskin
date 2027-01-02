@@ -23,7 +23,8 @@ function wordProtection(id: ProtectionId): { cause: string; changedBy: string } 
 	switch (id) {
 		case 'stopped':
 			return {
-				cause: 'A person stopped this agent, so it cannot write, send, spend or delete.',
+				cause:
+					'This agent is paused, so it cannot send, post, write, book, spend or delete. It can still read and save drafts.',
 				changedBy: `${OWNER} can resume it from the access page.`,
 			}
 		case 'outside_content':

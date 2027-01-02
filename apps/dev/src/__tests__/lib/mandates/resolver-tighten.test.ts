@@ -49,7 +49,7 @@ describe('tightenDecision', () => {
 	it('refuses everything while stopped', () => {
 		const d = tightenDecision(allow, result({ tag: 'change', stopped: true }))
 		expect(d.outcome).toBe('refuse')
-		expect(wordDecision(d).text).toContain('stopped')
+		expect(wordDecision(d).text).toContain('paused')
 	})
 
 	it('never loosens: a decision that already asks stays asking', () => {
