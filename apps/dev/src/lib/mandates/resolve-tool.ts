@@ -310,7 +310,6 @@ export async function resolveToolAccess(input: ToolAccessInput): Promise<ToolAcc
 			tag,
 			rung: rungOfDecision(decision),
 			items,
-			draft: savesDraft,
 			amount,
 			draft: savesDraft,
 			door: input.door,
