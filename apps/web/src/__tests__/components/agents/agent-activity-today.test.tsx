@@ -100,4 +100,21 @@ describe('AgentActivityToday', () => {
 			expect.anything(),
 		)
 	})
+
+	it('maps each picked option to its number', async () => {
+		activity = day()
+		render(<AgentActivityToday agentId="agent-1" />)
+		await userEvent.click(screen.getByRole('button', { name: 'Limits' }))
+		await userEvent.click(screen.getByLabelText('Sends a day'))
+		await userEvent.click(await screen.findByRole('option', { name: '50 a day' }))
+		await userEvent.click(screen.getByLabelText('Spend a day'))
+		await userEvent.click(await screen.findByRole('option', { name: '2000 kr a day' }))
+		await userEvent.click(screen.getByLabelText('Time to cancel'))
+		await userEvent.click(await screen.findByRole('option', { name: '5 minutes' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Save limits' }))
+		expect(save).toHaveBeenCalledWith(
+			{ send_cap: 50, spend_cap: 2000, cancel_window_minutes: 5 },
+			expect.anything(),
+		)
+	})
 })
