@@ -1,5 +1,5 @@
 import type { Database } from '@maskin/db'
-import { heldSends } from '@maskin/db/schema'
+import { agentCaps, heldSends } from '@maskin/db/schema'
 import {
 	DEFAULT_RELEASE_WINDOW_SECONDS,
 	HOLD_UNTIL_DIGEST_SECONDS,
@@ -62,6 +62,24 @@ export interface HoldSendParams {
 	holdUntilDigest?: boolean
 }
 
+/**
+ * The cancel window a person picked for this agent (1, 5 or 15 minutes, set on its limits), or the
+ * default of 15 minutes. Read at hold time, so a change applies to the next send and never to one
+ * that already waits.
+ */
+export async function agentCancelWindowSeconds(
+	db: Database,
+	workspaceId: string,
+	agentId: string,
+): Promise<number> {
+	const [row] = await db
+		.select({ minutes: agentCaps.cancelWindowMinutes })
+		.from(agentCaps)
+		.where(and(eq(agentCaps.workspaceId, workspaceId), eq(agentCaps.agentId, agentId)))
+		.limit(1)
+	return row?.minutes ? row.minutes * 60 : DEFAULT_RELEASE_WINDOW_SECONDS
+}
+
 export const HELD_SEND_HELD_ACTION = 'send_held'
 
 /** The kind of a delayed tool call, held with its tool name and arguments (see tool-call.ts). */
@@ -77,7 +95,9 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 	const holdUntilDigest = p.holdUntilDigest ?? false
 	const windowSeconds =
 		p.windowSeconds ??
-		(holdUntilDigest ? HOLD_UNTIL_DIGEST_SECONDS : DEFAULT_RELEASE_WINDOW_SECONDS)
+		(holdUntilDigest
+			? HOLD_UNTIL_DIGEST_SECONDS
+			: await agentCancelWindowSeconds(db, p.workspaceId, p.agentId))
 	if (!Number.isInteger(windowSeconds) || windowSeconds < 0) {
 		throw new Error('The undo window must be a whole number of seconds, 0 or more')
 	}
