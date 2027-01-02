@@ -126,7 +126,7 @@ export function AskForUpdateButton({
 	return (
 		<div className="space-y-1">
 			{button}
-			<p className="text-[11px] text-muted-foreground">{t(`askForUpdate.helper.${kind}`)}</p>
+			<p className="text-[11px] text-muted-foreground">{t(`askForUpdate.helper.${kind}`)}.</p>
 		</div>
 	)
 }

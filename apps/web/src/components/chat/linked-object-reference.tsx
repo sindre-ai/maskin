@@ -1780,7 +1780,7 @@ export function AgentReferenceChip({
 				{...(newTab ? NEW_TAB : {})}
 				aria-label={t('linkedObjectReference.agentLabel', {
 					state: agent.working
-						? t('linkedObjectReference.workingNow')
+						? t('chatListV2.working')
 						: t('linkedObjectReference.idle'),
 					name,
 				})}
@@ -1844,7 +1844,7 @@ export function AgentReferenceCard({
 					aria-haspopup="dialog"
 					aria-label={t('leftovers:mergechat.agentOpensDetails', {
 						state: working
-							? t('linkedObjectReference.workingNow')
+							? t('chatListV2.working')
 							: t('linkedObjectReference.idle'),
 						name,
 					})}
