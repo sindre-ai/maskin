@@ -1732,6 +1732,18 @@ export const api = {
 		/** The actions waiting in their window, then those settled in the last 7 days. */
 		heldActions: (workspaceId: string) =>
 			request<{ held_sends: HeldActionRow[] }>('/held-sends', { workspaceId }),
+		/** What one agent did today against its caps, and what waits to go out. Any member. */
+		activityToday: (workspaceId: string, agentId: string) =>
+			request<ActivityTodayView>(`/access/agents/${encodeURIComponent(agentId)}/activity-today`, {
+				workspaceId,
+			}),
+		/** Pick the limits of one agent. A field left out stays, null puts it back to the default. */
+		setAgentLimits: (workspaceId: string, agentId: string, body: AgentLimitsBody) =>
+			request<ActivityTodayView>(`/access/agents/${encodeURIComponent(agentId)}/limits`, {
+				method: 'PUT',
+				body,
+				workspaceId,
+			}),
 		/** Cancel an action that is still waiting. A person only. */
 		cancelHeldAction: (workspaceId: string, id: string) =>
 			request<unknown>(`/held-sends/${encodeURIComponent(id)}/cancel`, {
@@ -5200,4 +5212,35 @@ export interface MandateReplayPreview {
 		summary: string
 	}>
 	summary: string
+}
+
+/** One agent's day against its caps (GET /access/agents/:id/activity-today). Ids, kinds and counts only. */
+export interface ActivityTodayView {
+	agent_id: string
+	day: string
+	paused: boolean
+	counts: { capability: string; tag: string; used: number; limit: number | null }[]
+	spend: { used_kr: number; limit_kr: number | null }
+	cancel_window_minutes: number
+	/** What a person set. Null for a field left at its default. */
+	set: {
+		send_cap: number | null
+		spend_cap: number | 'none' | null
+		cancel_window_minutes: number | null
+	}
+	waiting: {
+		id: string
+		kind: string
+		tool_name: string | null
+		release_at: string
+		status_line: string
+		cancel: boolean
+	}[]
+	counted: { at: string; capability: string; tag: string; count: number }[]
+}
+
+export interface AgentLimitsBody {
+	send_cap?: 10 | 20 | 50 | null
+	spend_cap?: 500 | 2000 | 'none' | null
+	cancel_window_minutes?: 1 | 5 | 15 | null
 }

@@ -1,3 +1,4 @@
+import { AgentActivityToday } from '@/components/agents/agent-activity-today'
 import { AgentSectionHeading } from '@/components/agents/agent-section-heading'
 import { ActionGroupRows } from '@/components/integrations/action-group-rows'
 import { accessOrderFor } from '@/components/integrations/agent-access'
@@ -269,6 +270,8 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 	const { data } = useAgentAccess(workspaceId, agent.id)
 	// The one access page replaces the tool and credential rows; the flag decides which one shows.
 	const onePage = useFeatureFlag('access-page')
+	// Activity today and the limits dialog sit under the access rows; the flag decides if they show.
+	const activity = useFeatureFlag('agent-activity')
 	if (!data) return null
 	// A tool server Maskin cannot sit in front of (one that runs in the container) is on or off;
 	// everything else, custom servers included, has Read / Full access / No access.
@@ -356,6 +359,7 @@ export function AgentAccessSection({ agent }: { agent: ActorResponse }) {
 					</p>
 				</div>
 			)}
+			{activity && <AgentActivityToday agentId={agent.id} />}
 		</section>
 	)
 }
