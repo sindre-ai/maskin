@@ -1,4 +1,9 @@
-import { type MandateRehearsalVerdictBody, type MandateRowBody, api } from '@/lib/api'
+import {
+	type AgentLimitsBody,
+	type MandateRehearsalVerdictBody,
+	type MandateRowBody,
+	api,
+} from '@/lib/api'
 import { queryKeys } from '@/lib/query-keys'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -109,5 +114,41 @@ export function useProtections(workspaceId: string, enabled: boolean) {
 		queryKey: queryKeys.mandates.protections(workspaceId),
 		queryFn: () => api.mandates.protections(workspaceId),
 		enabled: Boolean(workspaceId) && enabled,
+	})
+}
+
+/** What one agent did today against its caps and what waits to go out. */
+export function useActivityToday(workspaceId: string, agentId: string) {
+	return useQuery({
+		queryKey: queryKeys.mandates.activityToday(workspaceId, agentId),
+		queryFn: () => api.mandates.activityToday(workspaceId, agentId),
+		enabled: Boolean(workspaceId && agentId),
+		// A waiting call goes out by the clock, so look again while the page is open.
+		refetchInterval: 30_000,
+	})
+}
+
+/** A person picks the limits of one agent. The answer is the refreshed Activity today. */
+export function useSetAgentLimits(workspaceId: string, agentId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (body: AgentLimitsBody) => api.mandates.setAgentLimits(workspaceId, agentId, body),
+		onSuccess: (data) => {
+			queryClient.setQueryData(queryKeys.mandates.activityToday(workspaceId, agentId), data)
+		},
+	})
+}
+
+/** Cancel a call that waits, from an agent's Activity today. Refreshes the list. */
+export function useCancelWaitingCall(workspaceId: string, agentId: string) {
+	const queryClient = useQueryClient()
+	return useMutation({
+		mutationFn: (id: string) => api.mandates.cancelHeldAction(workspaceId, id),
+		onSettled: () => {
+			void queryClient.invalidateQueries({
+				queryKey: queryKeys.mandates.activityToday(workspaceId, agentId),
+			})
+			void queryClient.invalidateQueries({ queryKey: queryKeys.mandates.heldActions(workspaceId) })
+		},
 	})
 }
