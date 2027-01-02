@@ -31,13 +31,13 @@ import { toast } from 'sonner'
 const INVITE_ROLES = ['member', 'viewer'] as const
 type InviteRole = (typeof INVITE_ROLES)[number]
 
-interface InviteError {
+export interface InviteError {
 	message: string
 	// Seat-cap rejections point at billing instead of just reporting the limit.
 	upgrade?: boolean
 }
 
-function toInviteError(err: unknown, email: string): InviteError {
+export function toInviteError(err: unknown, email: string): InviteError {
 	if (err instanceof ApiError) {
 		if (err.status === 409) {
 			return { message: `${email} is already a member of this workspace.` }

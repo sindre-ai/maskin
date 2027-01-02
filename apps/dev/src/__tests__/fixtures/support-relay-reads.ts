@@ -25,6 +25,7 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/lib/comments.ts',
 	'apps/dev/src/lib/desktop-access.ts',
 	'apps/dev/src/lib/dev-bootstrap.ts',
+	'apps/dev/src/lib/first-routine-window.ts',
 	'apps/dev/src/lib/go-aheads.ts',
 	'apps/dev/src/lib/integrations/agent-access.ts',
 	'apps/dev/src/lib/integrations/extensions-db.ts',
@@ -93,6 +94,7 @@ export const WORKSPACE_MEMBER_READS: readonly string[] = [
 	'apps/dev/src/services/digest-email-data.ts',
 	'apps/dev/src/services/direct-chat.ts',
 	'apps/dev/src/services/email-preferences.ts',
+	'apps/dev/src/services/first-routine-result.ts',
 	'apps/dev/src/services/flow-activity.ts',
 	'apps/dev/src/services/lifecycle-push-scheduler.ts',
 	'apps/dev/src/services/live-activity-push.ts',
@@ -144,6 +146,10 @@ export const CHAT_PARTICIPANT_READS: Readonly<
 	'lib/integrations/chat-capture.ts': {
 		verdict: 'fine',
 		why: 'checks the caller is in the chat; a relay actor never calls the API',
+	},
+	'lib/invite-result-chat.ts': {
+		verdict: 'fine',
+		why: 'checks the person sending an invite is in the chat (a relay actor never calls the API) and adds the person who accepted; it picks no "first person" and counts none',
 	},
 	'lib/openapi-schemas.ts': { verdict: 'fine', why: 'response shapes only' },
 	'lib/person-timezone.ts': {

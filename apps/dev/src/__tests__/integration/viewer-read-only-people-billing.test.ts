@@ -103,6 +103,12 @@ describe('Viewer role is read-only on people and billing (Group D)', () => {
 				'/api/invites',
 				{ workspaceId, email: 'new@example.com', role: 'member' },
 			],
+			[
+				'invites from result',
+				'POST',
+				'/api/invites/from-result',
+				{ workspaceId, email: 'new@example.com', conversationId: randomUUID() },
+			],
 			['invites resend', 'POST', `/api/invites/${inviteId}/resend`, undefined],
 			['invites revoke', 'DELETE', `/api/invites/${inviteId}`, undefined],
 			['billing checkout', 'POST', '/api/billing/checkout', { plan: 'pro', ...urls }],
