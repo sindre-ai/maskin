@@ -7,11 +7,13 @@ import { logger } from '../lib/logger'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import { startCall } from '../lib/start-call'
 import { TelnyxApiError } from '../lib/telnyx-recordings'
+import { assertWorkspaceWriterRole } from '../lib/workspace-auth'
 
 type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		workspaceRole?: string
 	}
 }
 
@@ -20,6 +22,7 @@ const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 const startRoute = createRoute({
 	method: 'post',
 	path: '/start',
+	'x-viewer-policy': 'writer',
 	tags: ['Calls'],
 	summary: 'Place a call for a call task, unless today or the planned day is a no-call day',
 	description:
@@ -55,6 +58,7 @@ const startRoute = createRoute({
 app.openapi(startRoute, async (c) => {
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	const input = c.req.valid('json')
+	assertWorkspaceWriterRole(c.get('workspaceRole'))
 	const db = c.get('db')
 	try {
 		const result = await startCall(db, { workspaceId, actorId: c.get('actorId'), input })
