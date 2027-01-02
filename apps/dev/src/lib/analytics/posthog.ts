@@ -230,7 +230,7 @@ export type CaptureResult = 'sent' | 'skipped' | 'failed'
 
 export interface CaptureOptions {
 	/** Where the action happened, for events the server sends on a client's behalf. Default 'backend'. */
-	surface?: 'backend' | 'iphone'
+	surface?: 'backend' | 'iphone' | 'watch'
 	/** When the action happened, if not now (a client that queued the event offline). */
 	timestamp?: Date
 }

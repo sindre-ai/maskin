@@ -238,6 +238,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/trash/:id/restore',
 	// The iPhone app's analytics batch: it needs a person signed in on the phone, and no MCP tool calls it.
 	'POST /api/telemetry/client',
+	// The Apple Watch app's analytics batch, same rules as the iPhone one.
+	'POST /api/telemetry/watch',
 	'GET /api/user-display-settings',
 	'GET /api/user-display-settings/:object_type',
 	'PUT /api/user-display-settings/:object_type',

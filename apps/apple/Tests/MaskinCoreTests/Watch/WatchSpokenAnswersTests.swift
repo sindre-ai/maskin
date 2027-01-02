@@ -76,6 +76,7 @@ struct WatchSpokenAnswersTests {
 		#expect(event.properties["setting"] == .string("when_i_spoke"))
 		#expect(event.properties["spoken_words"] == .int(3))
 		#expect(event.properties["answer_words"] == .int(7))
-		#expect(event.properties.count == 3)
+		#expect(event.properties["source"] == .string("answer"))
+		#expect(event.properties.count == 4)
 	}
 }

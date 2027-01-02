@@ -65,6 +65,8 @@ public final class WatchLiveSession {
 	@ObservationIgnored private let listening: WatchListeningStore
 	@ObservationIgnored private let conversation: WatchConversationStore
 	@ObservationIgnored private let isMuted: @MainActor () -> Bool
+	/// Where the turn-completed event goes. Nil means the watch's current sink.
+	@ObservationIgnored private let events: (any WatchEventSink)?
 	/// The id of the newest answer Live has taken in. The answer screen under Live stays quiet for it,
 	/// so one answer is never read twice.
 	@ObservationIgnored public private(set) var lastAnswerID: String?
@@ -76,8 +78,9 @@ public final class WatchLiveSession {
 	///   - isMuted: whether the watch is silenced right now.
 	public init(
 		listening: WatchListeningStore, conversation: WatchConversationStore,
-		isMuted: @escaping @MainActor () -> Bool
+		isMuted: @escaping @MainActor () -> Bool, events: (any WatchEventSink)? = nil
 	) {
+		self.events = events
 		self.listening = listening
 		self.conversation = conversation
 		self.isMuted = isMuted
@@ -173,7 +176,9 @@ public final class WatchLiveSession {
 		guard answer.id != lastAnswerID else { return }
 		remember(answer)
 		turns += 1
-		state = isMuted() ? .mutedText : .speaking
+		let muted = isMuted()
+		state = muted ? .mutedText : .speaking
+		(events ?? WatchEvents.sink).record(WatchLiveTurnCompletedEvent(turn: turns, spoken: !muted))
 	}
 
 	private func remember(_ answer: ChatMessage) {

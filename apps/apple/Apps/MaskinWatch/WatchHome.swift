@@ -269,7 +269,7 @@ struct WatchHome: View {
 	/// A chat was tapped in the list: show its last answer, with Reply going into the same chat.
 	private func openChat(_ row: WatchChatRow) {
 		guard let chats else { return }
-		let thread = chats.thread(for: row)
+		let thread = chats.open(row)
 		let store = WatchConversationStore { thread }
 		openedChat = store
 		path.append(.openedChat)

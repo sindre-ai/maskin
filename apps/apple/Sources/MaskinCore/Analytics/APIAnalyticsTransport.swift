@@ -1,7 +1,7 @@
 import Foundation
 import MaskinAPI
 
-/// Production `AnalyticsTransport`: `POST /api/telemetry/client`, a batch of at most 50 events with
+/// Production `AnalyticsTransport`: `POST /api/telemetry/client` (the watch: `/api/telemetry/watch`), a batch of at most 50 events with
 /// the time each action happened. Hand-encoded `URLSession` request, like `APIDeviceRegistrar`,
 /// because the checked-in generated client predates the route. The workspace goes in
 /// `X-Workspace-Id`, so the server can apply that workspace's share-usage and anonymise settings.
@@ -11,11 +11,13 @@ public struct APIAnalyticsTransport: AnalyticsTransport {
 	private let clientSource: String
 	private let credentials: MaskinCredentialsProvider
 	private let session: URLSession
+	private let surface: AnalyticsSurface
 
 	public init(
 		baseURL: URL, clientSource: String, credentials: @escaping MaskinCredentialsProvider,
-		session: URLSession = .shared
+		session: URLSession = .shared, surface: AnalyticsSurface = .iphone
 	) {
+		self.surface = surface
 		self.baseURL = baseURL
 		self.clientSource = clientSource
 		self.credentials = credentials
@@ -44,7 +46,7 @@ public struct APIAnalyticsTransport: AnalyticsTransport {
 
 	/// Built apart from sending so tests can read the URL, headers and body.
 	func makeRequest(_ events: [AnalyticsEvent], workspaceId: String) async throws -> URLRequest {
-		var request = URLRequest(url: baseURL.appendingPathComponent("api/telemetry/client"))
+		var request = URLRequest(url: baseURL.appendingPathComponent(surface.route))
 		request.httpMethod = "POST"
 		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 		request.setValue("application/json", forHTTPHeaderField: "Accept")

@@ -234,6 +234,8 @@ private struct WatchAnswer: View {
 	@State private var muted = false
 	@State private var voice = WatchAnswerVoice.text
 	@State private var reported = false
+	/// When sound started, so Stop can say how long the answer had been speaking.
+	@State private var speechStartedAt: Date?
 
 	init(
 		conversation: WatchConversationStore, answer: ChatMessage, live: (@MainActor () -> Void)?,
@@ -269,6 +271,7 @@ private struct WatchAnswer: View {
 		.task(id: answer.id) {
 			muted = false
 			reported = false
+			speechStartedAt = nil
 			// Live owns this answer: it speaks it (or did), so this screen stays silent.
 			if isQuiet(answer.id) {
 				voice = .text
@@ -284,6 +287,7 @@ private struct WatchAnswer: View {
 		.onChange(of: speaker.phase) { _, phase in
 			guard phase == .speaking, voice == .speak, !reported else { return }
 			reported = true
+			speechStartedAt = Date()
 			WatchEvents.sink.record(
 				WatchAnswerSpokenEvent(
 					setting: SpokenAnswersSetting.stored(),
@@ -299,6 +303,9 @@ private struct WatchAnswer: View {
 
 	private var stopButton: some View {
 		Button {
+			if let speechStartedAt {
+				WatchEvents.sink.record(WatchAnswerStoppedEvent(speechStartedAt: speechStartedAt))
+			}
 			speaker.stop()
 			muted = true
 		} label: {

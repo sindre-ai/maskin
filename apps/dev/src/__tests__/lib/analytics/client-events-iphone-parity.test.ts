@@ -2,7 +2,11 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { EVENT_PROPERTIES, checkClientEvent } from '../../../lib/analytics/client-events'
+import {
+	EVENT_PROPERTIES,
+	WATCH_EVENT_PROPERTIES,
+	checkClientEvent,
+} from '../../../lib/analytics/client-events'
 
 // The iPhone app sends every event through POST /api/telemetry/client, and the server refuses a
 // whole batch for one name or key it does not list. An event the phone sends that the list does
@@ -64,12 +68,12 @@ function eventNamesSentByThePhone(): Map<string, string> {
 }
 
 /** The phone's own copy of the list: event name to property keys, read from AnalyticsAllowlist.swift. */
-function phoneAllowlist(): Map<string, string[]> {
+function phoneAllowlist(marker = 'static let events'): Map<string, string[]> {
 	const source = readFileSync(
 		join(SOURCES, 'MaskinCore/Analytics/AnalyticsAllowlist.swift'),
 		'utf8',
 	)
-	const start = source.indexOf('static let events')
+	const start = source.indexOf(marker)
 	const open = source.indexOf('[', source.indexOf('=', start))
 	const result = new Map<string, string[]>()
 	let i = open + 1
@@ -188,5 +192,28 @@ describe('iPhone events and the server allowlist', () => {
 				operators: 'find all my invoices',
 			}),
 		).not.toBeNull()
+	})
+})
+
+describe('watch events and the server watch allowlist', () => {
+	it("the watch's list and the server's list have the same events and keys", () => {
+		const own = phoneAllowlist('static let watchEvents')
+		const server = new Map(
+			Object.entries(WATCH_EVENT_PROPERTIES).map(([name, keys]) => [
+				name,
+				Object.keys(keys).sort(),
+			]),
+		)
+		expect(own.size).toBe(5)
+		expect([...own.keys()].sort()).toEqual([...server.keys()].sort())
+		for (const [name, keys] of own) {
+			expect([...keys].sort(), name).toEqual(server.get(name))
+		}
+	})
+
+	it('every event name the watch code records is on the list', () => {
+		const source = readFileSync(join(SOURCES, 'MaskinCore/Watch/WatchEvents.swift'), 'utf8')
+		const names = [...source.matchAll(/static let name = "([a-z_]+)"/g)].map((m) => m[1] as string)
+		expect(names.sort()).toEqual(Object.keys(WATCH_EVENT_PROPERTIES).sort())
 	})
 })

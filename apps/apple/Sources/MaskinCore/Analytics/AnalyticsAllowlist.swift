@@ -72,10 +72,26 @@ enum AnalyticsAllowlist {
 		"flow_error": ["flow": .id, "step": .id, "error_category": .id],
 	]
 
-	/// The properties of `event` that would pass, or nil when the event itself is not on the list.
-	/// A key or value that would not pass is dropped and the event still goes out.
-	static func clean(event: String, properties: AnalyticsProperties) -> AnalyticsProperties? {
-		guard let allowed = events[event] else { return nil }
+	/// What the watch may send through `POST /api/telemetry/watch`, copied from
+	/// `WATCH_EVENT_PROPERTIES` in `apps/dev/src/lib/analytics/client-events.ts`. Counts, ids and
+	/// categories only: no question or answer text, chat title or agent name.
+	static let watchEvents: [String: [String: Rule]] = [
+		"watch_answer_spoken": [
+			"setting": .oneOf(["when_i_spoke", "always", "off"]), "spoken_words": .int,
+			"answer_words": .int, "source": .oneOf(["answer", "live"]),
+		],
+		"watch_answer_stopped": ["source": .oneOf(["answer", "live"]), "ms_since_speech_start": .int],
+		"watch_chat_opened": ["entity_id": .id],
+		"watch_chat_started": ["entity_id": .id],
+		"watch_live_turn_completed": ["turn": .int, "spoken": .bool],
+	]
+
+	/// The properties of `event` that would pass, or nil when the event itself is not on the list
+	/// for `surface`. A key or value that would not pass is dropped and the event still goes out.
+	static func clean(
+		event: String, properties: AnalyticsProperties, surface: AnalyticsSurface = .iphone
+	) -> AnalyticsProperties? {
+		guard let allowed = (surface == .watch ? watchEvents : events)[event] else { return nil }
 		return properties.filter { key, value in
 			guard let rule = allowed[key] else { return false }
 			return accepts(rule, value)
