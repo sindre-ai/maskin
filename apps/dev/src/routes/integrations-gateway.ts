@@ -7,6 +7,7 @@ import { trackIntegrationToolCalled } from '../lib/analytics/integration-events'
 import { countReceiptDraft, receiptDraftConnector } from '../lib/analytics/receipt-events'
 import { createApiError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { heldToolCallMessage, holdToolCall, isDelayedToolCall } from '../lib/held-sends/tool-call'
 import { type AgentLevels, flatLevels, loadAgentLevels } from '../lib/integrations/agent-access'
 import { resolveCallerChat } from '../lib/integrations/chat-lift'
 import { placedToolLevel } from '../lib/integrations/custom-mcp'
@@ -697,6 +698,55 @@ export async function proxyMcp(
 	// Dinero's public API has tools its hosted server lacks (email an invoice, chase a late one).
 	// They were judged above like any other tool, and are answered here, never sent upstream.
 	if (provider === 'dinero' && toolName && allowed && isDineroBridgeTool(toolName)) {
+		// A call that cannot be taken back (an invoice or a reminder emailed to a customer) does not go
+		// out at once when an agent made it: it is held for the window, with a cancel, and the sweep
+		// makes it when the window ends, after the agent's level, pause and caps are read again. A
+		// person's own call (no session, not an agent key) goes at once.
+		const delaySessionId = callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId'))
+		if (
+			isDelayedToolCall(provider, toolName) &&
+			(delaySessionId || c.get('actorType') === 'agent')
+		) {
+			let held: Awaited<ReturnType<typeof holdToolCall>>
+			try {
+				held = await holdToolCall(db, {
+					workspaceId,
+					agentId: actorId,
+					integrationId: integration.id,
+					toolName,
+					args: rpc?.params?.arguments,
+					sessionId: delaySessionId ?? null,
+				})
+			} catch (err) {
+				logger.error('Could not hold a delayed Dinero call', {
+					workspaceId,
+					integrationId: integration.id,
+					tool: toolName,
+					error: err instanceof Error ? err.name : 'unknown',
+				})
+				return new Response(
+					JSON.stringify(
+						denialResult(
+							rpc?.id,
+							'This call could not be held for the window, so nothing was sent. Try again shortly.',
+						),
+					),
+					{ status: 200, headers: { 'content-type': 'application/json' } },
+				)
+			}
+			await countToolCall(null)
+			return new Response(
+				JSON.stringify({
+					jsonrpc: '2.0',
+					id: rpc?.id ?? null,
+					result: {
+						isError: false,
+						content: [{ type: 'text', text: heldToolCallMessage(held) }],
+					},
+				}),
+				{ status: 200, headers: { 'content-type': 'application/json' } },
+			)
+		}
 		const done = await callDineroBridge(
 			toolName,
 			rpc?.params?.arguments,

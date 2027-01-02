@@ -1,6 +1,8 @@
 import type { Database } from '@maskin/db'
 import type { StorageProvider } from '@maskin/storage'
+import { TOOL_CALL_KIND } from '../hold'
 import { type HeldSendTarget, registerHeldSendSender } from '../release'
+import { toolCallSender } from '../tool-call'
 import { gmailSender } from './gmail'
 import { linkedInSenders } from './linkedin'
 import { resendSender } from './resend'
@@ -31,6 +33,9 @@ const linkedInToolFor: Record<string, string> = {
 }
 
 export function registerHeldSendSenders(deps: { storage?: StorageProvider } = {}): void {
+	// A delayed tool call names its own tool, and its level is re-checked in recheckToolCall, not by
+	// the send gate, so it has a sender and no target.
+	registerHeldSendSender(TOOL_CALL_KIND, toolCallSender)
 	registerHeldSendSender(
 		'email',
 		gmailSender(deps.storage),

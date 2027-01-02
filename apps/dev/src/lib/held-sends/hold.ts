@@ -50,6 +50,12 @@ export interface HoldSendParams {
 	 * reply's parent message ts. Stored so the sender at release makes the same call the tool would.
 	 */
 	target?: string | null
+	/**
+	 * A delayed tool call (kind "tool_call"): the tool's name and its arguments as JSON text, for the
+	 * sender to replay at release. Cleared when the row settles or is cancelled (see tool-call.ts).
+	 */
+	toolName?: string | null
+	toolArgs?: string | null
 	/** Seconds to wait. Defaults to 15 minutes, or 24 hours when the row holds until the digest. */
 	windowSeconds?: number
 	/** The row that allowed the send holds until the next digest (24 hours at most). */
@@ -57,6 +63,9 @@ export interface HoldSendParams {
 }
 
 export const HELD_SEND_HELD_ACTION = 'send_held'
+
+/** The kind of a delayed tool call, held with its tool name and arguments (see tool-call.ts). */
+export const TOOL_CALL_KIND = 'tool_call'
 
 /**
  * Holds one allowed send. Holding the same send twice (the same draft text, kind, agent, account
@@ -92,6 +101,8 @@ export async function holdSend(db: Database, p: HoldSendParams): Promise<HeldSen
 				integrationId: p.integrationId ?? null,
 				identitySlug: p.identitySlug ?? null,
 				target: p.target ?? null,
+				toolName: p.toolName ?? null,
+				toolArgs: p.toolArgs ?? null,
 				windowSeconds,
 				holdUntilDigest,
 				// The database clock, the same one the sweep and the cancel read.
