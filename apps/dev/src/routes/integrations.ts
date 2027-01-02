@@ -153,6 +153,7 @@ import { WebhookHandler } from '../lib/integrations/webhooks/handler'
 import { verifyTimestampSignature } from '../lib/integrations/webhooks/signatures'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
+import { ACCESS_CHANGE_REFUSAL, agentAccessChangeBlocked } from '../lib/mandates/access-change'
 import {
 	errorSchema,
 	idParamSchema,
@@ -1064,6 +1065,16 @@ app.openapi(connectRoute, (async (c) => {
 	const { provider: providerName } = c.req.valid('param')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	if (
+		await agentAccessChangeBlocked(db, {
+			workspaceId,
+			actorId: c.get('actorId'),
+			actorType: c.get('actorType'),
+			kind: 'connect_integration',
+		})
+	) {
+		return c.json(createApiError('FORBIDDEN', ACCESS_CHANGE_REFUSAL), 403)
+	}
 	const actorId = c.get('actorId')
 
 	if (providerName === CUSTOM_MCP_PROVIDER) {
@@ -2564,6 +2575,16 @@ app.openapi(deleteIntegrationRoute, (async (c) => {
 
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	if (
+		await agentAccessChangeBlocked(db, {
+			workspaceId,
+			actorId: c.get('actorId'),
+			actorType: c.get('actorType'),
+			kind: 'disconnect_integration',
+		})
+	) {
+		return c.json(createApiError('FORBIDDEN', ACCESS_CHANGE_REFUSAL), 403)
+	}
 
 	const [existing] = await db
 		.select()
@@ -2636,6 +2657,16 @@ app.openapi(updateIntegrationRoute, (async (c) => {
 	const { id } = c.req.valid('param')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	if (
+		await agentAccessChangeBlocked(db, {
+			workspaceId,
+			actorId: c.get('actorId'),
+			actorType: c.get('actorType'),
+			kind: 'update_integration',
+		})
+	) {
+		return c.json(createApiError('FORBIDDEN', ACCESS_CHANGE_REFUSAL), 403)
+	}
 	const { expose_to_agent_sessions } = c.req.valid('json')
 
 	const [existing] = await db
@@ -2711,6 +2742,16 @@ app.openapi(completeIntegrationRoute, (async (c) => {
 	const { id } = c.req.valid('param')
 	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
+	if (
+		await agentAccessChangeBlocked(db, {
+			workspaceId,
+			actorId: c.get('actorId'),
+			actorType: c.get('actorType'),
+			kind: 'complete_integration',
+		})
+	) {
+		return c.json(createApiError('FORBIDDEN', ACCESS_CHANGE_REFUSAL), 403)
+	}
 
 	const body = (await c.req.json().catch(() => ({}))) as { secret?: string }
 	const secret = body.secret?.trim()

@@ -1,5 +1,8 @@
 import { integrations, mandates, workspaceMembers } from '@maskin/db/schema'
+import { eq } from 'drizzle-orm'
 import { lookUpSettlingRule } from '../../lib/ask-settlement'
+import { deriveAudience } from '../../lib/mandates/audience'
+import { detectFloor } from '../../lib/mandates/floors'
 import { decideSendByRules, emailAudienceFacts } from '../../lib/mandates/send-rules'
 import { insertActor, insertAgentGrant, insertObject, insertWorkspace } from '../factories'
 import { db, getTestActorId } from './global-setup'
@@ -19,6 +22,54 @@ const call = (workspaceId: string, agentId: string, over: Record<string, unknown
 	text: 'Hi Mette, here is the agenda for Tuesday.',
 	viaDraft: false,
 	...over,
+})
+
+describe('decideSendByRules: the count and action type limits of a row', () => {
+	it('sends up to the daily limit with no person, then asks and names the limit', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const agent = await insertAgent(ws.id)
+		const other = await insertAgent(ws.id)
+		await db.insert(mandates).values({
+			workspaceId: ws.id,
+			kind: 'email',
+			tier: 'do_and_tell',
+			maxPerDay: 2,
+			source: 'person',
+		})
+		const draft = { viaDraft: true }
+		expect((await decideSendByRules(db, call(ws.id, agent.id, draft))).decision).toBe('send_now')
+		expect((await decideSendByRules(db, call(ws.id, agent.id, draft))).decision).toBe('send_now')
+		const third = await decideSendByRules(db, call(ws.id, agent.id, draft))
+		expect(third.decision).toBe('needs_approval')
+		expect(third.gate?.cause).toMatchObject({ source: 'row', limit: 'volume' })
+		expect(third.message).toContain('daily volume limit')
+		// The count is the agent's own: another agent has its whole day left.
+		expect((await decideSendByRules(db, call(ws.id, other.id, draft))).decision).toBe('send_now')
+	})
+
+	it('asks for a kind of action the row does not list, and sends the one it lists', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		const agent = await insertAgent(ws.id)
+		const [row] = await db
+			.insert(mandates)
+			.values({
+				workspaceId: ws.id,
+				kind: 'email',
+				tier: 'do_and_tell',
+				actionTypes: ['post'],
+				source: 'person',
+			})
+			.returning()
+		const draft = { viaDraft: true }
+		const held = await decideSendByRules(db, call(ws.id, agent.id, draft))
+		expect(held.decision).toBe('needs_approval')
+		expect(held.gate?.cause).toMatchObject({ source: 'row', limit: 'action_type' })
+		await db
+			.update(mandates)
+			.set({ actionTypes: ['send'] })
+			.where(eq(mandates.id, row?.id ?? ''))
+		expect((await decideSendByRules(db, call(ws.id, agent.id, draft))).decision).toBe('send_now')
+	})
 })
 
 describe('decideSendByRules', () => {
@@ -99,6 +150,33 @@ describe('emailAudienceFacts', () => {
 		})
 		expect(await emailAudienceFacts(db, ws.id, ['mette@northwind.dk', 'new@other.com'])).toEqual({})
 		expect(await emailAudienceFacts(db, ws.id, [])).toEqual({})
+	})
+})
+
+describe('the first-contact floor on an existing thread', () => {
+	it('still holds when a reply adds a recipient the workspace has never written to', async () => {
+		const ws = await insertWorkspace(db, getTestActorId())
+		await insertObject(db, ws.id, getTestActorId(), {
+			type: 'contact',
+			status: 'active',
+			metadata: { email: 'mette@northwind.dk' },
+		})
+		const send = {
+			write: true,
+			isSend: true,
+			kind: 'email',
+			text: 'Hi, here is the agenda for Tuesday.',
+		}
+		// The thread's known contact alone: not a first contact.
+		const known = deriveAudience(await emailAudienceFacts(db, ws.id, ['mette@northwind.dk']))
+		expect(detectFloor({ ...send, audience: known })).toBeNull()
+		// The same thread with a new address added: nothing says that address wrote in the thread,
+		// so the audience is first contact and the floor asks.
+		const mixed = deriveAudience(
+			await emailAudienceFacts(db, ws.id, ['mette@northwind.dk', 'new@other.com']),
+		)
+		expect(mixed).toBe('first_contact')
+		expect(detectFloor({ ...send, audience: mixed })).toBe('first_contact')
 	})
 })
 

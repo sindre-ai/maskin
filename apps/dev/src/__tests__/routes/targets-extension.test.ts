@@ -21,6 +21,13 @@ vi.mock('../../lib/analytics/posthog', () => ({
 	capturePosthogEvent: vi.fn().mockResolvedValue(undefined),
 }))
 
+// The object write rung reads the grants and the ceilings with queries of their own. These tests
+// queue db.select() results by position, so the rung is stubbed at Do (an agent with no grant);
+// the rung itself is covered against real Postgres in integration/access-resolver.test.ts.
+vi.mock('../../lib/object-write-rung', () => ({
+	resolveObjectWriteRung: vi.fn(async () => 'do'),
+}))
+
 const { default: graphRoutes } = await import('../../routes/graph')
 const { default: objectsRoutes } = await import('../../routes/objects')
 const { default: relationshipsRoutes } = await import('../../routes/relationships')

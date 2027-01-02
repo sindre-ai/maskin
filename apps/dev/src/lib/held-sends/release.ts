@@ -2,14 +2,16 @@ import type { Database } from '@maskin/db'
 import { heldSends, objects } from '@maskin/db/schema'
 import type { HeldSendAskCause } from '@maskin/shared'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { ensureSentReceiptCard } from '../access-cards/sent-receipt-card'
 import { trackAutoActionReleased } from '../analytics/auto-action-events'
 import { recordEvent } from '../events/record-event'
 import { logger } from '../logger'
-import { loadMandateRows } from '../mandates/rows'
+import { readNamedRowTier } from '../mandates/named-row'
 import { hasDelivered } from '../object-delivery'
 import { buildObjectPreview } from '../object-preview'
 import { decideSendWithCause } from '../send-gate'
-import type { HeldSendRow } from './hold'
+import { type HeldSendRow, TOOL_CALL_KIND } from './hold'
+import { recheckToolCall } from './tool-call'
 
 /**
  * Release: what the sweep does with a send whose window has passed.
@@ -86,12 +88,19 @@ type Recheck = { ok: true } | { ok: false; cause: HeldSendAskCause }
 
 /** The rule again, read now: nothing from the moment of the hold is trusted. */
 export async function recheckHeldSend(db: Database, held: HeldSendRow): Promise<Recheck> {
-	const rows = await loadMandateRows(db, held.workspaceId)
-	const row = held.mandateId ? rows.find((r) => r.id === held.mandateId) : undefined
-	if (!row) return { ok: false, cause: 'rule_removed' }
+	// A delayed tool call has no draft: its rule is the agent's level, pause and caps now.
+	if (held.kind === TOOL_CALL_KIND) return recheckToolCall(db, held)
+	const tier = held.mandateId
+		? await readNamedRowTier(db, {
+				workspaceId: held.workspaceId,
+				agentId: held.agentId,
+				rowId: held.mandateId,
+			})
+		: null
+	if (!tier) return { ok: false, cause: 'rule_removed' }
 	// The row as it reads now decides. Ask, or a row that is gone, means nothing leaves. A row that
 	// dropped to Check then do since the hold now needs a check on this text.
-	if (row.tier === 'ask') return { ok: false, cause: 'rule_changed' }
+	if (tier === 'ask') return { ok: false, cause: 'rule_changed' }
 
 	const [object] = await db
 		.select({ content: objects.content, metadata: objects.metadata })
@@ -120,7 +129,7 @@ export async function recheckHeldSend(db: Database, held: HeldSendRow): Promise<
 		integrationId: target.integrationId,
 		tool: target.tool,
 		sessionId: held.sessionId,
-		...(row.tier === 'check_then_do'
+		...(tier === 'check_then_do'
 			? {
 					check: {
 						objectId: held.objectId,
@@ -147,6 +156,8 @@ async function settle(
 		.set({
 			status: to.status,
 			settledAt: sql`now()`,
+			// A delayed call's arguments are financial data: gone as soon as the row settles.
+			toolArgs: null,
 			...(to.status === 'asked' ? { askCause: to.cause } : {}),
 		})
 		.where(and(eq(heldSends.id, held.id), eq(heldSends.status, 'claimed')))
@@ -179,6 +190,8 @@ async function settle(
 			actionId: held.id,
 			floor: false,
 		})
+		// The card that waited retires at the release time: the person gets the receipt, with Mark wrong.
+		await ensureSentReceiptCard(db, held.id)
 	}
 }
 
@@ -199,7 +212,12 @@ export async function releaseDueSends(
 	// A claim a dead server left behind: never sent again by itself.
 	const stale = await db
 		.update(heldSends)
-		.set({ status: 'asked', askCause: 'release_interrupted', settledAt: sql`now()` })
+		.set({
+			status: 'asked',
+			askCause: 'release_interrupted',
+			settledAt: sql`now()`,
+			toolArgs: null,
+		})
 		.where(
 			and(
 				eq(heldSends.status, 'claimed'),

@@ -33,6 +33,12 @@ function safeProviderMcp(provider: string) {
 		return undefined
 	}
 }
+import {
+	buildGrantsLine,
+	buildUseCaseLine,
+	loadCapabilityGrants,
+	readInstalledUseCases,
+} from '@mandat/api'
 import { issueApiKey, revokeSessionKeys } from '@maskin/auth'
 import type { Database } from '@maskin/db'
 import {
@@ -154,7 +160,9 @@ import {
 	type ActorIntegrationAccess,
 	attachesServer,
 	effectiveAccess,
+	hasAnyAccess,
 	listAgentAccess,
+	resolveEffectiveLevel,
 	savedIntegrationLevel,
 } from '../lib/integrations/agent-access'
 import {
@@ -221,6 +229,7 @@ import { withPostHogProjectPin } from '../lib/integrations/providers/posthog/pro
 import { isSlackBotToken } from '../lib/integrations/providers/slack/mcp-server'
 import { sweepYoutubeSessionLogs } from '../lib/integrations/providers/youtube/purge'
 import { getProvider } from '../lib/integrations/registry'
+import { mayAttachWhole } from '../lib/integrations/tool-trust'
 import {
 	CredentialResolutionTimeoutError,
 	LLM_ROUTE_API_KEY,
@@ -251,6 +260,8 @@ import {
 	withCredentialResolutionTimeout,
 } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
+import { loadCorrectionsBlock } from '../lib/mandates/corrections'
+import { GATE_READS_GRANTS } from '../lib/mandates/moved-marker'
 import { loadMandateRows } from '../lib/mandates/rows'
 import { decideServerAttach, serverRefusedNote } from '../lib/mandates/server-attach'
 import {
@@ -3486,6 +3497,11 @@ export class SessionManager extends EventEmitter {
 		// What the agent may do with each connected integration, told up front so it does
 		// not learn it by having calls refused. Best effort: a failed lookup leaves it out.
 		const accessRows = await this.loadAgentAccess(session)
+		// What the agent's grants say it may do, right after who it is.
+		const grantsBlock = await this.loadGrantsBlock(session)
+		// The checklist and done-when lines of the use cases installed on the agent, next to what
+		// its grants say.
+		const useCaseBlock = this.useCaseBlockOf(agent.metadata)
 		// A person can answer a card in a chat, and for a helper started from one.
 		const personReachable =
 			Boolean(sessionConfig.conversation) ||
@@ -3508,7 +3524,7 @@ export class SessionManager extends EventEmitter {
 			sessionConfig.conversation || sessionConfig.stop_on_result === true
 				? `\n\n## Asking the person\nWhen you want the person to choose, confirm or decide something that fits in 2 to 4 options, never write that question in your reply. Call the ask_user_question tool instead, with your recommended option first and the reason in its description, and end your turn without repeating the question. This overrides any instruction above to ask a follow-up question in your reply. A question that needs a free-text answer can still be written.${readablePrompt ? ' Do not ask at all when you can reasonably decide yourself.' : ''}`
 				: ''
-		const resolvedSystemPrompt = `${identityPreamble}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
+		const resolvedSystemPrompt = `${identityPreamble}${grantsBlock}${useCaseBlock}${conversationPreamble}${helperPreamble}${agent.systemPrompt ?? 'You are a helpful AI agent.'}
 
 ${accessPreamble}${missingToolBlock}${handoffBlock}${reportWorkBlock}${HUMAN_MESSAGE_STYLE}${askWithButtonsRule}`
 
@@ -4362,6 +4378,7 @@ ${cont.continues_prompt}
 		// would start with an empty key: leave it out and tell the agent why.
 		const unattached: string[] = []
 		const refusedServers: string[] = []
+		const pausedServers: string[] = []
 		if (customServers.length > 0) {
 			const index = await credentialIndex(this.db, session.workspaceId)
 			// A server Maskin cannot front can only be allowed or refused whole, here, by a mandate
@@ -4372,6 +4389,12 @@ ${cont.continues_prompt}
 			for (const { integration, server } of customServers) {
 				const key = customServerKey(integration)
 				const gated = isGatedRow(integration.config)
+				// A server that runs here cannot be paused tool by tool, so one a person trusted and that
+				// has since changed (or was flagged) is left out whole until a person approves it.
+				if (!mayAttachWhole(server)) {
+					pausedServers.push(`- ${integration.displayName ?? 'A tool server'}`)
+					continue
+				}
 				if (!gated && !decideServerAttach(mandateRows, session.actorId).attach) {
 					refusedServers.push(serverRefusedNote(integration.displayName))
 					continue
@@ -4392,6 +4415,9 @@ ${cont.continues_prompt}
 			}
 			if (refusedServers.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
 				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers were refused by a person and are not available:\n${refusedServers.join('\n')}\nDo not look for another way to reach them. If the task needs one, say so in your reply; an owner or admin can change the rule.`
+			}
+			if (pausedServers.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
+				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers paused\nThese tool servers changed after a person approved them, or were flagged, so they are paused and not available:\n${pausedServers.join('\n')}\nDo not look for another way to reach them. If the task needs one, say so in your reply; a person can review it on the access page.`
 			}
 			if (unattached.length > 0 && envVars.SYSTEM_PROMPT !== undefined) {
 				envVars.SYSTEM_PROMPT = `${envVars.SYSTEM_PROMPT}\n\n## Tool servers not attached\nThese tool servers are not available because they use a saved credential you cannot use yet:\n${unattached.join('\n')}\nDo not bring this up unless the task needs one of them. If it does, call list_keychain_credentials and request_keychain_access so a person can allow it, then continue in a new session.`
@@ -4913,6 +4939,35 @@ ${cont.continues_prompt}
 	}
 
 	/**
+	 * The grants block for this agent (rungs and capability names only), read from the grants table
+	 * at launch so a changed rung shows in the next session, then its recent corrections (at most 5
+	 * lines, codes and names only). Empty with no grants and no corrections. Best effort: a failed
+	 * lookup leaves it out and the session starts as it did before.
+	 */
+	private async loadGrantsBlock(session: typeof sessions.$inferSelect): Promise<string> {
+		try {
+			const grants = await loadCapabilityGrants(this.db, session.workspaceId)
+			// The agent's recent corrections come right after the grants line, matched by capability.
+			const corrections = await loadCorrectionsBlock(this.db, {
+				workspaceId: session.workspaceId,
+				agentId: session.actorId,
+				grantedCapabilities: new Set(
+					grants
+						.filter((g) => g.agentId === session.actorId || g.agentId === null)
+						.map((g) => g.capability),
+				),
+			})
+			return `${buildGrantsLine(session.actorId, grants)}${corrections}`
+		} catch (err) {
+			logger.warn('Could not load the agent grants', {
+				sessionId: session.id,
+				error: err instanceof Error ? err.name : 'unknown',
+			})
+			return ''
+		}
+	}
+
+	/**
 	 * Env vars for the Keychain credentials this session may read: bring-your-own API
 	 * keys, active or still inside their undo window, that an agent grant names for the
 	 * session's actor. A saved LOGIN is never injected, so its password never reaches the
@@ -4929,6 +4984,15 @@ ${cont.continues_prompt}
 	 * characters is skipped, and so is a later credential whose name an earlier one
 	 * already took (oldest wins), each with a warning that carries no value.
 	 */
+	/** The checklist block for the use cases installed on an agent. Never throws: a bad entry is left out. */
+	private useCaseBlockOf(metadata: unknown): string {
+		try {
+			return buildUseCaseLine(readInstalledUseCases(metadata))
+		} catch {
+			return ''
+		}
+	}
+
 	/** True when this run carries a work item and its workspace has the work judge on. Best effort. */
 	private async workJudgeOn(session: typeof sessions.$inferSelect): Promise<boolean> {
 		if (!session.workItemId) return false
@@ -4993,11 +5057,16 @@ ${cont.continues_prompt}
 		meta?: Map<string, SavedKeyMeta>,
 	): Promise<Record<string, string>> {
 		const env: Record<string, string> = {}
-		const rows = await this.db
+		// A workspace that has moved keeps its access in grants, not in the old tables the SQL below
+		// reads: its keys are all candidates, and each is asked of the grants (resolveEffectiveLevel).
+		// Read in the same query, so a launch costs no extra lookup.
+		const movedSql = sql<boolean>`COALESCE((SELECT (workspaces.settings->>'grants_moved_at') IS NOT NULL FROM workspaces WHERE workspaces.id = integrations.workspace_id), false)`
+		const candidates = await this.db
 			.select({
 				id: integrations.id,
 				displayName: integrations.displayName,
 				providerMode: integrations.providerMode,
+				moved: movedSql,
 				provider: integrations.provider,
 				config: integrations.config,
 			})
@@ -5015,10 +5084,25 @@ ${cont.continues_prompt}
 					// Written as literal qualified SQL, not Drizzle column objects: a correlated subquery
 					// built from those renders unqualified (known-pitfalls.md).
 					// An Allow for this one chat counts too, but only for sessions in that conversation.
-					sql`(EXISTS (SELECT 1 FROM agent_grants WHERE agent_grants.integration_id = integrations.id AND agent_grants.actor_id = ${session.actorId} AND agent_grants.access <> 'none') OR (integrations.default_agent_access = 'read' AND NOT EXISTS (SELECT 1 FROM agent_grants WHERE agent_grants.integration_id = integrations.id AND agent_grants.actor_id = ${session.actorId})) OR EXISTS (SELECT 1 FROM agent_chat_grants WHERE agent_chat_grants.integration_id = integrations.id AND agent_chat_grants.actor_id = ${session.actorId} AND agent_chat_grants.conversation_id = ${session.conversationId ?? null}))`,
+					sql`(${movedSql} OR EXISTS (SELECT 1 FROM agent_grants WHERE agent_grants.integration_id = integrations.id AND agent_grants.actor_id = ${session.actorId} AND agent_grants.access <> 'none') OR (integrations.default_agent_access = 'read' AND NOT EXISTS (SELECT 1 FROM agent_grants WHERE agent_grants.integration_id = integrations.id AND agent_grants.actor_id = ${session.actorId})) OR EXISTS (SELECT 1 FROM agent_chat_grants WHERE agent_chat_grants.integration_id = integrations.id AND agent_chat_grants.actor_id = ${session.actorId} AND agent_chat_grants.conversation_id = ${session.conversationId ?? null}))`,
 				),
 			)
 			.orderBy(asc(integrations.createdAt))
+		const rows: typeof candidates = []
+		for (const row of candidates) {
+			if (GATE_READS_GRANTS && row.moved === true) {
+				const level = await resolveEffectiveLevel(
+					this.db,
+					session.workspaceId,
+					row.id,
+					session.actorId,
+					null,
+					{ conversationId: session.conversationId },
+				)
+				if (level === null || !hasAnyAccess(level)) continue
+			}
+			rows.push(row)
+		}
 
 		for (const row of rows) {
 			const name = row.displayName ? byoApiKeyEnvName(row.displayName) : null

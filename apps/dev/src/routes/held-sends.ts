@@ -1,8 +1,13 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
-import { heldSends, objects } from '@maskin/db/schema'
-import { HELD_SEND_CANCEL_REASONS, HELD_SEND_STATUSES } from '@maskin/shared'
-import { and, desc, eq } from 'drizzle-orm'
+import { actors, heldSends, objects } from '@maskin/db/schema'
+import {
+	HELD_SEND_CANCEL_REASONS,
+	HELD_SEND_STATUSES,
+	heldSendActions,
+	heldSendStatusLine,
+} from '@maskin/shared'
+import { and, desc, eq, gte, inArray, isNull, or } from 'drizzle-orm'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { cancelHeldSend, markNotGone, putBackRow } from '../lib/held-sends/cancel'
 import { buildAutoActionDigest, timezoneOf } from '../lib/held-sends/digest'
@@ -20,6 +25,9 @@ import { isWorkspaceMember } from '../lib/workspace-auth'
 
 type Env = { Variables: { db: Database; actorId: string } }
 
+/** How long a settled action (sent, cancelled, asked, failed) stays on the access page. */
+const RECENTLY_SETTLED_MS = 7 * 24 * 60 * 60_000
+
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 /** Mounted under /api/objects: the list of one draft's held sends. */
 export const objectHeldSendsRoutes = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
@@ -36,11 +44,18 @@ const heldSendSchema = z.object({
 	dropped_from_tier: z.string().nullable(),
 	dropped_to_tier: z.string().nullable(),
 	put_back_at: z.string().nullable(),
+	/** One honest sentence: "Waiting, cancel until 14:20" or "Sent 14:20". */
+	status_line: z.string(),
+	/** The taps open now. Cancel only while it waits, Mark wrong only after it went. */
+	actions: z.object({ cancel: z.boolean(), mark_wrong: z.boolean() }),
+	released_at: z.string().nullable(),
+	hold_until_digest: z.boolean(),
+	digest_opened_at: z.string().nullable(),
 })
 
 type HeldRow = typeof heldSends.$inferSelect
 
-const present = (r: HeldRow) => ({
+const present = (r: HeldRow, timezone: string | null) => ({
 	id: r.id,
 	object_id: r.objectId,
 	kind: r.kind,
@@ -52,6 +67,16 @@ const present = (r: HeldRow) => ({
 	dropped_from_tier: r.droppedFromTier ?? null,
 	dropped_to_tier: r.droppedToTier ?? null,
 	put_back_at: r.putBackAt?.toISOString() ?? null,
+	status_line: heldSendStatusLine({
+		status: r.status,
+		releaseAt: r.releaseAt,
+		settledAt: r.settledAt,
+		timezone,
+	}),
+	actions: heldSendActions(r.status),
+	released_at: r.status === 'released' ? (r.settledAt?.toISOString() ?? null) : null,
+	hold_until_digest: r.holdUntilDigest,
+	digest_opened_at: r.digestOpenedAt?.toISOString() ?? null,
 })
 
 const listRoute = createRoute({
@@ -90,7 +115,92 @@ objectHeldSendsRoutes.openapi(listRoute, async (c) => {
 		.where(and(eq(heldSends.objectId, id), eq(heldSends.workspaceId, object.workspaceId)))
 		.orderBy(desc(heldSends.createdAt))
 		.limit(50)
-	return c.json({ held_sends: rows.map(present) }, 200)
+	const timezone = await timezoneOf(db, c.get('actorId'))
+	return c.json({ held_sends: rows.map((r) => present(r, timezone)) }, 200)
+})
+
+const workspaceHeldSchema = heldSendSchema.extend({
+	agent_id: z.string().uuid(),
+	agent_name: z.string().nullable(),
+})
+
+const workspaceListRoute = createRoute({
+	method: 'get',
+	path: '/',
+	tags: ['Held sends'],
+	summary: 'The held actions of a workspace',
+	description:
+		'Every action waiting in its undo window, then those that settled (sent, cancelled, asked, failed) in the last 7 days. Each carries its one honest sentence (status_line) and the taps open for it (actions), exactly as the digest does. Ids, kinds and times only, never message text.',
+	request: { headers: workspaceIdHeader },
+	responses: {
+		200: {
+			description: 'Held actions',
+			content: {
+				'application/json': { schema: z.object({ held_sends: z.array(workspaceHeldSchema) }) },
+			},
+		},
+		404: { description: 'Not found', content: { 'application/json': { schema: errorSchema } } },
+	},
+})
+
+app.openapi(workspaceListRoute, async (c) => {
+	const db = c.get('db')
+	const actorId = c.get('actorId')
+	const { 'x-workspace-id': workspaceId } = c.req.valid('header')
+	if (!(await isWorkspaceMember(db, actorId, workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	const since = new Date(Date.now() - RECENTLY_SETTLED_MS)
+	const rows = await db
+		.select()
+		.from(heldSends)
+		.where(
+			and(
+				eq(heldSends.workspaceId, workspaceId),
+				or(
+					inArray(heldSends.status, ['held', 'claimed']),
+					and(
+						inArray(heldSends.status, ['released', 'cancelled', 'asked', 'failed']),
+						// A row that never got a settled time counts from its release time.
+						or(
+							gte(heldSends.settledAt, since),
+							and(isNull(heldSends.settledAt), gte(heldSends.releaseAt, since)),
+						),
+					),
+				),
+			),
+		)
+		.orderBy(desc(heldSends.createdAt))
+		.limit(100)
+	const agentIds = [...new Set(rows.map((r) => r.agentId))]
+	const names = new Map<string, string>()
+	if (agentIds.length > 0) {
+		const found = await db
+			.select({ id: actors.id, name: actors.name })
+			.from(actors)
+			.where(inArray(actors.id, agentIds))
+		for (const a of found) names.set(a.id, a.name)
+	}
+	const timezone = await timezoneOf(db, actorId)
+	// Waiting first, soonest release on top. Then everything that settled, newest first. The order
+	// follows the clock, not the names, because it is a timeline.
+	const isWaiting = (status: string) => status === 'held' || status === 'claimed'
+	const waiting = rows
+		.filter((r) => isWaiting(r.status))
+		.sort((a, b) => a.releaseAt.getTime() - b.releaseAt.getTime())
+	const sent = rows
+		.filter((r) => !isWaiting(r.status))
+		.sort((a, b) => (b.settledAt ?? b.releaseAt).getTime() - (a.settledAt ?? a.releaseAt).getTime())
+	return c.json(
+		{
+			held_sends: [...waiting, ...sent].map((r) => ({
+				...present(r, timezone),
+				agent_id: r.agentId,
+				agent_name: names.get(r.agentId) ?? null,
+			})),
+		},
+		200,
+	)
 })
 
 const idParam = z.object({ id: z.string().uuid() })
@@ -180,7 +290,7 @@ app.openapi(cancelRoute, async (c) => {
 	}
 	return c.json(
 		{
-			held_send: present(outcome.held),
+			held_send: present(outcome.held, await timezoneOf(db, actorId)),
 			drop: outcome.drop.result,
 			dropped_from_tier: outcome.drop.result === 'dropped' ? outcome.drop.from : null,
 			dropped_to_tier: outcome.drop.result === 'dropped' ? outcome.drop.to : null,
@@ -247,10 +357,20 @@ const notGoneRoute = createRoute({
 	path: '/{id}/not-gone',
 	'x-viewer-policy': 'writer',
 	tags: ['Held sends'],
-	summary: 'Tap that a released send should not have gone',
+	summary: 'Mark a released send wrong',
 	description:
-		'A person says a send that already went out should not have. The rule row it came from drops one tier, once per action (a cancel, a bounce or a complaint on the same action does not drop it twice).',
-	request: { params: idParam },
+		'The Mark wrong tap. A person says a send that already went out should not have. The rule row it came from drops one tier, once per action (a cancel, a bounce or a complaint on the same action does not drop it twice). The optional reason (wrong or changed_mind) is kept on the decision record.',
+	request: {
+		params: idParam,
+		body: {
+			content: {
+				'application/json': {
+					schema: z.object({ reason: z.enum(HELD_SEND_CANCEL_REASONS).optional() }).strict(),
+				},
+			},
+			required: false,
+		},
+	},
 	responses: {
 		200: {
 			description: 'Dropped, or already dropped',
@@ -278,7 +398,13 @@ app.openapi(notGoneRoute, async (c) => {
 	if (!workspaceId || !(await isWorkspaceMember(db, actorId, workspaceId))) {
 		return c.json(createApiError('NOT_FOUND', 'Held send not found'), 404)
 	}
-	const outcome = await markNotGone(db, { workspaceId, heldSendId: id, actorId })
+	const body = c.req.valid('json')
+	const outcome = await markNotGone(db, {
+		workspaceId,
+		heldSendId: id,
+		actorId,
+		reason: body?.reason ?? null,
+	})
 	if (outcome.ok) {
 		return c.json(
 			{
@@ -302,10 +428,7 @@ app.openapi(notGoneRoute, async (c) => {
 		return c.json(createApiError('NOT_FOUND', 'Held send not found'), 404)
 	}
 	return c.json(
-		createApiError(
-			'CONFLICT',
-			'This send has not been released. Cancel is the tap while it waits.',
-		),
+		createApiError('CONFLICT', 'This send has not gone out yet. Cancel is the tap while it waits.'),
 		409,
 	)
 })
@@ -319,6 +442,11 @@ const lineSchema = z.object({
 	tier: z.enum(['check_then_do', 'do_and_tell']),
 	at: z.string(),
 	why_path: z.string(),
+	status_line: z.string(),
+	release_at: z.string(),
+	actions: z.object({ cancel: z.boolean(), mark_wrong: z.boolean() }),
+	hold_until_digest: z.boolean(),
+	digest_opened_at: z.string().nullable(),
 	taps: z.object({ not_gone: z.string().nullable(), put_back: z.string().nullable() }),
 	cancel_reason: z.enum(HELD_SEND_CANCEL_REASONS).nullable().optional(),
 	ask_cause: z.string().nullable().optional(),

@@ -19,6 +19,7 @@ import { ApiErrorCode, createApiError, mapStatusToCode, validationFailureHook } 
 import { createHealthHandler } from './lib/health'
 import { PlanCapExceededError, TrialNotStartedError } from './lib/llm-routing'
 import { logger } from './lib/logger'
+import { stopGuard } from './lib/mandates/stop-guard'
 import { commitSha, createReadyHandler } from './lib/readiness'
 import { redactLogLine } from './lib/redact-path'
 import { requestTiming } from './lib/request-timing'
@@ -38,6 +39,7 @@ import { inFlightCap } from './middleware/in-flight-cap'
 import { listReadCache } from './middleware/list-read-cache'
 import { supportChatScope } from './middleware/support-chat-scope'
 import { workspaceScope } from './middleware/workspace-scope'
+import accessStopsRoutes from './routes/access-stops'
 import accountRoutes from './routes/account'
 import actorAvatarRoutes from './routes/actor-avatar'
 import actorCheckerRoleRoutes from './routes/actor-checker-role'
@@ -48,6 +50,7 @@ import adminLinkedinUnipileRoutes from './routes/admin-linkedin-unipile'
 import agentServerReconcileRoutes from './routes/agent-server-reconcile'
 import agentSkillAttachmentsRoutes from './routes/agent-skill-attachments'
 import agentSkillsRoutes from './routes/agent-skills'
+import agentUseCasesRoutes from './routes/agent-use-cases'
 import apiKeysRoutes from './routes/api-keys'
 import authRoutes from './routes/auth'
 import billingRoutes from './routes/billing'
@@ -670,6 +673,9 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 		}),
 	)
 
+	// A stopped agent's writes are refused here, after auth knows who it is.
+	app.use('/api/*', stopGuard(db))
+
 	app.use('/api/*', createIdempotencyMiddleware(db))
 
 	// After auth, so the cache is only read for a proven member. Per-person, a few seconds long.
@@ -709,6 +715,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/github-link-lookup', githubLinkLookupRoutes)
 	app.route('/api/actors', agentSkillsRoutes)
 	app.route('/api/actors', agentSkillAttachmentsRoutes)
+	app.route('/api/actors', agentUseCasesRoutes)
 	app.route('/api/work', workReportRoutes)
 	app.route('/api/workspaces', workspacesRoutes)
 	app.route('/api/workspaces', workspaceSkillsRoutes)
@@ -779,6 +786,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/gate-records', gateRecordsRoutes)
 	// The one autonomy page: the ladder, the exception rows, floors, offers and the replay preview.
 	app.route('/api/mandates', mandatesRoutes)
+	app.route('/api/access', accessStopsRoutes)
 	app.route('/api/guardrails', guardrailsRoutes)
 	// Stripe webhook mounted at /api/webhooks/stripe BEFORE the integrations
 	// catchall (`/api/webhooks/:provider`) so the more-specific match wins.

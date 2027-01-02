@@ -100,6 +100,66 @@ export const customMcpServerSchema = z
 	.object({
 		...serverFields,
 		allowed_tools: z.array(z.string().trim().min(1).max(200)).min(1).max(200).optional(),
+		/**
+		 * The approved baseline: a hash of each tool's definition (name, description, input shape)
+		 * when the server was connected. Written only by the server at save, never by a caller, so it
+		 * is not in the write schema. Later tool lists are compared against it and never overwrite it.
+		 */
+		tool_fingerprints: z
+			.record(z.string().min(1).max(200), z.string().regex(/^[0-9a-f]{64}$/))
+			.refine((v) => Object.keys(v).length <= 500, 'At most 500 tool fingerprints')
+			.optional(),
+		/**
+		 * Tools the gateway saw with a definition that differs from the baseline. A mark, kept until a
+		 * person approves the change (which takes a new baseline and clears it). Written only by the
+		 * server, never by a caller, so it is not in the write schema.
+		 */
+		changed_tools: z.array(z.string().min(1).max(200)).max(500).optional(),
+		/**
+		 * The pin of each tool when a person trusted the server: a hash of its full definition plus
+		 * the text the hash was taken from, so a change can be shown as old text beside new text. The
+		 * first baseline (tool_fingerprints) covered less and keeps working until a tool is seen
+		 * matching it, when its pin is written. Written only by the server, never by a caller.
+		 */
+		tool_pins: z
+			.record(
+				z.string().min(1).max(200),
+				z
+					.object({
+						hash: z.string().regex(/^[0-9a-f]{64}$/),
+						description: z.string().max(20_000),
+						input: z.string().max(30_000),
+						output: z.string().max(30_000),
+						annotations: z.string().max(2_000),
+						title: z.string().max(300),
+						truncated: z.boolean(),
+					})
+					.strict(),
+			)
+			.refine((v) => Object.keys(v).length <= 500, 'At most 500 tool pins')
+			.optional(),
+		/** Tools listed that no pin covers, on a trusted server. Not callable until a person approves. */
+		new_tools: z.array(z.string().min(1).max(200)).max(500).optional(),
+		/** Tools a person or an agent flagged. Blocked, and only a person lifts it. */
+		flagged_tools: z.array(z.string().min(1).max(200)).max(500).optional(),
+		/**
+		 * Who trusted the server and when. Only a person writes it. launch is, for a server that runs
+		 * in the agent's container, the hash of the exact command and arguments that was trusted: any
+		 * edit to either stops being that server.
+		 */
+		trusted: z
+			.object({
+				by: z.string().uuid(),
+				at: z.string().datetime(),
+				launch: z
+					.string()
+					.regex(/^[0-9a-f]{64}$/)
+					.optional(),
+			})
+			.strict()
+			.optional(),
+		/** A server that runs in the container, flagged whole (it has no per-tool list to flag from). */
+		flagged: z.boolean().optional(),
 	})
 	.strict()
 	.superRefine(checkServer)

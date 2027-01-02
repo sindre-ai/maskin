@@ -80,3 +80,77 @@ describe('the server definition', () => {
 		expect(customMcpServerSchema.safeParse(withList).success).toBe(true)
 	})
 })
+
+describe('tool_fingerprints', () => {
+	const fingerprints = { get_a: 'a'.repeat(64) }
+
+	it('is accepted in a stored server, so the save route can keep the baseline', () => {
+		const parsed = customMcpServerSchema.parse({ ...HTTP, tool_fingerprints: fingerprints })
+		expect(parsed.tool_fingerprints).toEqual(fingerprints)
+	})
+
+	it('is refused in a write, so no caller can send their own hashes', () => {
+		expect(
+			customMcpServerWriteSchema.safeParse({ ...HTTP, tool_fingerprints: fingerprints }).success,
+		).toBe(false)
+	})
+
+	it('refuses a value that is not a sha256 hash', () => {
+		expect(
+			customMcpServerSchema.safeParse({ ...HTTP, tool_fingerprints: { get_a: 'nope' } }).success,
+		).toBe(false)
+	})
+})
+
+describe('changed_tools', () => {
+	it('is accepted in a stored server, so the gateway can keep the mark', () => {
+		const parsed = customMcpServerSchema.parse({ ...HTTP, changed_tools: ['get_a'] })
+		expect(parsed.changed_tools).toEqual(['get_a'])
+	})
+
+	it('is refused in a write, so no caller can set or clear it', () => {
+		expect(
+			customMcpServerWriteSchema.safeParse({ ...HTTP, changed_tools: ['get_a'] }).success,
+		).toBe(false)
+	})
+})
+
+describe('what a person decided about a server', () => {
+	const pin = {
+		hash: 'a'.repeat(64),
+		description: 'Returns a report.',
+		input: '{}',
+		output: '',
+		annotations: '',
+		title: '',
+		truncated: false,
+	}
+	const trust = {
+		tool_pins: { get_a: pin },
+		new_tools: ['get_b'],
+		flagged_tools: ['get_c'],
+		trusted: { by: '00000000-0000-4000-8000-000000000001', at: '2027-01-01T08:00:00.000Z' },
+		flagged: true,
+	}
+
+	it('is accepted in a stored server', () => {
+		const parsed = customMcpServerSchema.parse({ ...HTTP, ...trust })
+		expect(parsed.tool_pins?.get_a).toEqual(pin)
+		expect(parsed.trusted?.by).toBe(trust.trusted.by)
+	})
+
+	it('is refused in a write, field by field, so no caller can trust, pin, flag or unflag', () => {
+		for (const [key, value] of Object.entries(trust)) {
+			expect(customMcpServerWriteSchema.safeParse({ ...HTTP, [key]: value }).success, key).toBe(
+				false,
+			)
+		}
+	})
+
+	it('refuses a pin that is not a hash', () => {
+		expect(
+			customMcpServerSchema.safeParse({ ...HTTP, tool_pins: { get_a: { ...pin, hash: 'nope' } } })
+				.success,
+		).toBe(false)
+	})
+})

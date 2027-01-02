@@ -1,8 +1,10 @@
+import { type Grant, type GrantContext, accessFromView, viewGrants } from '@mandat/api'
 import type { AgentAccess } from '../integrations/agent-access'
-import { classifyLevel, classifyTool } from '../integrations/tool-kinds'
+import { type ToolLevel, classifyLevel, classifyTool } from '../integrations/tool-kinds'
+import { amountOfArgs } from './call-amount'
 import { decideAction } from './decide'
-import { detectFloor } from './floors'
-import { classifyUnplacedTool } from './tool-verb'
+import { detectFloor, isPermanentDelete } from './floors'
+import { classifyUnplacedTool, firstWordOf } from './tool-verb'
 import type { ActionDescription, GateDecision, GroupLevel, MandateRowInput } from './types'
 
 /**
@@ -47,16 +49,42 @@ export interface ToolCallFacts {
 	toolName: string
 	args?: unknown
 	annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } | null
+	/**
+	 * The level the tool itself needs, when the door knows it better than the name tables do: a
+	 * custom server's own tool levels place its draft tool at Draft. Left out, the name tables decide.
+	 */
+	toolLevel?: ToolLevel | null
 	access: AgentAccess
 	agentId: string
 	rows: readonly MandateRowInput[]
 	/** true when a card can be posted for a person to approve this exact call. */
 	approvalPath: boolean
 	groups?: ToolGroupLevels
+	/**
+	 * How many actions of this provider's tools the agent already did today without a person's yes.
+	 * Read from the daily counter by the door and passed in, so this file stays free of the clock
+	 * and the database. Left out it counts as none.
+	 */
+	volumeToday?: number
+	/**
+	 * The workspace's capability grants. Left out or empty, the answer is the one the access level
+	 * and the rows give, which is today's. A grant for this provider's tools speaks for them instead.
+	 */
+	grants?: readonly Grant[]
+	/**
+	 * The chat the call comes from and the time now, for a workspace that has moved to grants: a
+	 * chat lift counts only in its own chat and only before it ends. Left out, no lift counts, which
+	 * only tightens.
+	 */
+	grantContext?: GrantContext
 }
 
 /** The row kind a rule on a provider's tools is keyed on. */
 export const toolRowKind = (provider: string): string => `tool:${provider}`
+
+/** What the grants say for this agent and this provider's tools. The one lookup the gate and its description share. */
+const grantViewOf = (f: ToolCallFacts) =>
+	viewGrants(f.agentId, toolRowKind(f.provider), f.grants ?? [], f.rows, f.grantContext)
 
 /**
  * One decision for a tool call. Nothing here is read from the agent beyond the tool name and its
@@ -65,8 +93,15 @@ export const toolRowKind = (provider: string): string => `tool:${provider}`
  * the tool's own name through detectFloor.
  */
 export function decideToolCallByRules(f: ToolCallFacts): GateDecision {
-	const { description, level } = describeToolCall(f)
-	return decideAction(description, f.rows, level)
+	const view = grantViewOf(f)
+	// A workspace that has moved passes the context, and the access it passes in already is the
+	// agent's rung for this very tool (its group's capability), read from the grants. The own grant
+	// of tool:<provider> must not replace it: a group a person set lower stays lower.
+	const { description, level } = describeToolCall({
+		...f,
+		access: f.grantContext ? f.access : accessFromView(view, f.access),
+	})
+	return decideAction(description, view.rows, level)
 }
 
 /**
@@ -83,7 +118,7 @@ export function describeToolCall(f: ToolCallFacts): {
 	// a second time. Rows and floors still tighten it. Any other tool at Draft asks.
 	const level =
 		placed === 'draft' &&
-		classifyLevel(f.provider, f.toolName, f.annotations ?? undefined) === 'draft'
+		(f.toolLevel ?? classifyLevel(f.provider, f.toolName, f.annotations ?? undefined)) === 'draft'
 			? 'full'
 			: placed
 	const placedWrite = classifyTool(f.provider, f.toolName, f.annotations ?? undefined) === 'write'
@@ -92,6 +127,11 @@ export function describeToolCall(f: ToolCallFacts): {
 		placed === 'unplaced'
 			? placedWrite || classifyUnplacedTool(f.toolName, f.annotations).write
 			: placedWrite
+	// A delete or remove tool is a permanent delete, and a floor, when this agent's own setting
+	// passed over the rule that asks for every agent: a person made the agent Do for the tool
+	// server's writes, and that never reaches a delete. Every other call keeps the answer it had.
+	const passedOverAsk = grantViewOf(f).passedOverAsk === true
+	const unplaced = classifyUnplacedTool(f.toolName, f.annotations)
 	const floor = detectFloor({
 		provider: f.provider,
 		tool: f.toolName,
@@ -99,6 +139,13 @@ export function describeToolCall(f: ToolCallFacts): {
 		write,
 		audience: 'internal',
 		isSend: false,
+		permanentDelete:
+			passedOverAsk &&
+			isPermanentDelete({
+				firstWord: unplaced.firstWord,
+				reversible: unplaced.reversible,
+				ownWork: false,
+			}),
 	})
 	return {
 		level,
@@ -112,6 +159,9 @@ export function describeToolCall(f: ToolCallFacts): {
 			floor,
 			viaDraft: false,
 			approvalPath: f.approvalPath,
+			amount: amountOfArgs(f.args),
+			volumeToday: f.volumeToday ?? 0,
+			actionType: firstWordOf(f.toolName) || null,
 		},
 	}
 }

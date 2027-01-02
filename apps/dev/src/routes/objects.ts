@@ -101,6 +101,7 @@ import { buildObjectFieldFilterConditions } from '../lib/object-field-filters'
 import { buildObjectPreview } from '../lib/object-preview'
 import { loadObjectSessionActivity } from '../lib/object-session-activity'
 import { BodyEditError, applyObjectUpdate } from '../lib/object-update'
+import { holdAgentObjectWrite } from '../lib/object-write-check'
 import { postSignupWelcomeComment } from '../lib/onboarding/signup-welcome'
 import {
 	errorSchema,
@@ -2662,6 +2663,23 @@ export async function applyObjectPatch(
 		}
 	}
 
+	// An agent's risky write (a status change on the short list, archive, an edit of another
+	// actor's work) is checked against its rung here, before the transaction and before the
+	// outcome check, so a refused write never starts a model check or holds a row lock.
+	const writeHold = await holdAgentObjectWrite(db, {
+		actorId,
+		actorType: ctx.actorType,
+		sessionId: ctx.sessionId,
+		existing,
+		via: 'update',
+		patch: body,
+	})
+	if (writeHold.held) {
+		return writeHold.outcome === 'refused'
+			? reply(createApiError('FORBIDDEN', writeHold.message, undefined, writeHold.hint), 403)
+			: reply(createApiError('CONFLICT', writeHold.message, undefined, writeHold.hint), 409)
+	}
+
 	// An agent closing a job that has an approved done-when list is held for the outcome check.
 	// The check runs here, before the write, and the write refuses a close that skipped it.
 	let outcomeCheckId: string | undefined
@@ -3223,13 +3241,18 @@ const deleteObjectRoute = createRoute({
 			},
 			description: 'Object deleted',
 		},
+		403: {
+			content: { 'application/json': { schema: errorSchema } },
+			description: 'An agent whose access does not allow deleting. Nothing was deleted.',
+		},
 		404: {
 			content: { 'application/json': { schema: errorSchema } },
 			description: 'Object not found',
 		},
 		409: {
 			content: { 'application/json': { schema: errorSchema } },
-			description: 'The object is the flow of an installed marketplace flow; uninstall it instead',
+			description:
+				"The object is the flow of an installed marketplace flow (uninstall it instead), or an agent's delete waits for a person's go",
 		},
 	},
 })
@@ -3650,6 +3673,21 @@ app.openapi(bulkUpdateObjectsRoute, async (c) => {
 			}
 		}
 
+		// The same check as a single update, once per item, before anything is planned. A held or
+		// refused item is reported and the rest still apply.
+		const writeHold = await holdAgentObjectWrite(db, {
+			actorId,
+			actorType: c.get('actorType'),
+			sessionId: c.get('maskinSessionId'),
+			existing,
+			via: 'bulk_update',
+			patch,
+		})
+		if (writeHold.held) {
+			results.push({ id, ok: false, error: writeHold.message })
+			continue
+		}
+
 		// A close behind the outcome check goes through the single update, where the check runs.
 		if (
 			c.get('actorType') === 'agent' &&
@@ -3848,6 +3886,20 @@ app.openapi(deleteObjectRoute, async (c) => {
 		},
 	})
 	if (lock.refusal) return c.json(lock.refusal.body as never, lock.refusal.status as never)
+
+	// An agent's delete is checked against its rung before anything is removed.
+	const writeHold = await holdAgentObjectWrite(db, {
+		actorId,
+		actorType: c.get('actorType'),
+		sessionId: c.get('maskinSessionId'),
+		existing,
+		via: 'delete',
+	})
+	if (writeHold.held) {
+		return writeHold.outcome === 'refused'
+			? c.json(createApiError('FORBIDDEN', writeHold.message, undefined, writeHold.hint), 403)
+			: c.json(createApiError('CONFLICT', writeHold.message, undefined, writeHold.hint), 409)
+	}
 
 	// The flow object of an installed marketplace flow is referenced by its install row
 	// (installed_loops.object_id, no cascade). Refuse plainly instead of letting the delete

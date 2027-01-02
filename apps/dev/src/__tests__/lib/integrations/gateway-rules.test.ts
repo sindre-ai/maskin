@@ -3,6 +3,14 @@ import { Hono } from 'hono'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { row } from '../mandates/helpers'
 
+vi.mock('../../../lib/mandates/resolver', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/resolver')>()),
+	...(await import('../mandates/resolver-mocks')).noProtections,
+}))
+vi.mock('../../../lib/mandates/record', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/record')>()),
+	...(await import('../mandates/resolver-mocks')).noRecords,
+}))
 vi.mock('../../../lib/events/record-event', () => ({ recordEvent: vi.fn(async () => {}) }))
 vi.mock('../../../lib/analytics/integration-events', async (importOriginal) => ({
 	...(await importOriginal<typeof import('../../../lib/analytics/integration-events')>()),
@@ -10,6 +18,12 @@ vi.mock('../../../lib/analytics/integration-events', async (importOriginal) => (
 }))
 
 const loadMandateRows = vi.fn()
+vi.mock('@mandat/api/store', () => ({ loadCapabilityGrants: vi.fn(async () => []) }))
+// These cases use a workspace that has not moved to grants, so the gate reads the old rules.
+vi.mock('../../../lib/mandates/moved-marker', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/moved-marker')>()),
+	readsGrants: async () => false,
+}))
 vi.mock('../../../lib/mandates/rows', () => ({
 	loadMandateRows: (...a: unknown[]) => loadMandateRows(...a),
 }))
@@ -44,16 +58,23 @@ import { type ProxyContext, proxyMcp } from '../../../routes/integrations-gatewa
 const SESSION = '5b0d2f0e-9a5c-4a53-9b3a-1c2d3e4f5a6b'
 const HOLD_MESSAGE = 'A rule in this workspace asks a person first. A card is waiting.'
 
-type Env = { Variables: { db: Database; apiKeySessionId?: string | null } }
+type Env = {
+	Variables: { db: Database; apiKeySessionId?: string | null; actorType?: string }
+}
 
 let fetchMock: ReturnType<typeof vi.fn>
 
 /** proxyMcp behind a bare route, as the gateway and the custom server route call it. */
-function appFor(over: Partial<ProxyContext>, sessionId: string | null = SESSION) {
+function appFor(
+	over: Partial<ProxyContext>,
+	sessionId: string | null = SESSION,
+	actorType = 'agent',
+) {
 	const app = new Hono<Env>()
 	app.post('/gateway', async (c) => {
 		c.set('db', {} as Database)
 		c.set('apiKeySessionId', sessionId)
+		c.set('actorType', actorType)
 		return proxyMcp(c, {
 			workspaceId: 'ws-1',
 			actorId: 'agent-1',
@@ -127,6 +148,28 @@ describe('the gateway asks the rules for a write', () => {
 		)
 	})
 
+	it('judges a call from an agent key with no session, a harness outside Maskin, like any other', async () => {
+		const out = await callTool(appFor({}, null, 'agent'), 'stripe_api_write', {
+			path: '/v1/refunds',
+		})
+		expect(out.result.isError).toBe(true)
+		expect(out.result.content[0].text).toContain(HOLD_MESSAGE)
+		expect(reachedUpstream()).toBe(false)
+		expect(holdOutsideFlow).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ agentId: 'agent-1', outside: true }),
+		)
+	})
+
+	it('does not hold a person\u2019s own call with no session', async () => {
+		const out = await callTool(appFor({}, null, 'human'), 'stripe_api_write', {
+			path: '/v1/refunds',
+		})
+		expect(out.result.isError).toBeUndefined()
+		expect(holdOutsideFlow).not.toHaveBeenCalled()
+		expect(reachedUpstream()).toBe(true)
+	})
+
 	it('lets the same write through once a person has approved that call', async () => {
 		holdOutsideFlow.mockResolvedValue({ held: false })
 		const out = await callTool(appFor({}), 'stripe_api_write')
@@ -168,7 +211,7 @@ describe('the gateway asks the rules for a write', () => {
 	})
 
 	it('does not hold a person chatting, who has no session to link a card task to', async () => {
-		const out = await callTool(appFor({}, null), 'stripe_api_write')
+		const out = await callTool(appFor({}, null, 'human'), 'stripe_api_write')
 		expect(out.result.isError).toBeUndefined()
 		expect(loadMandateRows).not.toHaveBeenCalled()
 		expect(holdOutsideFlow).not.toHaveBeenCalled()

@@ -2,6 +2,8 @@ import type { Database } from '@maskin/db'
 import { events, actors, sessions } from '@maskin/db/schema'
 import {
 	type CheckResult,
+	type CorrectionHow,
+	type CorrectionReason,
 	type DoneLevel,
 	GATE_DECISION_ACTION,
 	GATE_FOLLOW_UP_ACTION,
@@ -11,7 +13,7 @@ import {
 	type MandateTier,
 	type ShadowVerdict,
 } from '@maskin/shared'
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, gte, sql } from 'drizzle-orm'
 import { recordEventReturning } from '../events/record-event'
 import { logger } from '../logger'
 import { resolveInitiator } from './initiator'
@@ -30,6 +32,27 @@ import { type DecisionWording, wordDecision } from './wording'
  */
 
 export const GATE_RECORD_VERSION = 1
+
+/** One repeat of a decision that already has a record today. */
+export const GATE_REPEAT_ACTION = 'gate_repeat'
+
+/** How many times a decision has happened: the 1 it was written with, plus each repeat row. */
+export async function countGateRepeats(
+	db: Database,
+	p: { workspaceId: string; decisionEventId: number },
+): Promise<number> {
+	const [row] = await db
+		.select({ n: sql<string>`count(*)` })
+		.from(events)
+		.where(
+			and(
+				eq(events.workspaceId, p.workspaceId),
+				eq(events.action, GATE_REPEAT_ACTION),
+				sql`${events.data}->>'decisionEventId' = ${String(p.decisionEventId)}`,
+			),
+		)
+	return 1 + Number(row?.n ?? 0)
+}
 
 /** Where the run came from: the delegation chain, from the spawned and produced_by records. */
 export interface DecisionDelegation {
@@ -68,6 +91,12 @@ export interface GateDecisionData {
 	causeEventId: number | null
 	/** Set when this record corrects an older decision record. */
 	corrects: number | null
+	/**
+	 * Set on a record that repeats are counted on: the same agent, tool and cause in one day land on
+	 * this one record, and each repeat is a small row under it (GATE_REPEAT_ACTION), not a new
+	 * decision record (spec section 3).
+	 */
+	dedupe_key?: string
 }
 
 export interface RecordGateDecisionParams {
@@ -91,6 +120,11 @@ export interface RecordGateDecisionParams {
 	/** Default: the event that created the session. */
 	causeEventId?: number | null
 	corrects?: number | null
+	/**
+	 * Set by a refusing path. The same key on the same day is the same record: its repeats are rows under it
+	 * and nothing new is written.
+	 */
+	dedupeKey?: string
 }
 
 export interface RecordedDecision {
@@ -169,6 +203,54 @@ export async function recordGateDecision(
 	db: Database,
 	p: RecordGateDecisionParams,
 ): Promise<RecordedDecision> {
+	const key = p.dedupeKey
+	if (!key) return insertGateDecision(db, p)
+	return db.transaction(async (tx) => {
+		const txDb = tx as unknown as Database
+		await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`gate-record:${key}`}))`)
+		const since = new Date(
+			Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()),
+		)
+		const [existing] = await tx
+			.select({ id: events.id, entityType: events.entityType, entityId: events.entityId })
+			.from(events)
+			.where(
+				and(
+					eq(events.workspaceId, p.workspaceId),
+					eq(events.action, GATE_DECISION_ACTION),
+					eq(events.actorId, p.agentId),
+					sql`${events.data}->>'dedupe_key' = ${key}`,
+					gte(events.createdAt, since),
+				),
+			)
+			.orderBy(desc(events.id))
+			.limit(1)
+		if (existing) {
+			// History is append-only (migration 0207), so a repeat is its own row under the decision
+			// and the decision keeps one record. Repeats of a decision are the 1 it was written with
+			// plus these rows (countGateRepeats).
+			await recordEventReturning(txDb, {
+				workspaceId: p.workspaceId,
+				actorId: p.agentId,
+				action: GATE_REPEAT_ACTION,
+				entityType: existing.entityType,
+				entityId: existing.entityId,
+				data: { decisionEventId: existing.id, dedupe_key: key },
+			})
+			return {
+				eventId: existing.id,
+				wording: wordDecision(p.decision, p.kindLabel),
+				initiator: await resolveInitiator(txDb, p.sessionId),
+			}
+		}
+		return insertGateDecision(txDb, p)
+	})
+}
+
+async function insertGateDecision(
+	db: Database,
+	p: RecordGateDecisionParams,
+): Promise<RecordedDecision> {
 	const initiator = await resolveInitiator(db, p.sessionId)
 	let { description, decision } = p
 	if (description.initiator !== initiator) {
@@ -211,6 +293,7 @@ export async function recordGateDecision(
 		rehearsed: p.rehearsed ?? false,
 		causeEventId: p.causeEventId !== undefined ? p.causeEventId : facts.startedEventId,
 		corrects: p.corrects ?? null,
+		...(p.dedupeKey ? { dedupe_key: p.dedupeKey } : {}),
 	}
 	const { entityType, entityId } = filingEntity({
 		objectId,
@@ -241,6 +324,19 @@ export type GateFollowUpPayload =
 	| { kind: 'shadow'; verdict: ShadowVerdict }
 	| { kind: 'row_dropped'; rowId: string; from: MandateTier; to: MandateTier; cause: string }
 	| { kind: 'row_restored'; rowId: string; tier: MandateTier }
+	| {
+			kind: 'overridden'
+			/** The decision's outcome after the tap. Always overridden. */
+			outcome: 'overridden'
+			how: CorrectionHow
+			/** The one reason given at the tap, or null when the tap carries none (an edit). */
+			reason: CorrectionReason | null
+			/** The agent whose action was overridden. */
+			agentId: string
+			/** The capability (row kind) and object type the action was about. */
+			capability: string
+			objectType: string
+	  }
 
 export interface GateFollowUpData {
 	v: typeof GATE_RECORD_VERSION

@@ -6,6 +6,8 @@ import {
 	integrations,
 } from '@maskin/db/schema'
 import { and, eq, notInArray, sql } from 'drizzle-orm'
+import { allowCredentialForAgents } from '../mandates/credential-grants'
+import { assertOldTablesWritable, isWorkspaceMoved } from '../mandates/moved-marker'
 import { assertIcloudSendRule } from './providers/icloud/send-rule'
 
 /**
@@ -24,6 +26,17 @@ export async function insertKeychainGrants(
 ): Promise<void> {
 	const ids = [...new Set(input.actorIds)]
 	if (ids.length === 0) return
+	// A moved workspace keeps its levels in grants, so a new key gets a grant and no old-table row.
+	if (await isWorkspaceMoved(tx, input.workspaceId)) {
+		await allowCredentialForAgents(tx, {
+			workspaceId: input.workspaceId,
+			integrationId: input.integrationId,
+			agentIds: ids,
+			setBy: input.createdBy,
+			cause: 'A saved key or login was added for this agent',
+		})
+		return
+	}
 	await tx
 		.insert(agentGrants)
 		.values(
@@ -159,6 +172,7 @@ export async function upsertAgentGrant(
 		createdBy: string
 	},
 ): Promise<AgentGrantAccess | null> {
+	await assertOldTablesWritable(tx, input.workspaceId)
 	const [existing] = await tx
 		.select({ access: agentGrants.access, groupLevels: agentGrants.groupLevels })
 		.from(agentGrants)

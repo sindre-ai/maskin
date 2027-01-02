@@ -693,10 +693,14 @@ export const mandates = pgTable(
 		tier: text('tier').$type<MandateTier>().notNull(),
 		maxAmount: numeric('max_amount'),
 		maxPerDay: integer('max_per_day'),
+		// The action types the row covers (create, update, send, delete, ...). Null covers them all.
+		actionTypes: text('action_types').array(),
 		source: text('source').$type<MandateSource>().notNull(),
 		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
 		// Why the system lowered a row, when it did.
 		cause: text('cause'),
+		// The row holds its sends until the next digest (24 hours at most) instead of the 15 minute window.
+		holdUntilDigest: boolean('hold_until_digest').notNull().default(false),
 		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [
@@ -721,6 +725,197 @@ export const mandates = pgTable(
 	],
 )
 export type Mandate = typeof mandates.$inferSelect
+
+/**
+ * The one ladder an agent's grants sit on, lowest to highest: Off, Read, Ask, Check then do, Do
+ * and tell, Do. The code that reads it lives in apps/dev/src/lib/mandat.
+ */
+export type CapabilityGrantRung = 'off' | 'read' | 'ask' | 'check_then_do' | 'do_and_tell' | 'do'
+
+/**
+ * What one agent may do with one capability (a tool group, named by its row kind), on one ladder.
+ * A row with narrows false is the agent's own grant: one per agent and capability, no scope, no
+ * caps. A row with narrows true is an exception to it: a scope (audience, initiator), a cap (an
+ * amount, a count per day), or every agent when agent_id is null. An exception only asks, checks
+ * or does and tells, and only ever tightens. Read on every try and never cached.
+ * Two shapes sit beside these: the default row (an own grant with no agent, for agents added
+ * later; never read for an agent that exists) and a chat lift (an own-type grant with a chat and an
+ * expiry, which holds only in that chat until it expires).
+ */
+export const capabilityGrants = pgTable(
+	'capability_grants',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		// Null is every agent in the workspace, and only an exception may say so.
+		agentId: uuid('agent_id').references(() => actors.id, { onDelete: 'cascade' }),
+		// The row kind the mandates are keyed on today (email, slack_message, tool:gmail, ...).
+		capability: text('capability').notNull(),
+		rung: text('rung').$type<CapabilityGrantRung>().notNull(),
+		narrows: boolean('narrows').notNull().default(false),
+		audience: text('audience').$type<MandateAudience>(),
+		initiator: text('initiator').$type<MandateInitiator>(),
+		maxAmount: numeric('max_amount'),
+		maxPerDay: integer('max_per_day'),
+		// The action types the grant covers (create, update, send, delete, ...). Null covers them all.
+		actionTypes: text('action_types').array(),
+		source: text('source').$type<MandateSource>().notNull(),
+		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
+		cause: text('cause'),
+		// The grant holds its sends until the next digest (24 hours at most) instead of the 15 minute window.
+		holdUntilDigest: boolean('hold_until_digest').notNull().default(false),
+		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+		// A chat lift: the grant holds only in this chat and only until it expires. A row with a chat
+		// must have an expiry, so a lift is never permanent.
+		expiresAt: timestamp('expires_at', { withTimezone: true }),
+		conversationId: uuid('conversation_id').references((): AnyPgColumn => conversations.id, {
+			onDelete: 'cascade',
+		}),
+	},
+	(t) => [
+		uniqueIndex('capability_grants_scope_uniq').on(
+			t.workspaceId,
+			sql`coalesce(${t.agentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+			t.capability,
+			t.narrows,
+			sql`coalesce(${t.audience}, '')`,
+			sql`coalesce(${t.initiator}, '')`,
+			sql`coalesce(${t.conversationId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+		),
+		index('capability_grants_workspace_capability_idx').on(t.workspaceId, t.capability),
+		check(
+			'capability_grants_rung_enum',
+			sql`${t.rung} IN ('off', 'read', 'ask', 'check_then_do', 'do_and_tell', 'do')`,
+		),
+		check(
+			'capability_grants_source_enum',
+			sql`${t.source} IN ('starting', 'person', 'earned', 'system')`,
+		),
+		check(
+			'capability_grants_audience_enum',
+			sql`${t.audience} IS NULL OR ${t.audience} IN ('internal', 'existing_thread', 'warm_contact', 'first_contact', 'public')`,
+		),
+		check(
+			'capability_grants_initiator_enum',
+			sql`${t.initiator} IS NULL OR ${t.initiator} IN ('person', 'routine', 'agent', 'unknown')`,
+		),
+		check(
+			'capability_grants_own_shape',
+			sql`${t.narrows} OR (${t.audience} IS NULL AND ${t.initiator} IS NULL AND ${t.maxAmount} IS NULL AND ${t.maxPerDay} IS NULL AND ${t.actionTypes} IS NULL AND (${t.agentId} IS NOT NULL OR (${t.conversationId} IS NULL AND ${t.expiresAt} IS NULL)))`,
+		),
+		check(
+			'capability_grants_lift_expires',
+			sql`${t.conversationId} IS NULL OR ${t.expiresAt} IS NOT NULL`,
+		),
+		check(
+			'capability_grants_lift_shape',
+			sql`${t.conversationId} IS NULL OR (NOT ${t.narrows} AND ${t.agentId} IS NOT NULL)`,
+		),
+		// Only a chat lift may expire, so an own grant never lapses and falls back to the old level.
+		check(
+			'capability_grants_only_lift_expires',
+			sql`${t.expiresAt} IS NULL OR ${t.conversationId} IS NOT NULL`,
+		),
+		check(
+			'capability_grants_narrows_rung',
+			sql`NOT ${t.narrows} OR ${t.rung} IN ('ask', 'check_then_do', 'do_and_tell')`,
+		),
+	],
+)
+export type CapabilityGrant = typeof capabilityGrants.$inferSelect
+
+/**
+ * A stop: one agent (or, with a null agent_id, the whole workspace) is stopped by a person. While
+ * a row has no resumed_at, the resolver refuses every write, send, spend and delete from the agent
+ * through every door, and waiting holds stop. Reads stay. Nothing is deleted: the grants are
+ * untouched, so resuming restores the earlier rungs by closing the row. The row is the record of
+ * who pressed it and when.
+ */
+export const accessStops = pgTable(
+	'access_stops',
+	{
+		id: uuid('id').defaultRandom().primaryKey(),
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		// Null stops every agent in the workspace.
+		agentId: uuid('agent_id').references(() => actors.id, { onDelete: 'cascade' }),
+		stoppedBy: uuid('stopped_by').references(() => actors.id, { onDelete: 'set null' }),
+		stoppedAt: timestamp('stopped_at', { withTimezone: true }).notNull().defaultNow(),
+		resumedBy: uuid('resumed_by').references(() => actors.id, { onDelete: 'set null' }),
+		resumedAt: timestamp('resumed_at', { withTimezone: true }),
+		// Why it paused, in words a person reads ("Paused after 14 sends"). Null for a person's own press.
+		reason: text('reason'),
+	},
+	(t) => [
+		// One live stop per agent (or per workspace): a second press finds the first.
+		uniqueIndex('access_stops_live_uniq')
+			.on(t.workspaceId, sql`coalesce(${t.agentId}, '00000000-0000-0000-0000-000000000000'::uuid)`)
+			.where(sql`${t.resumedAt} IS NULL`),
+		index('access_stops_workspace_idx').on(t.workspaceId, t.resumedAt),
+	],
+)
+export type AccessStop = typeof accessStops.$inferSelect
+
+/**
+ * The daily caps a person set for one agent. One row per agent. A column left null means the
+ * default applies for sends (send_cap) and no cap for spend when spend_cap_none is set. Only a
+ * person writes it: an agent's own key cannot. No row means the defaults.
+ */
+export const agentCaps = pgTable(
+	'agent_caps',
+	{
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		agentId: uuid('agent_id')
+			.references(() => actors.id, { onDelete: 'cascade' })
+			.notNull(),
+		// Sends per day: 10, 20 or 50. Null: the default.
+		sendCap: integer('send_cap'),
+		// kr per day: 500 or 2000. Null with spend_cap_none false: the default.
+		spendCap: integer('spend_cap'),
+		// A person picked "no spend cap".
+		spendCapNone: boolean('spend_cap_none').notNull().default(false),
+		// The cancel window a person picked for this agent: 1, 5 or 15 minutes. Null: 15.
+		cancelWindowMinutes: integer('cancel_window_minutes'),
+		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
+		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [primaryKey({ columns: [t.workspaceId, t.agentId] })],
+)
+export type AgentCapsRow = typeof agentCaps.$inferSelect
+
+/**
+ * Whether one of the new protections of the one resolver enforces or only counts. A protection
+ * with no row counts only (shadow). A person turns it on with one tap; the row says who and when.
+ * decide_by is 30 days after it started in shadow, so none stays in shadow for good.
+ */
+export const accessProtections = pgTable(
+	'access_protections',
+	{
+		workspaceId: uuid('workspace_id')
+			.references(() => workspaces.id, { onDelete: 'cascade' })
+			.notNull(),
+		protection: text('protection').notNull(),
+		mode: text('mode').$type<'shadow' | 'on'>().notNull(),
+		shadowStartedAt: timestamp('shadow_started_at', { withTimezone: true }).notNull().defaultNow(),
+		decideBy: timestamp('decide_by', { withTimezone: true }).notNull(),
+		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
+		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.workspaceId, t.protection] }),
+		check('access_protections_mode_enum', sql`${t.mode} IN ('shadow', 'on')`),
+		check(
+			'access_protections_id_enum',
+			sql`${t.protection} IN ('stopped', 'outside_content', 'handoff_cap', 'daily_cap', 'batch_hold', 'person_only_changes')`,
+		),
+	],
+)
+export type AccessProtection = typeof accessProtections.$inferSelect
 
 /**
  * A change an agent asked for on a locked item, kept until a person approves or rejects it (bet
@@ -793,6 +988,8 @@ export const heldSends = pgTable(
 		sessionId: uuid('session_id'),
 		// The row that allowed the send, at the time it was held. No foreign key: the row may go.
 		mandateId: uuid('mandate_id'),
+		// The grant that allowed the send (its id is the old row's id for a moved row). No foreign key: it may go.
+		grantId: uuid('grant_id'),
 		tier: text('tier').$type<'check_then_do' | 'do_and_tell'>().notNull(),
 		audience: text('audience').$type<MandateAudience>(),
 		initiator: text('initiator').$type<MandateInitiator>(),
@@ -803,6 +1000,11 @@ export const heldSends = pgTable(
 		// The destination the tool call named rather than the draft: a Slack reply's parent message
 		// ts, so a held reply lands in its thread instead of at the channel root.
 		target: text('target'),
+		// A delayed tool call (kind "tool_call") keeps the call itself: the tool's name, and its
+		// arguments as JSON text. The arguments are financial data at rest: cleared when the row
+		// settles, is cancelled or is put back.
+		toolName: text('tool_name'),
+		toolArgs: text('tool_args'),
 		status: text('status').$type<HeldSendStatus>().notNull().default('held'),
 		windowSeconds: integer('window_seconds').notNull(),
 		releaseAt: timestamp('release_at', { withTimezone: true }).notNull(),
@@ -822,6 +1024,10 @@ export const heldSends = pgTable(
 		droppedPrevSetBy: uuid('dropped_prev_set_by'),
 		putBackAt: timestamp('put_back_at', { withTimezone: true }),
 		putBackBy: uuid('put_back_by').references(() => actors.id, { onDelete: 'set null' }),
+		// The hold was taken under a row that holds until the next digest, not the 15 minute window.
+		holdUntilDigest: boolean('hold_until_digest').notNull().default(false),
+		// When a person opened a digest that listed this action. Written by the digest, read by it.
+		digestOpenedAt: timestamp('digest_opened_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	},
 	(t) => [

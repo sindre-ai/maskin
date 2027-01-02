@@ -1,3 +1,4 @@
+import type { ProtectionId } from '@mandat/api'
 import type {
 	FloorId,
 	GateOutcome,
@@ -33,6 +34,10 @@ export interface MandateRowInput {
 	maxAmount?: number | null
 	/** From this many actions of the kind today the row asks. */
 	maxPerDay?: number | null
+	/** The action types the row covers. null or missing covers every type. Any other type asks. */
+	actionTypes?: string[] | null
+	/** The row holds its sends until the next digest (24 hours at most) instead of 15 minutes. */
+	holdUntilDigest?: boolean
 	source: MandateSource
 }
 
@@ -64,18 +69,39 @@ export interface ActionDescription {
 	amount?: number | null
 	/** How many actions of this kind the agent already did today. */
 	volumeToday?: number
+	/**
+	 * The type of the action (create, update, send, post, delete, ...), read from the server's own
+	 * record of the call and never from the agent. Missing when the door cannot tell.
+	 */
+	actionType?: string | null
 }
+
+/** Which limit of a row an action went over. */
+export type RowLimit = 'amount' | 'volume' | 'action_type'
 
 export type DecisionCause =
 	| { source: 'read'; level: 'read' }
 	| { source: 'floor'; floorId: FloorId }
 	| { source: 'own_work' }
 	| { source: 'direct_call'; tier: MandateTier; rowId: string }
-	| { source: 'row'; rowId: string; tier: MandateTier; limit?: 'amount' | 'volume' }
+	| {
+			source: 'row'
+			rowId: string
+			tier: MandateTier
+			limit?: RowLimit
+			/** Whose row decided: one named agent's own setting, or a rule for every agent. */
+			scope: 'agent' | 'all_agents'
+	  }
 	| { source: 'level'; level: 'draft' | 'full' }
 	| { source: 'unplaced' }
 	| { source: 'no_rule' }
 	| { source: 'not_a_write' }
+	/** A new protection of the one resolver lowered the answer (stop, outside content, caps). */
+	| { source: 'protection'; protection: ProtectionId }
+	/** The flow the session runs in is in pilot, so an outbound call waits for a person. */
+	| { source: 'flow_stage' }
+	/** A rule built into one tool or provider refused it (a send that needs approval, a locked period). */
+	| { source: 'tool_rule'; code: string }
 
 /** The inputs the gate used, stored with each decision so a replay never guesses. */
 export interface DecisionInputs {

@@ -14,10 +14,24 @@ const mocks = vi.hoisted(() => ({
 	checkPilotHold: vi.fn(),
 }))
 
+vi.mock('../../../lib/mandates/resolver', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/resolver')>()),
+	...(await import('../mandates/resolver-mocks')).noProtections,
+}))
+vi.mock('../../../lib/mandates/record', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/record')>()),
+	...(await import('../mandates/resolver-mocks')).noRecords,
+}))
 vi.mock('../../../lib/integrations/agent-access', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('../../../lib/integrations/agent-access')>()
 	return { ...actual, loadAgentLevels: mocks.loadAgentLevels }
 })
+vi.mock('@mandat/api/store', () => ({ loadCapabilityGrants: vi.fn(async () => []) }))
+// These cases use a workspace that has not moved to grants, so the gate reads the old rules.
+vi.mock('../../../lib/mandates/moved-marker', async (importOriginal) => ({
+	...(await importOriginal<typeof import('../../../lib/mandates/moved-marker')>()),
+	readsGrants: async () => false,
+}))
 vi.mock('../../../lib/mandates/rows', () => ({ loadMandateRows: mocks.loadMandateRows }))
 vi.mock('../../../lib/pilot-hold', () => ({
 	holdOutsideFlow: mocks.holdOutsideFlow,

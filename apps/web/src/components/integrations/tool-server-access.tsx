@@ -1,9 +1,11 @@
 import { AgentAccess } from '@/components/integrations/agent-access'
+import { MovedToAccess } from '@/components/mandates/moved-to-access'
 import { ActorAvatar } from '@/components/shared/actor-avatar'
 import { ViewerTooltip } from '@/components/shared/viewer-tooltip'
 import { Switch } from '@/components/ui/switch'
 import { useActors } from '@/hooks/use-actors'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import {
 	useRemoveAgentGrant,
 	useSetAgentGrant,
@@ -51,6 +53,9 @@ export function ToolServerAccess({
 	integration: IntegrationResponse
 	workspaceId: string
 }) {
+	// The one access page replaces this screen; the flag decides which one a person sees.
+	const onePage = useFeatureFlag('access-page')
+	if (onePage) return <MovedToAccess />
 	// Maskin sits in front of it: the same Read / Full access / No access as a built-in integration.
 	const gated = (integration.config as { custom_mcp?: { gated?: boolean } }).custom_mcp?.gated
 	if (gated) return <AgentAccess integration={integration} workspaceId={workspaceId} />

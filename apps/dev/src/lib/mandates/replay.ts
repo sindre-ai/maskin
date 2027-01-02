@@ -216,6 +216,7 @@ export interface PreviewRowInput {
 	tier: MandateTier
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	actionTypes?: string[] | null
 }
 
 export interface PreviewExample {
@@ -256,6 +257,7 @@ export async function previewRowEdit(
 		tier: p.row.tier,
 		maxAmount: p.row.maxAmount ?? null,
 		maxPerDay: p.row.maxPerDay ?? null,
+		actionTypes: p.row.actionTypes ?? null,
 		source: 'person',
 	}
 	const rows = [

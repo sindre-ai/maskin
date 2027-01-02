@@ -1,8 +1,11 @@
+import { loadCapabilityGrants } from '@mandat/api'
 import type { Database, Transaction } from '@maskin/db'
 import { mandates } from '@maskin/db/schema'
 import type { MandateSource, MandateTier } from '@maskin/shared'
 import { and, eq } from 'drizzle-orm'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
+import { rowsFromGrants } from './grants-as-rules'
+import { assertOldTablesWritable, readsGrants } from './moved-marker'
 import type { MandateRowInput } from './types'
 
 /**
@@ -11,8 +14,25 @@ import type { MandateRowInput } from './types'
  * answers with the group level alone, which is today's behaviour.
  */
 
+/**
+ * The rules the gate decides with. A workspace that has moved reads them from the grants table
+ * (rowsFromGrants), so a rung changed there applies to the very next action; one that has not
+ * reads the old table. Anything that needs the old rows themselves, the move and its report, reads
+ * loadOldMandateRows.
+ */
 export async function loadMandateRows(
-	db: Database,
+	db: Database | Transaction,
+	workspaceId: string,
+): Promise<MandateRowInput[]> {
+	if (await readsGrants(db, workspaceId)) {
+		return rowsFromGrants(await loadCapabilityGrants(db, workspaceId))
+	}
+	return loadOldMandateRows(db, workspaceId)
+}
+
+/** The rows of the old mandates table, whether or not the workspace has moved. */
+export async function loadOldMandateRows(
+	db: Database | Transaction,
 	workspaceId: string,
 ): Promise<MandateRowInput[]> {
 	const rows = await db.select().from(mandates).where(eq(mandates.workspaceId, workspaceId))
@@ -25,6 +45,8 @@ export async function loadMandateRows(
 		tier: r.tier,
 		maxAmount: r.maxAmount === null ? null : Number(r.maxAmount),
 		maxPerDay: r.maxPerDay,
+		actionTypes: r.actionTypes,
+		holdUntilDigest: r.holdUntilDigest,
 		source: r.source,
 	}))
 }
@@ -40,8 +62,15 @@ export interface SetMandateParams {
 	tier: MandateRowInput['tier']
 	maxAmount?: number | null
 	maxPerDay?: number | null
+	/**
+	 * The action types the row covers. Null or empty covers every type. Left out, a row that already
+	 * exists keeps its list, so a screen that does not know the field cannot wipe it.
+	 */
+	actionTypes?: string[] | null
 	/** 'earned' is a person accepting the digest's standing-rule offer. Defaults to 'person'. */
 	source?: 'person' | 'earned'
+	/** Hold this row's sends until the next digest (24 hours at most) instead of 15 minutes. */
+	holdUntilDigest?: boolean
 }
 
 export class MandateWriteRefused extends Error {}
@@ -55,6 +84,8 @@ export async function setMandateRow(db: Database, p: SetMandateParams): Promise<
 	if (!(await isWorkspaceHumanAdminOrOwner(db, p.actorId, p.workspaceId))) {
 		throw new MandateWriteRefused('Only a human admin or owner can change the mandate rules')
 	}
+	// After the move to grants the rules table is read-only.
+	await assertOldTablesWritable(db, p.workspaceId)
 	const values = {
 		workspaceId: p.workspaceId,
 		agentId: p.agentId,
@@ -64,9 +95,11 @@ export async function setMandateRow(db: Database, p: SetMandateParams): Promise<
 		tier: p.tier,
 		maxAmount: p.maxAmount == null ? null : String(p.maxAmount),
 		maxPerDay: p.maxPerDay ?? null,
+		actionTypes: p.actionTypes && p.actionTypes.length > 0 ? p.actionTypes : null,
 		source: p.source ?? ('person' as const),
 		setBy: p.actorId,
 		cause: null,
+		holdUntilDigest: p.holdUntilDigest ?? false,
 	}
 	// Matched in memory because the null scopes (any agent, any audience, any initiator) are part of
 	// the key.
@@ -79,9 +112,10 @@ export async function setMandateRow(db: Database, p: SetMandateParams): Promise<
 			r.initiator === p.initiator,
 	)
 	if (match) {
+		const kept = p.actionTypes === undefined ? { actionTypes: match.actionTypes } : {}
 		await db
 			.update(mandates)
-			.set({ ...values, setAt: new Date() })
+			.set({ ...values, ...kept, setAt: new Date() })
 			.where(eq(mandates.id, match.id))
 		return match.id
 	}
@@ -115,6 +149,7 @@ export async function lowerMandateRowTraced(
 ): Promise<LowerTrace> {
 	const [row] = await db.select().from(mandates).where(eq(mandates.id, params.rowId))
 	if (!row) return { result: 'unchanged' }
+	await assertOldTablesWritable(db, row.workspaceId)
 	if (TIER_RANK[row.tier] >= TIER_RANK.ask) return { result: 'unchanged' }
 	const next: MandateTier = row.tier === 'do_and_tell' ? 'check_then_do' : 'ask'
 	await db
@@ -149,6 +184,7 @@ export async function removeMandateRow(
 	if (!(await isWorkspaceHumanAdminOrOwner(db, p.actorId, p.workspaceId))) {
 		throw new MandateWriteRefused('Only a human admin or owner can change the mandate rules')
 	}
+	await assertOldTablesWritable(db, p.workspaceId)
 	const removed = await db
 		.delete(mandates)
 		.where(and(eq(mandates.id, p.rowId), eq(mandates.workspaceId, p.workspaceId)))

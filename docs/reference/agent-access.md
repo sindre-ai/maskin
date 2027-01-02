@@ -2,14 +2,25 @@
 title: Agent access (grants)
 slug: agent-access
 description: Which agents may use an integration or a saved credential, and how — read, read & write, or none — how it is enforced, and how an agent is told.
-last_updated: 2026-12-02
+last_updated: 2026-12-28
 ---
 
 # Agent access (grants)
 
 A person decides what each agent may do with each connected integration, each saved credential and each custom tool server. The Maskin MCP is the exception: it is on every agent, read & write, and nobody can change that.
 
+## A workspace that has moved to grants
+
+Once a workspace has moved (`workspaces.settings.grants_moved_at`, set by `apps/dev/scripts/move-to-grants.ts`), every door answers from the `capability_grants` table and none reads `agent_grants`, `agent_chat_grants`, the integration defaults or `mandates` for a decision. The old tables stay as the frozen record and take no writes (409). A workspace that has not moved keeps today's path, step for step. `GATE_READS_GRANTS` (`lib/mandates/moved-marker.ts`) is the one switch: the move is refused while it is off.
+
+- **Level of an agent for a tool** (`loadAgentLevels`, so the hosted tools, the gateway, the GitHub proxy, sends, the launch access list and the credential check): `levelFromGrants` in `lib/mandates/grants-as-rules.ts`. The capability is the send kind of the tool's group (`email`, `slack_message`, ...), else `tool:<provider>`. A saved key or login is its own capability, `credential:<integration id>`, because every key shares the provider name `custom`. Rungs map as Off to no access, Read to read, Ask and Check then do to Draft, Do and tell and Do to Full. An agent with no own grant of its own follows the default row (added later), and with neither it is Off.
+- **Rules** (`loadMandateRows`): `rowsFromGrants`. An exception is a row and keeps the id of the old row, so a held send still finds it. `loadOldMandateRows` reads the old table, for the move and its report only.
+- **Chat lift**: a grant with a chat and an end. It counts in its own chat and before its end, and never over Read. "Allow in this chat" for a saved key writes one (8 hours); "Always allow" and a new key write an own grant at Do.
+- **Object writes** read the grants for every workspace, and an agent with no grant gets Do.
+
 ## One source of truth, shown the same everywhere
+
+
 
 Access lives in `agent_grants` plus `integrations.default_agent_access`, resolved by `lib/integrations/agent-access.ts`. Every screen and tool reads that, never its own copy, and a change made anywhere shows up everywhere:
 
@@ -52,6 +63,18 @@ An MCP server a person adds by hand (a command to run, or a URL to call) is a wo
 - It is not a provider you "connect": `/providers` leaves it out and `POST /api/integrations/custom-mcp/connect` refuses it.
 - **Existing servers move up.** On startup `migrateAgentToolServers` (`lib/integrations/migrate-agent-tool-servers.ts`) turns each server found in an agent's `tools.mcpServers` into one row, with a read & write grant for every agent that had it, and removes it from the agent. The same server on several agents is one row. Left alone by this step: the Maskin entry, anything that belongs to a connected integration (`/api/integrations/...`, a provider's own MCP URL, GitHub; the next step below handles those), and anything that does not validate. It is idempotent and takes an advisory lock per workspace. An agent created later with `tools.mcpServers` set through the API still works at launch, but nothing shows or edits it on the agent page.
 - **Copies of a connected integration move to a grant.** After that, `moveCopiesOntoIntegrations` (`lib/integrations/move-copies-to-integrations.ts`) takes a copy of a connected integration's server off an agent and writes a read & write grant on that integration, when the copy is the same credential: it points at the integration's own token (the GitHub installation variable, the bare `${GITHUB_TOKEN}` for the oldest installation, the provider's token variable or own address) or carries the same secret the integration stores. A copy that matches no integration, or several, stays and is listed by agent name and server name. An agent that already has a narrower grant, or an integration switched off for agent sessions, keeps the copy. Without `MASKIN_MOVE_TOOL_COPIES=apply` it only logs the plan (a dry run); it never logs a token value, and the audit event keeps the old entry with every value masked.
+
+### Trust: a tool's text is pinned, and a change pauses that tool
+
+A person trusting a tool server is also a person trusting what its tools say about themselves. The server stores, for every tool, a **pin**: a hash of its full definition (name, title, description, input schema, output schema, annotations, `pinHash` in `tool-fingerprint.ts`) together with the text the hash was taken from (`tool_pins` in the server blob, no table), and who trusted it and when (`trusted`). Adding a server is trusting it: a hosted one that could be read is stored with its pins, one that runs in the container is trusted by its exact command (`trusted.launch`) and only when that command names one version (`isPinnedLaunch`: a versioned npm or Python package, a numbered image tag or a digest). Latest, a moving tag or no version is never trusted. The older `tool_fingerprints` still work: a tool that has no pin and still matches its older fingerprint gets its pin written the first time it is listed.
+
+- **States a person reads:** Trusted, Not trusted yet (stored `unknown`), Changed and Flagged (`trustStateOf`, `tool-trust.ts`). Only a person moves a server to Trusted (`POST /api/mandates/tools/:id/trust`), or approves a change (`.../approve-changes`). Nothing is labelled Verified or Safe. The access page shows the state as a badge on tool-server places only, and who trusted it and when. A server nobody trusted keeps working exactly as before.
+- **A changed tool is refused at every access level.** `proxyMcp` checks the tool before the access level is read, so Full access and full autonomy do not matter. The gateway holds no listing of its own, so on a `tools/call` it asks the server (with the server's own saved headers, cached for a minute, `tool-live.ts`) and compares; an agent that never listed tools first is still judged on the text the server has now. A tool whose hash differs, a tool the trusted server has no pin for, whether or not the server lists it (new, Unknown, not callable until approved) and a flagged tool answer one fixed refusal built from the tool name alone. The other tools of the server keep running. If the server cannot be read the call is refused and says so. `tools/list` keeps the tool in the list, marked unavailable.
+- **The card is built by the server.** The first time a tool is marked, people who have the access page get one card in For You (`lib/access-cards/tool-change-card.ts`), built from the stored pin and the text the server lists now, with added lines marked `+` and removed lines `-`. The agent that was calling supplies neither text. Approve the change (stores the hash of each tool's text on the card; on the tap it re-reads the server and re-pins only those tools, and only if each still lists that exact text. If a tool changed again, or the server cannot be reached, nothing is approved, the card is closed and a new one with the latest text is posted), Flag the tool, Keep paused. Only a person's own reply counts (an agent's, or one sent through MCP, never does) and the route checks the person is a human admin or owner. One open card per server.
+- **Flag** (`.../flag`) blocks the named tools (a server that runs in the container is flagged whole) until a person lifts it (`.../lift-flag`, after a confirm that names the risk). Lifting does not approve: a tool that had changed stays paused.
+- **Servers that run in the container** cannot be paused per tool, because the gateway never sees their listing. They are trusted by exact command, shown as Declared, and any edit to the command or its arguments makes the server Changed: it is left out of the agent's launch whole until a person approves it (`mayAttachWhole`, the launch prompt says so).
+- **Google's hosted servers (Gmail, Google Calendar)** are not judged per workspace. One baseline per provider sits in the repository (`provider-tool-baselines.json`, hashes of the text exactly as Google lists it, before Maskin rewrites anything). A tool that differs, or is new, is paused for every workspace until a person on our side reads the change and updates the file (`apps/dev/scripts/capture-provider-tool-baseline.ts` prints the values); the change goes to our log and Sentry, never to a customer's For You. A provider with no entries in the file is not checked.
+- What it does not do: the pin is a comparison, not a scan. It does not read a description for hidden instructions, and a server that lists different text to different callers is not seen. The live check trusts its answer for a minute.
 
 ## The model
 

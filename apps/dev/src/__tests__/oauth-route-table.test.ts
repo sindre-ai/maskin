@@ -93,6 +93,11 @@ describe('mat_ route allowlist vs the registered route table', () => {
 			'POST /api/oauth/authorize/deny',
 			'GET /api/oauth/grants',
 			'DELETE /api/oauth/grants/:id',
+			// Trusting a tool server, approving a changed tool, flagging and lifting a flag are a person's own tap.
+			'POST /api/mandates/tools/:id/trust',
+			'POST /api/mandates/tools/:id/approve-changes',
+			'POST /api/mandates/tools/:id/flag',
+			'POST /api/mandates/tools/:id/lift-flag',
 		]
 		for (const key of refused) {
 			const [method, path] = key.split(' ')

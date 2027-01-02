@@ -32,6 +32,8 @@ struct SettingsRouteView: View {
 				canMessage: environment.workspaces.selected?.role != "viewer")
 		case .integrations:
 			IntegrationsView(store: services.integrationsStore(), services: services)
+		case .access: AccessPageView(environment: environment)
+		case .accessTools: AccessPageView(environment: environment, initialTab: .tools)
 		case .skills: SkillsView(store: services.skillsStore())
 		case .objectTypes:
 			ObjectTypesView(store: services.schemaStore(), extensions: services.extensionsStore())

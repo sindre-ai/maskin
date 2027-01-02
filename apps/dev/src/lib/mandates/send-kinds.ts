@@ -35,6 +35,20 @@ export const SEND_KIND_LABELS: Record<SendKind, string> = {
 	agent_email: 'Email from own address',
 }
 
+/** Which send kind belongs to which integration group. Sends are the only kinds keyed to a group. */
+export const SEND_KIND_GROUP: Readonly<Record<string, { provider: string; group: string }>> = {
+	email: { provider: 'gmail', group: 'send' },
+	agent_email: { provider: 'resend', group: 'own_address_email' },
+	linkedin_message: { provider: 'linkedin-unipile', group: 'messages' },
+	linkedin_inmail: { provider: 'linkedin-unipile', group: 'messages' },
+	linkedin_comment: { provider: 'linkedin-unipile', group: 'comments' },
+	linkedin_comment_reply: { provider: 'linkedin-unipile', group: 'comments' },
+	linkedin_post: { provider: 'linkedin-unipile', group: 'posts' },
+	linkedin_post_edit: { provider: 'linkedin-unipile', group: 'posts' },
+	linkedin_connection_request: { provider: 'linkedin-unipile', group: 'connection_requests' },
+	slack_message: { provider: 'slack', group: 'messages' },
+}
+
 export const isSendKind = (value: string): value is SendKind =>
 	(SEND_KINDS as readonly string[]).includes(value)
 

@@ -1,6 +1,5 @@
 import type { Database } from '@maskin/db'
 import { integrations } from '@maskin/db/schema'
-import { isPilotHeldIntegrationTool } from '@maskin/shared'
 import { and, asc, eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
@@ -8,8 +7,10 @@ import { trackIntegrationToolCalled } from '../lib/analytics/integration-events'
 import { countReceiptDraft, receiptDraftConnector } from '../lib/analytics/receipt-events'
 import { createApiError } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
+import { heldToolCallMessage, holdToolCall, isDelayedToolCall } from '../lib/held-sends/tool-call'
 import { type AgentLevels, flatLevels, loadAgentLevels } from '../lib/integrations/agent-access'
 import { resolveCallerChat } from '../lib/integrations/chat-lift'
+import { placedToolLevel } from '../lib/integrations/custom-mcp'
 import {
 	CustomerValueError,
 	fillCustomerValue,
@@ -26,6 +27,7 @@ import {
 	denialResult,
 	parseJsonRpc,
 	parseSseData,
+	pausedToolRefusal,
 	recordedResult,
 	resendSendRefusal,
 	toSse,
@@ -34,6 +36,13 @@ import {
 } from '../lib/integrations/mcp-gateway'
 import { loadOAuthApp } from '../lib/integrations/oauth-app'
 import { TokenManager } from '../lib/integrations/oauth/token-manager'
+import {
+	PROVIDER_PAUSED_DENIED,
+	judgeAgainstBaseline,
+	providerBaselineOf,
+	providerPausedMessage,
+	reportProviderToolChange,
+} from '../lib/integrations/provider-tool-baselines'
 import {
 	dineroCallRefusal,
 	isDineroLoggedTool,
@@ -56,15 +65,14 @@ import {
 } from '../lib/integrations/providers/dinero/vat-check-tool'
 import { assertPublicHost } from '../lib/integrations/public-host'
 import { getProvider } from '../lib/integrations/registry'
-import {
-	ACCESS_LEVEL_DENIED,
-	accessLevelForEvent,
-	ruleStopText,
-} from '../lib/integrations/tool-gate'
+import type { ToolPin } from '../lib/integrations/tool-fingerprint'
+import { ACCESS_LEVEL_DENIED, accessLevelForEvent } from '../lib/integrations/tool-gate'
 import type { ToolAnnotationsLike, ToolLevel } from '../lib/integrations/tool-kinds'
+import { liveToolDefinitions } from '../lib/integrations/tool-live'
 import { getKmsProvider } from '../lib/keychain-kms'
 import { logger } from '../lib/logger'
-import { checkPilotHold } from '../lib/pilot-hold'
+import { recordLevelRefusal, resolveToolAccess } from '../lib/mandates/resolve-tool'
+import { recordToolEnding } from '../lib/mandates/tool-outcome'
 import { RehearsalCapped, RehearsalUnavailable, rehearseTool } from '../lib/rehearsal/capture'
 import { decideSend, pilotIsReason } from '../lib/send-gate'
 import { callingSessionId } from '../lib/session-flow'
@@ -92,6 +100,7 @@ type Env = {
 	Variables: {
 		db: Database
 		actorId: string
+		actorType?: string
 		apiKeySessionId?: string | null
 		maskinSessionId?: string
 	}
@@ -305,6 +314,24 @@ export interface ProxyContext {
 	allowedTools?: readonly string[]
 	/** A custom server's tool levels: only the named tools are placed, any other tool is Full. */
 	toolLevels?: Readonly<Record<string, ToolLevel>>
+	/**
+	 * A custom server's stored trust (pins and marks). A tool whose text no longer matches its pin,
+	 * a new tool on a trusted server and a flagged tool are marked unavailable in the list and
+	 * refused on a call, at every access level.
+	 */
+	toolTrust?: NonNullable<Parameters<typeof annotateToolsList>[1]['toolTrust']>
+	/**
+	 * A fresh look at what the server lists now, so a call is judged on its current text even when
+	 * the agent never listed tools first. Null when it could not be read.
+	 */
+	liveTools?: () => Promise<{ changed: string[]; added: string[] } | null>
+	/** Told what a listing or a call found, so the marks and the card can be kept. A failure here never breaks the call. */
+	onJudged?: (found: {
+		changed: string[]
+		added: string[]
+		upgrades: Record<string, ToolPin>
+		seen: Record<string, ToolPin>
+	}) => Promise<unknown>
 	/** The headers that sign in upstream. Throws GatewayUpstreamError when it cannot. */
 	upstreamHeaders: () => Promise<Record<string, string>>
 }
@@ -355,6 +382,8 @@ export async function proxyMcp(
 	// provider and custom server.
 	const forwardBody = rpc ? JSON.stringify(rpc) : bodyText
 	let allowed = false
+	// The decision the resolver filed this call under, so its ending can be written on it.
+	let toolDecisionId: number | null = null
 
 	if (toolName) {
 		let decision = decideToolCall({
@@ -367,6 +396,38 @@ export async function proxyMcp(
 			allowedTools: ctx.allowedTools,
 			toolLevels: ctx.toolLevels,
 		})
+		// A tool whose text a person has not approved as it stands is paused whatever the access
+		// level, Full autonomy included: checked before the level is read.
+		if (ctx.toolTrust) {
+			const paused = await pausedToolRefusal(
+				{ stored: ctx.toolTrust, live: ctx.liveTools },
+				toolName,
+			)
+			if (paused)
+				decision = { ...decision, allowed: false, code: paused.code, message: paused.message }
+		}
+		// A provider whose tool server is Google's has one baseline of our own. A tool whose text
+		// differs from it is paused for everyone, at every access level, until we have read the change.
+		// A listing that cannot be read lets the call through (it would fail upstream anyway).
+		const baseline = ctx.toolTrust ? undefined : providerBaselineOf(provider)
+		if (baseline && decision.allowed) {
+			const listed = await liveToolDefinitions(`provider:${cacheKey}`, async () => ({
+				url: ctx.upstreamUrl,
+				headers: await ctx.upstreamHeaders(),
+			}))
+			if (listed) {
+				const found = judgeAgainstBaseline(baseline, listed)
+				reportProviderToolChange(provider, found)
+				if (found.changed.includes(toolName) || found.added.includes(toolName)) {
+					decision = {
+						...decision,
+						allowed: false,
+						code: PROVIDER_PAUSED_DENIED,
+						message: providerPausedMessage(label, toolName),
+					}
+				}
+			}
+		}
 		// Full lets an agent use Resend's send tools, unless the flow it runs under is in pilot: then
 		// they are refused and it is pointed at resend_send_email. A Draft agent never reaches them
 		// (they need Full): it gets the same pointer instead of a bare level refusal.
@@ -462,25 +523,23 @@ export async function proxyMcp(
 				message: DINERO_LOCKED_MESSAGE,
 			}
 		}
-		// A write waits for a person while the calling session runs under a flow in pilot, unless the
-		// provider has a hold of its own (Gmail, Resend). Asked on every call, so a flow moved out of
-		// pilot applies to the next one. Not an access denial, so no denied-call event.
-		// The mandate rules, the same decision hosted tools use, for every write that gets this far:
-		// a gateway provider's and an added public server's. A finance write with no rule asks.
-		// Resend's send tools already passed the send gate above and Gmail's are refused, so a send
-		// is never judged twice. Needs a session: with none there is nothing to link a card task to.
-		// A session that started from no item (a person chatting) gets an anchor task for its card.
+		// Every write that gets this far asks the one resolver: the mandate rules, a flow in pilot,
+		// a stop and the new ceilings, answered once. A gateway provider's and an added public
+		// server's writes both come here. Resend's send tools already passed the send gate above and
+		// Gmail's are refused, so a send is never judged twice. With no session (a person chatting)
+		// only a stop holds the call. A finance write with no rule asks. Not an access denial, so
+		// no denied-call event.
 		if (
 			decision.allowed &&
 			decision.kind === 'write' &&
-			sessionId &&
 			!(provider === 'resend' && RESEND_SEND_TOOLS.has(toolName))
 		) {
 			// Dinero booking: read the voucher, the bank lines and the supplier's history, and check them
 			// before a person is asked. A failed check refuses the call here and raises no card. What
-			// passed, or could not be checked, goes on the card as text.
+			// passed, or could not be checked, goes on the card as text. Only a call with a session can
+			// raise a card, so only it is read.
 			let checkLines: readonly string[] | undefined
-			if (provider === 'dinero' && toolName === 'BookVoucher') {
+			if (sessionId && provider === 'dinero' && toolName === 'BookVoucher') {
 				const prep = await prepareBookingForGateway(ctx.upstreamHeaders, rpc?.params?.arguments)
 				if (prep.kind === 'refuse') {
 					return new Response(JSON.stringify(denialResult(rpc?.id, prep.text)), {
@@ -490,7 +549,38 @@ export async function proxyMcp(
 				}
 				checkLines = prep.lines
 			}
-			const stopped = await ruleStopText(
+			const answer = await resolveToolAccess({
+				db,
+				workspaceId,
+				actorId,
+				integrationId: integration.id,
+				provider,
+				providerLabel: label,
+				tool: `${provider}__${toolName}`,
+				name: toolName,
+				args: rpc?.params?.arguments,
+				annotations: annotationCache.get(cacheKey)?.get(toolName),
+				access,
+				// A custom server's own tool levels place its draft tool at Draft: a Draft agent is
+				// covered for it, as for a Gmail draft, so it is not asked a second time.
+				toolLevel: placedToolLevel(ctx.toolLevels, toolName),
+				sessionId,
+				// An agent's own key with no session is a harness outside Maskin: the same rules apply.
+				outside: !sessionId && c.get('actorType') === 'agent',
+				door: 'gateway',
+				checkLines,
+			})
+			if (answer.answer !== 'allow') {
+				return new Response(JSON.stringify(denialResult(rpc?.id, answer.text)), {
+					status: 200,
+					headers: { 'content-type': 'application/json' },
+				})
+			}
+			toolDecisionId = answer.decisionEventId
+		}
+		if (!decision.allowed) {
+			// One decision record per refusal, with repeats counted on it, whichever check refused.
+			await recordLevelRefusal(
 				{
 					db,
 					workspaceId,
@@ -498,40 +588,16 @@ export async function proxyMcp(
 					integrationId: integration.id,
 					provider,
 					providerLabel: label,
-					access,
-				},
-				{
-					sessionId,
 					tool: `${provider}__${toolName}`,
 					name: toolName,
 					args: rpc?.params?.arguments,
 					annotations: annotationCache.get(cacheKey)?.get(toolName),
-					checkLines,
+					access,
+					sessionId,
+					door: 'gateway',
 				},
+				decision.code === ACCESS_LEVEL_DENIED ? undefined : (decision.code ?? 'refused'),
 			)
-			if (stopped) {
-				return new Response(JSON.stringify(denialResult(rpc?.id, stopped)), {
-					status: 200,
-					headers: { 'content-type': 'application/json' },
-				})
-			}
-		}
-		if (decision.allowed && sessionId && isPilotHeldIntegrationTool(provider, decision.kind)) {
-			const hold = await checkPilotHold(db, {
-				workspaceId,
-				agentId: actorId,
-				sessionId,
-				tool: `${provider}__${toolName}`,
-				args: rpc?.params?.arguments,
-			})
-			if (hold.held) {
-				return new Response(JSON.stringify(denialResult(rpc?.id, hold.message)), {
-					status: 200,
-					headers: { 'content-type': 'application/json' },
-				})
-			}
-		}
-		if (!decision.allowed) {
 			// One usage event per refusal, whichever check refused: the code says which, never text.
 			void trackIntegrationToolCalled({
 				provider,
@@ -580,8 +646,16 @@ export async function proxyMcp(
 		allowed = true
 	}
 	// One count per call let through, with the vendor's answer. Never the arguments or result.
-	const countToolCall = (errorCode: string | null) => {
+	// The same moment writes how the call ended on its decision (the vendor's streamed body is not
+	// read, so no reference is known here and the ending stays unverified).
+	const countToolCall = async (errorCode: string | null) => {
 		if (!toolName || !allowed) return
+		await recordToolEnding(db, {
+			workspaceId,
+			actorId,
+			decisionEventId: toolDecisionId,
+			ending: errorCode ? 'failed' : 'done',
+		})
 		void trackIntegrationToolCalled({
 			provider,
 			tool: toolName,
@@ -602,7 +676,7 @@ export async function proxyMcp(
 			toolName,
 			rpc?.params?.arguments,
 		)
-		countToolCall(done.isError ? 'API_ERROR' : null)
+		await countToolCall(done.isError ? 'API_ERROR' : null)
 		return new Response(
 			JSON.stringify({
 				jsonrpc: '2.0',
@@ -624,12 +698,61 @@ export async function proxyMcp(
 	// Dinero's public API has tools its hosted server lacks (email an invoice, chase a late one).
 	// They were judged above like any other tool, and are answered here, never sent upstream.
 	if (provider === 'dinero' && toolName && allowed && isDineroBridgeTool(toolName)) {
+		// A call that cannot be taken back (an invoice or a reminder emailed to a customer) does not go
+		// out at once when an agent made it: it is held for the window, with a cancel, and the sweep
+		// makes it when the window ends, after the agent's level, pause and caps are read again. A
+		// person's own call (no session, not an agent key) goes at once.
+		const delaySessionId = callingSessionId(c.get('apiKeySessionId'), c.get('maskinSessionId'))
+		if (
+			isDelayedToolCall(provider, toolName) &&
+			(delaySessionId || c.get('actorType') === 'agent')
+		) {
+			let held: Awaited<ReturnType<typeof holdToolCall>>
+			try {
+				held = await holdToolCall(db, {
+					workspaceId,
+					agentId: actorId,
+					integrationId: integration.id,
+					toolName,
+					args: rpc?.params?.arguments,
+					sessionId: delaySessionId ?? null,
+				})
+			} catch (err) {
+				logger.error('Could not hold a delayed Dinero call', {
+					workspaceId,
+					integrationId: integration.id,
+					tool: toolName,
+					error: err instanceof Error ? err.name : 'unknown',
+				})
+				return new Response(
+					JSON.stringify(
+						denialResult(
+							rpc?.id,
+							'This call could not be held for the window, so nothing was sent. Try again shortly.',
+						),
+					),
+					{ status: 200, headers: { 'content-type': 'application/json' } },
+				)
+			}
+			await countToolCall(null)
+			return new Response(
+				JSON.stringify({
+					jsonrpc: '2.0',
+					id: rpc?.id ?? null,
+					result: {
+						isError: false,
+						content: [{ type: 'text', text: heldToolCallMessage(held) }],
+					},
+				}),
+				{ status: 200, headers: { 'content-type': 'application/json' } },
+			)
+		}
 		const done = await callDineroBridge(
 			toolName,
 			rpc?.params?.arguments,
 			upstreamHeaders.Authorization ?? upstreamHeaders.authorization ?? '',
 		)
-		countToolCall(done.isError ? 'API_ERROR' : null)
+		await countToolCall(done.isError ? 'API_ERROR' : null)
 		const answer = new Response(
 			JSON.stringify({
 				jsonrpc: '2.0',
@@ -682,10 +805,10 @@ export async function proxyMcp(
 			provider,
 			error: err instanceof Error ? err.name : 'unknown',
 		})
-		countToolCall('UNREACHABLE')
+		await countToolCall('UNREACHABLE')
 		return jsonRpcError(502, -32002, `${label} could not be reached. Try again shortly.`)
 	}
-	countToolCall(upstream.ok ? null : `HTTP_${upstream.status}`)
+	await countToolCall(upstream.ok ? null : `HTTP_${upstream.status}`)
 	// A provider that refuses the token we sent. Google's hosted MCP answers 401 with its whole tool
 	// list in the body, so passing it on made the agent's client drop every tool while the server
 	// still showed as connected. Say what happened instead, and log the vendor's reason (never the token).
@@ -782,9 +905,27 @@ export async function proxyMcp(
 			levels,
 			allowedTools: ctx.allowedTools,
 			toolLevels: ctx.toolLevels,
+			toolTrust: ctx.toolTrust,
+			providerBaseline: ctx.toolTrust ? undefined : providerBaselineOf(provider),
 			account: ctx.account,
 		})
+		if (out.providerChanges) reportProviderToolChange(provider, out.providerChanges)
 		rememberAnnotations(cacheKey, out.upstreamAnnotations)
+		if (
+			ctx.onJudged &&
+			(out.changedTools.length > 0 ||
+				out.addedTools.length > 0 ||
+				Object.keys(out.upgrades).length > 0)
+		) {
+			void ctx
+				.onJudged({
+					changed: out.changedTools,
+					added: out.addedTools,
+					upgrades: out.upgrades,
+					seen: out.seen,
+				})
+				.catch(() => undefined)
+		}
 		rememberToolNames(
 			cacheKey,
 			new Set(

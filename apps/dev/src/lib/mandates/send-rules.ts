@@ -10,6 +10,7 @@ import { decideAction } from './decide'
 import { detectFloor } from './floors'
 import { resolveInitiator } from './initiator'
 import { recordGateDecision } from './record'
+import { countKindAction, countKindToday, countNewDomains } from './resolver'
 import { loadMandateRows } from './rows'
 import { SEND_KIND_LABELS, type SendMode, isSendKind } from './send-kinds'
 import type { ActionDescription, GateDecision, GroupLevel, MandateRowInput } from './types'
@@ -66,6 +67,8 @@ export interface SendRuleInput {
 	/** true when the call carries a saved draft object, the only path a hold can work on. */
 	viaDraft: boolean
 	offerOrInvoiceLinked?: boolean
+	/** How many sends of this kind the agent already did today without a person's yes. */
+	volumeToday?: number
 }
 
 /**
@@ -105,6 +108,8 @@ export function evaluateSendRules(
 		floor,
 		viaDraft: input.viaDraft,
 		approvalPath: true,
+		volumeToday: input.volumeToday ?? 0,
+		actionType: 'send',
 	}
 	return { description, decision: decideAction(description, rows, levelForMode(input.mode)) }
 }
@@ -162,6 +167,8 @@ export interface SendRuleCall {
 	kind: string
 	mode: SendMode
 	facts: AudienceFacts
+	/** The addresses the send goes to, when it has any. Feeds the new-recipient-domain check. */
+	recipients?: readonly string[]
 	text: string | null
 	viaDraft: boolean
 	objectId?: string | null
@@ -181,6 +188,8 @@ export interface SendRuleCall {
  */
 export interface AllowedSendHold {
 	mandateId: string
+	/** The grant that allowed the send. For a grant moved from a row, its id is that row's id. */
+	grantId: string
 	tier: 'check_then_do' | 'do_and_tell'
 	audience: MandateAudience
 	initiator: MandateInitiator
@@ -221,6 +230,14 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 		// surprise.)
 		if (rows.length === 0) return { decision: 'send_now', gate: null, message: '', hold: null }
 		const initiator = await resolveInitiator(db, call.sessionId)
+		// Today's count is read only when a rule for this kind of send has a per-day limit.
+		const volumeToday = rows.some((r) => r.kind === call.kind && r.maxPerDay != null)
+			? await countKindToday(db, {
+					workspaceId: call.workspaceId,
+					agentId: call.agentId,
+					kind: call.kind,
+				})
+			: 0
 		const { description, decision } = evaluateSendRules(
 			{
 				agentId: call.agentId,
@@ -230,6 +247,7 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 				text: call.text,
 				viaDraft: call.viaDraft,
 				offerOrInvoiceLinked: call.offerOrInvoiceLinked,
+				volumeToday,
 			},
 			rows,
 			initiator,
@@ -270,6 +288,21 @@ export async function decideSendByRules(db: Database, call: SendRuleCall): Promi
 				hold: null,
 			}
 		}
+		// A send that goes out with no person's yes counts against a per-day limit.
+		if (decision.outcome === 'allow' || decision.outcome === 'check') {
+			await countKindAction(db, {
+				workspaceId: call.workspaceId,
+				agentId: call.agentId,
+				kind: call.kind,
+			})
+			if (call.recipients && call.recipients.length > 0) {
+				await countNewDomains(db, {
+					workspaceId: call.workspaceId,
+					agentId: call.agentId,
+					recipients: call.recipients,
+				})
+			}
+		}
 		return {
 			// A check that passed releases the send: in the send gate's words a Check row is
 			// needs_approval only while its result is missing or does not hold.
@@ -307,6 +340,7 @@ function allowedHold(
 	if (cause.tier !== 'check_then_do' && cause.tier !== 'do_and_tell') return null
 	return {
 		mandateId: cause.rowId,
+		grantId: cause.rowId,
 		tier: cause.tier,
 		audience: description.audience,
 		initiator: description.initiator,

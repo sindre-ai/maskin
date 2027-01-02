@@ -3,6 +3,12 @@ import MaskinAPI
 import Observation
 import OpenAPIRuntime
 
+/// Flag ids the app reads. Same ids as `FLAGS` in `apps/dev/src/lib/feature-flags.ts`.
+public enum FeatureFlagID {
+	/// The one access page in Settings: per agent, every connected thing with its rung.
+	public static let accessPage = "access-page"
+}
+
 /// Network seam for the resolved flags (`GET /api/feature-flags`).
 public protocol FeatureFlagsAPI: Sendable {
 	func flags() async throws -> [String: Bool]

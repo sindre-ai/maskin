@@ -20,6 +20,8 @@ import { db, getTestActorId } from './global-setup'
  */
 
 const TOKEN = 'eyJ.live-graph-token'
+// A real uuid: the send gate reads the session row to find where the session came from.
+const SESSION_ID = '5c1f6a52-3b1e-4a64-9a1d-0f2d8e7a9b10'
 const SEND_URL = 'https://graph.microsoft.com/v1.0/me/sendMail'
 const EMAIL_TEXT = 'Subject: Approved subject\n\nApproved text, edited by the person'
 
@@ -77,7 +79,7 @@ async function connect(s: Setup, fetchImpl: ReturnType<typeof vi.fn>) {
 			db,
 			workspaceId: s.workspace.id,
 			actorId: s.agent.id,
-			sessionId: 'sess-1',
+			sessionId: SESSION_ID,
 			integrationId: s.microsoft.id,
 			getAccessToken: async () => TOKEN,
 			fetchImpl: fetchImpl as unknown as typeof fetch,
@@ -413,7 +415,7 @@ describe('outlook_send_mail: tracking', () => {
 			outcome: 'success',
 			errorCode: null,
 			actorId: s.agent.id,
-			sessionId: 'sess-1',
+			sessionId: SESSION_ID,
 			workspaceId: s.workspace.id,
 		})
 	})

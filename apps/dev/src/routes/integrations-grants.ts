@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openapi'
+import { rungOfAccess } from '@mandat/api'
 import type { Database, Transaction } from '@maskin/db'
 import {
+	type AgentGrantAccess,
 	type GroupLevels,
 	agentChatGrants,
 	agentGrants,
@@ -10,6 +12,7 @@ import {
 } from '@maskin/db/schema'
 import { and, eq } from 'drizzle-orm'
 import { trackIntegrationOwnerSet } from '../lib/analytics/integration-events'
+import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { accessCovers, levelForClient, levelNotAllowed } from '../lib/integrations/access-level'
@@ -35,6 +38,8 @@ import {
 	shownGroupLevels,
 } from '../lib/integrations/tool-groups'
 import { logger } from '../lib/logger'
+import { allowCredentialForAgents, allowCredentialInChat } from '../lib/mandates/credential-grants'
+import { isWorkspaceMoved } from '../lib/mandates/moved-marker'
 import {
 	agentGrantAccessSchema,
 	agentGrantSchema,
@@ -158,13 +163,19 @@ type Editable =
 			drafts: boolean
 			before: unknown
 	  }
-	| { ok: false; reason: 'not_found' | 'forbidden' | 'not_editable' }
+	| { ok: false; reason: 'not_found' | 'forbidden' | 'not_editable' | 'moved' }
 
 /** Locks the row and checks the caller may change its grants. Humans only. */
 async function loadEditable(
 	db: Database,
 	tx: Transaction,
-	input: { id: string; workspaceId: string; callerId: string },
+	input: {
+		id: string
+		workspaceId: string
+		callerId: string
+		/** For a caller that writes a grant instead of an old row (a saved key shared from a chat). */
+		allowMoved?: boolean
+	},
 ): Promise<Editable> {
 	const [row] = await tx
 		.select({
@@ -187,6 +198,10 @@ async function loadEditable(
 		return { ok: false, reason: 'forbidden' }
 	}
 	if (row.status !== 'active') return { ok: false, reason: 'not_editable' }
+	// After the move to grants these tables are read-only: every caller of this is a write.
+	if (!input.allowMoved && (await isWorkspaceMoved(tx, input.workspaceId))) {
+		return { ok: false, reason: 'moved' }
+	}
 	return {
 		ok: true,
 		provider: row.provider,
@@ -215,6 +230,14 @@ function failure(reason: string): {
 		case 'not_editable':
 			return {
 				error: createApiError('CONFLICT', 'Access can only be changed on an active integration'),
+				status: 409,
+			}
+		case 'moved':
+			return {
+				error: createApiError(
+					'CONFLICT',
+					'This workspace has moved to grants, so the old access levels are read-only. Change the grant instead.',
+				),
 				status: 409,
 			}
 		case 'outside':
@@ -472,6 +495,7 @@ app.openapi(putGrantRoute, (async (c) => {
 
 	let provider = ''
 	let savedGroups: GroupLevels | null = null
+	let previousAccess: AgentGrantAccess | null = null
 	const outcome = await db.transaction(async (tx) => {
 		const target = await loadEditable(db, tx, { id, workspaceId, callerId })
 		if (!target.ok) return target.reason
@@ -529,12 +553,23 @@ app.openapi(putGrantRoute, (async (c) => {
 				group_levels_after: savedGroups,
 			},
 		})
+		previousAccess = previous
 		return 'saved' as const
 	})
 
 	if (outcome !== 'saved') {
 		const f = failure(outcome)
 		return c.json(f.error, f.status)
+	}
+	// One rung change, counts and ids only: no names, no text. Not sent when nothing moved.
+	if (previousAccess !== access) {
+		void capturePosthogEvent('grant_changed', callerId, {
+			workspace_id: workspaceId,
+			agent_id: actorId,
+			capability: `tool:${provider}`,
+			old_rung: previousAccess ? rungOfAccess(previousAccess) : null,
+			new_rung: rungOfAccess(access),
+		})
 	}
 	return c.json({ actorId, access, groupLevels: shownGroupLevels(provider, savedGroups) }, 200)
 }) as RouteHandler<typeof putGrantRoute, Env>)
@@ -997,14 +1032,36 @@ app.openapi(allowFromChatRoute, (async (c) => {
 	}
 
 	const outcome = await db.transaction(async (tx) => {
-		const target = await loadEditable(db, tx, { id, workspaceId, callerId })
+		const target = await loadEditable(db, tx, { id, workspaceId, callerId, allowMoved: true })
 		if (!target.ok) return target.reason
 		if (!isKeychainMode(target.providerMode as never)) return 'not_keychain' as const
 		if (!(await actorsAreWorkspaceAgents(tx, workspaceId, [session.actorId]))) {
 			return 'outside' as const
 		}
 		let previous: string | null = null
-		if (scope === 'chat' && session.conversationId) {
+		if (await isWorkspaceMoved(tx, workspaceId)) {
+			// A moved workspace keeps its access in grants: write the grant a person just allowed.
+			const cause = 'Allowed from a chat card'
+			if (scope === 'chat' && session.conversationId) {
+				previous = await allowCredentialInChat(tx, {
+					workspaceId,
+					integrationId: id,
+					agentId: session.actorId,
+					conversationId: session.conversationId,
+					setBy: callerId,
+					cause,
+				})
+			} else {
+				const before = await allowCredentialForAgents(tx, {
+					workspaceId,
+					integrationId: id,
+					agentIds: [session.actorId],
+					setBy: callerId,
+					cause,
+				})
+				previous = before.get(session.actorId) ?? null
+			}
+		} else if (scope === 'chat' && session.conversationId) {
 			await tx
 				.insert(agentChatGrants)
 				.values({

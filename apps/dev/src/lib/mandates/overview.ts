@@ -21,7 +21,7 @@ import { rehearsalSummary } from '../rehearsal/verdict'
 import { isWorkspaceHumanAdminOrOwner } from '../workspace-auth'
 import { pickLadderRow } from './decide'
 import { loadMandateRows } from './rows'
-import { SEND_KIND_LABELS, isSendKind } from './send-kinds'
+import { SEND_KIND_GROUP, SEND_KIND_LABELS, isSendKind } from './send-kinds'
 import type { MandateRowInput } from './types'
 
 /**
@@ -137,6 +137,7 @@ export interface OverviewRow {
 	source: string
 	maxAmount: number | null
 	maxPerDay: number | null
+	actionTypes: string[] | null
 	effective: RowEffective[]
 	history: RowHistory[]
 	/** Where this row's kind stands against the fixed rehearsal bar. */
@@ -236,19 +237,7 @@ export interface MandatesOverview {
 	}
 }
 
-/** Which send kind belongs to which integration group. Sends are the only kinds keyed to a group. */
-export const SEND_KIND_GROUP: Readonly<Record<string, { provider: string; group: string }>> = {
-	email: { provider: 'gmail', group: 'send' },
-	agent_email: { provider: 'resend', group: 'own_address_email' },
-	linkedin_message: { provider: 'linkedin-unipile', group: 'messages' },
-	linkedin_inmail: { provider: 'linkedin-unipile', group: 'messages' },
-	linkedin_comment: { provider: 'linkedin-unipile', group: 'comments' },
-	linkedin_comment_reply: { provider: 'linkedin-unipile', group: 'comments' },
-	linkedin_post: { provider: 'linkedin-unipile', group: 'posts' },
-	linkedin_post_edit: { provider: 'linkedin-unipile', group: 'posts' },
-	linkedin_connection_request: { provider: 'linkedin-unipile', group: 'connection_requests' },
-	slack_message: { provider: 'slack', group: 'messages' },
-}
+export { SEND_KIND_GROUP }
 
 const LEVEL_RANK: Record<'none' | 'read' | 'draft' | 'read_write', number> = {
 	none: 0,
@@ -269,7 +258,7 @@ export const kindLabel = (kind: string): string => {
 }
 
 /** The first tool of a group, so effectiveLevel reads the same group the gate would. */
-function groupTool(provider: string, groupKey: string): string | null {
+export function groupTool(provider: string, groupKey: string): string | null {
 	const group = groupsOf(provider).find((g) => g.key === groupKey)
 	return group?.tools[0] ?? null
 }
@@ -389,7 +378,7 @@ export function integrationShapes(agentAccess: ActorIntegrationAccess[][]): Inte
 }
 
 /** The kinds a group's writes are keyed on, for matching exception rows to a ladder cell. */
-function kindsForGroup(provider: string, groupKey: string): string[] {
+export function kindsForGroup(provider: string, groupKey: string): string[] {
 	// A provider whose groups are not sends (GitHub) keys its rows by tool:provider.
 	const sendKinds = Object.entries(SEND_KIND_GROUP)
 		.filter(([, target]) => target.provider === provider && target.group === groupKey)
@@ -947,6 +936,7 @@ export async function buildMandatesOverview(
 			source: r.source,
 			maxAmount: r.maxAmount ?? null,
 			maxPerDay: r.maxPerDay ?? null,
+			actionTypes: r.actionTypes ?? null,
 			effective,
 			history: history.get(r.id) ?? [],
 			bar: barByKind.get(r.kind) ?? barOf(emptyScore(r.kind)),

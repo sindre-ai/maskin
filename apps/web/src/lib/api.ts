@@ -1696,6 +1696,94 @@ export const api = {
 
 	// The one autonomy page: the ladder, exception rows and the read-only edit preview.
 	mandates: {
+		/** The one access page: agents, things, one rung per agent and thing, the floors. */
+		grantsPage: (workspaceId: string) =>
+			request<GrantsPageResponse>('/mandates/grants-page', { workspaceId }),
+		/** The Who may sheet for one thing: its rules with scope, caps and the card's sentence. */
+		whoMay: (workspaceId: string, thingId: string) =>
+			request<WhoMayResponse>(`/mandates/who-may?thing=${encodeURIComponent(thingId)}`, {
+				workspaceId,
+			}),
+		/** Stop one agent, or every agent when agentId is null. A person only. */
+		stop: (workspaceId: string, agentId: string | null) =>
+			request<{ stopped: true; already_stopped: boolean; failed: string[] }>('/access/stop', {
+				method: 'POST',
+				body: { agent_id: agentId },
+				workspaceId,
+			}),
+		/** Resume one agent, or the workspace Stop when agentId is null. Grants were never touched. */
+		resume: (workspaceId: string, agentId: string | null) =>
+			request<{ resumed: boolean }>('/access/resume', {
+				method: 'POST',
+				body: { agent_id: agentId },
+				workspaceId,
+			}),
+		/** The switches of the new protections, each with its last-30-day would-have-stopped count. */
+		protections: (workspaceId: string) =>
+			request<AccessProtectionsResponse>('/access/protections', { workspaceId }),
+		setProtection: (workspaceId: string, body: { protection: string; mode: 'shadow' | 'on' }) =>
+			request<{ ok: true }>('/access/protections', { method: 'PUT', body, workspaceId }),
+		turnAllProtectionsOn: (workspaceId: string) =>
+			request<{ ok: true; turned_on: number }>('/access/protections/turn-all-on', {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
+		/** The actions waiting in their window, then those settled in the last 7 days. */
+		heldActions: (workspaceId: string) =>
+			request<{ held_sends: HeldActionRow[] }>('/held-sends', { workspaceId }),
+		/** What one agent did today against its caps, and what waits to go out. Any member. */
+		activityToday: (workspaceId: string, agentId: string) =>
+			request<ActivityTodayView>(`/access/agents/${encodeURIComponent(agentId)}/activity-today`, {
+				workspaceId,
+			}),
+		/** Pick the limits of one agent. A field left out stays, null puts it back to the default. */
+		setAgentLimits: (workspaceId: string, agentId: string, body: AgentLimitsBody) =>
+			request<ActivityTodayView>(`/access/agents/${encodeURIComponent(agentId)}/limits`, {
+				method: 'PUT',
+				body,
+				workspaceId,
+			}),
+		/** Cancel an action that is still waiting. A person only. */
+		cancelHeldAction: (workspaceId: string, id: string) =>
+			request<unknown>(`/held-sends/${encodeURIComponent(id)}/cancel`, {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
+		/** Mark a sent action wrong: its rule drops to Ask. A person only. */
+		markHeldActionWrong: (workspaceId: string, id: string) =>
+			request<unknown>(`/held-sends/${encodeURIComponent(id)}/not-gone`, {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
+		/** A person approves the changed tool definitions of one tool server. Never changes a rung. */
+		approveToolChanges: (workspaceId: string, integrationId: string) =>
+			request<{ cleared: string[] }>(`/mandates/tools/${integrationId}/approve-changes`, {
+				method: 'POST',
+				workspaceId,
+			}),
+		/** A person trusts a tool server as it is now. Stores each tool's pin. */
+		trustToolServer: (workspaceId: string, integrationId: string) =>
+			request<{ ok: true }>(`/mandates/tools/${integrationId}/trust`, {
+				method: 'POST',
+				workspaceId,
+			}),
+		/** Flags the changed or new tools of a tool server (the whole server when it runs in the container). */
+		flagToolServer: (workspaceId: string, integrationId: string) =>
+			request<{ flagged: string[] }>(`/mandates/tools/${integrationId}/flag`, {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
+		/** Lifts every flag on a tool server. A person only. */
+		liftToolFlag: (workspaceId: string, integrationId: string) =>
+			request<{ lifted: string[] }>(`/mandates/tools/${integrationId}/lift-flag`, {
+				method: 'POST',
+				body: {},
+				workspaceId,
+			}),
 		overview: (workspaceId: string) =>
 			request<MandatesOverviewResponse>('/mandates/overview', { workspaceId }),
 		saveRow: (workspaceId: string, body: MandateRowBody) =>
@@ -4882,6 +4970,7 @@ export interface MandateRow {
 	source: string
 	maxAmount: number | null
 	maxPerDay: number | null
+	actionTypes: string[] | null
 	effective: MandateRowEffective[]
 	history: MandateRowHistory[]
 	/** Where this row's kind stands against the fixed rehearsal bar. */
@@ -4952,6 +5041,123 @@ export interface MandateOverviewGrant {
 	groupLevels: Record<string, 'read' | 'draft' | 'read_write'>
 }
 
+/** One held action, same shape as GET /api/held-sends (apps/dev/src/routes/held-sends.ts). */
+export interface HeldActionRow {
+	id: string
+	object_id: string
+	kind: string
+	agent_id: string
+	agent_name: string | null
+	status: 'held' | 'claimed' | 'released' | 'cancelled' | 'asked' | 'failed'
+	/** One honest sentence, shown unchanged: "Waiting, cancel until 14:20" or "Sent 14:20". */
+	status_line: string
+	/** The taps open now. Cancel only while it waits, Mark wrong only after it went. */
+	actions: { cancel: boolean; mark_wrong: boolean }
+	release_at: string
+}
+
+/** Same shape as GET /api/access/protections (apps/dev/src/routes/access-stops.ts). */
+export interface AccessProtectionsResponse {
+	protections: Array<{
+		protection: string
+		mode: 'shadow' | 'on'
+		shadow_started_at: string | null
+		decide_by: string | null
+		would_have_stopped_30_days: number
+		set_by: string | null
+		set_at: string | null
+		locked: boolean
+	}>
+}
+
+/** Same shape as apps/dev/src/lib/mandates/grants-page.ts and the Mandat page's snapshot. */
+export interface GrantsPageResponse {
+	v: 1
+	canEdit: boolean
+	/** Every Stop that is on now. agent null is the Stop of the whole workspace. */
+	stops: Array<{ agent: string | null; by: string | null; at: string; reason?: string | null }>
+	agents: Array<{ id: string; name: string }>
+	things: Array<{
+		id: string
+		capability: string
+		name: string
+		provider: string
+		only: Array<'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'>
+		hasGroupLevels: boolean
+		tools: Array<{
+			name: string
+			tag: 'read' | 'change' | 'send' | 'spend' | 'delete'
+			group: string | null
+		}>
+		groups: Array<{ key: string; label: string }>
+		changedTools: string[]
+		/** Only a tool server has one. */
+		trust?: {
+			state: 'trusted' | 'unknown' | 'changed' | 'flagged'
+			label: string
+			trustedBy: string | null
+			trustedAt: string | null
+			newTools: string[]
+			flaggedTools: string[]
+			declared: boolean
+			unpinned: boolean
+		}
+	}>
+	grants: Array<{
+		agent: string
+		thing: string
+		rung: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+		store: 'grants' | 'level'
+		narrowedBy: number
+		groupRungs: Record<string, 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'>
+		limits: Array<{
+			rung: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+			audience: string | null
+			initiator: string | null
+			maxAmount: number | null
+			maxPerDay: number | null
+			actionTypes: string[] | null
+		}>
+	}>
+	stepUps: Array<{
+		agent: string
+		thing: string
+		to: 'off' | 'read' | 'ask' | 'check' | 'tell' | 'do'
+		clean: number
+		checkerAgreed: number | null
+		boundPercent: number
+	}>
+	floors: Array<{ id: string; name: string }>
+}
+
+/** Same shape as apps/dev/src/lib/mandates/who-may.ts and the Mandat module's WhoMayData. */
+export interface WhoMayResponse {
+	v: 1
+	canEdit: boolean
+	thing: { id: string; name: string; provider: string }
+	agents: Array<{ id: string; name: string }>
+	capabilities: Array<{
+		kind: string
+		label: string
+		tiers: Array<'ask' | 'check_then_do' | 'do_and_tell'>
+		scopes: { audience: boolean; initiator: boolean }
+		editable: boolean
+		rules: Array<{
+			id: string
+			agentId: string | null
+			agentName: string | null
+			audience: 'internal' | 'existing_thread' | 'warm_contact' | 'first_contact' | 'public' | null
+			initiator: 'person' | 'routine' | 'agent' | 'unknown' | null
+			tier: 'ask' | 'check_then_do' | 'do_and_tell'
+			maxAmount: number | null
+			maxPerDay: number | null
+			actionTypes: string[] | null
+			source: string
+			sentence: string
+		}>
+	}>
+}
+
 export interface MandatesOverviewResponse {
 	canEdit: boolean
 	agents: Array<{ id: string; name: string }>
@@ -4988,6 +5194,7 @@ export interface MandateRowBody {
 	tier: MandateTierValue
 	max_amount: number | null
 	max_per_day: number | null
+	action_types?: string[] | null
 	source?: 'person' | 'earned'
 }
 
@@ -5008,4 +5215,35 @@ export interface MandateReplayPreview {
 		summary: string
 	}>
 	summary: string
+}
+
+/** One agent's day against its caps (GET /access/agents/:id/activity-today). Ids, kinds and counts only. */
+export interface ActivityTodayView {
+	agent_id: string
+	day: string
+	paused: boolean
+	counts: { capability: string; tag: string; used: number; limit: number | null }[]
+	spend: { used_kr: number; limit_kr: number | null }
+	cancel_window_minutes: number
+	/** What a person set. Null for a field left at its default. */
+	set: {
+		send_cap: number | null
+		spend_cap: number | 'none' | null
+		cancel_window_minutes: number | null
+	}
+	waiting: {
+		id: string
+		kind: string
+		tool_name: string | null
+		release_at: string
+		status_line: string
+		cancel: boolean
+	}[]
+	counted: { at: string; capability: string; tag: string; count: number }[]
+}
+
+export interface AgentLimitsBody {
+	send_cap?: 10 | 20 | 50 | null
+	spend_cap?: 500 | 2000 | 'none' | null
+	cancel_window_minutes?: 1 | 5 | 15 | null
 }

@@ -89,6 +89,24 @@ export const FLAGS = {
 	 */
 	STOP_SCREEN_TOPUP: 'stop-screen-topup',
 	/**
+	 * Gates the one access page in Settings (bet [One access system for agents](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/da90d7d4-3972-4d00-9f41-c341f137fd4b),
+	 * task [Build one page and its For You cards](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/628d1d4c-149f-4414-9e86-5f82484ab84a)):
+	 * per agent, every connected thing with its rung, and a change of rung. Web and iOS, actor-scoped:
+	 * the route and the Settings nav read it once on web, the screen reads it once on iOS. Off means
+	 * no page and no nav item. The route behind it is a read, safe with the flag off. Retire once
+	 * the page is on for everyone.
+	 */
+	ACCESS_PAGE: 'access-page',
+	/**
+	 * Gates Activity today and the limits dialog on an agent's Access section (task [Cap sends and spend, pause on bursts](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/fc5f3a26-77f1-4f16-b9c9-0abee0049ae1)):
+	 * counts against the daily caps, the calls that wait with a Cancel, and one dialog to pick the send
+	 * cap, spend cap and cancel window. Actor-scoped, web only for now (the iPhone screen follows as a
+	 * draft PR until a Mac run has compiled it). Read once, in the Access section. Off means the section
+	 * looks as it does today. The routes behind it are a read and a person-only write, inert with the
+	 * flag off. Retire once it is on for everyone.
+	 */
+	AGENT_ACTIVITY: 'agent-activity',
+	/**
 	/**
 	 * Gates the work-state surfaces on bets (bet [People can't tell whether agents are working on a bet](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/d33b109b-4113-4b8e-9373-8a98d2c4eb98)):
 	 * the done-of-total progress bar and "4/9" on bet rows in the Objects list, and the Progress card

@@ -28,6 +28,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useActors } from '@/hooks/use-actors'
 import { useAuth } from '@/hooks/use-auth'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIdentityAddonPricing } from '@/hooks/use-identity-addon-pricing'
 import {
 	useConnectIntegration,
@@ -125,6 +126,7 @@ export function ProviderRow({
 	const connect = useConnectIntegration(workspaceId)
 	const disconnect = useDisconnectIntegration(workspaceId)
 	const canWrite = useCanWrite()
+	const accessPageOn = useFeatureFlag('access-page')
 	const isConnected = !!integration
 	const { data: ownerActors } = useActors(workspaceId, {
 		enabled: !!integration?.ownerActorId,
@@ -333,6 +335,16 @@ export function ProviderRow({
 				isConnected ? (
 					<div className="flex shrink-0 items-center gap-2">
 						{driveDetailsLink}
+						{accessPageOn && variant === 'settings' && integration ? (
+							<Link
+								to="/$workspaceId/settings/access"
+								params={{ workspaceId }}
+								search={{ tab: 'tools', tool: integration.id }}
+								className="text-xs text-muted-foreground underline underline-offset-2"
+							>
+								What agents may do
+							</Link>
+						) : null}
 						{needsReconnect && (
 							<ViewerTooltip>
 								<Button

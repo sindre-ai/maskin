@@ -4,6 +4,7 @@ import { OpenAPIHono, type RouteHandler, createRoute, z } from '@hono/zod-openap
 import type { Database } from '@maskin/db'
 import { agentGrants, integrations, sessions } from '@maskin/db/schema'
 import { and, eq, inArray, sql } from 'drizzle-orm'
+import { postToolChangeCard } from '../lib/access-cards/tool-change-card'
 import { restoreMaskedToolValues } from '../lib/actor-tools-redaction'
 import { encrypt } from '../lib/crypto'
 import { createApiError, validationFailureHook } from '../lib/errors'
@@ -27,6 +28,17 @@ import {
 	misplacedReferences,
 	referencedVars,
 } from '../lib/integrations/custom-mcp-keychain'
+import { captureToolListing } from '../lib/integrations/tool-baseline'
+import { recordToolJudgement } from '../lib/integrations/tool-changes'
+import type { ToolPin } from '../lib/integrations/tool-fingerprint'
+import { liveToolDefinitions } from '../lib/integrations/tool-live'
+import {
+	isPinnedLaunch,
+	judgeListed,
+	launchKey,
+	runsInContainer,
+} from '../lib/integrations/tool-trust'
+import { OldTablesReadOnly, isWorkspaceMoved } from '../lib/mandates/moved-marker'
 import { errorSchema, idParamSchema, workspaceIdHeader } from '../lib/openapi-schemas'
 import {
 	assertWorkspaceWriterRole,
@@ -52,6 +64,9 @@ type Env = {
 const app = new OpenAPIHono<Env>({ defaultHook: validationFailureHook })
 
 const nameSchema = z.string().trim().min(1).max(60)
+
+/** A save waits at most this long for the baseline probe, then saves with no baseline. */
+const SAVE_PROBE_TIMEOUT_MS = 5000
 
 const serverResponseSchema = z.object({
 	id: z.string().uuid(),
@@ -213,6 +228,29 @@ app.openapi(addServerRoute, (async (c) => {
 		)
 	}
 
+	// The approved pins of each tool's definition, taken here from the server itself. A person
+	// adding a server is the person trusting it, so it is stored as trusted by them when it could be
+	// read (a hosted one) or when its command names one exact version (one that runs in the
+	// container). Anything else is stored as it is and shows as Not trusted yet.
+	const listing = await captureToolListing(db, {
+		workspaceId,
+		callerId,
+		label: name,
+		server,
+		timeoutMs: SAVE_PROBE_TIMEOUT_MS,
+	})
+	const trustedAt = new Date().toISOString()
+	const toStore: CustomMcpServer = listing
+		? {
+				...server,
+				tool_fingerprints: listing.fingerprints,
+				tool_pins: listing.pins,
+				trusted: { by: callerId, at: trustedAt },
+			}
+		: runsInContainer(server) && isPinnedLaunch(server)
+			? { ...server, trusted: { by: callerId, at: trustedAt, launch: launchKey(server) } }
+			: server
+
 	const created = await db.transaction(async (tx) => {
 		const id = randomUUID()
 		const [row] = await tx
@@ -225,7 +263,7 @@ app.openapi(addServerRoute, (async (c) => {
 				workspaceId,
 				provider: CUSTOM_MCP_PROVIDER,
 				status: 'active',
-				credentials: encrypt(JSON.stringify({ server })),
+				credentials: encrypt(JSON.stringify({ server: toStore })),
 				config: configFor(server),
 				displayName: name,
 				// Explicit grant only: a new server reaches no agent until a person picks them.
@@ -412,11 +450,53 @@ app.openapi(updateServerRoute, (async (c) => {
 		)
 	}
 
+	// The pins are what a person approved. Saving the same server again keeps them, with the marks
+	// and flags on them; pointing the server somewhere else (or having none yet) takes new ones,
+	// which is reconnecting it. A server that runs in the container keeps its trust as it was: the
+	// trust names the exact command, so editing the command or its arguments makes it Changed and
+	// pauses it until a person approves it.
+	const sameTarget = transportKey(stored) === transportKey(server)
+	const container = runsInContainer(server)
+	const keepTrust = container || (sameTarget && !!stored.tool_fingerprints)
+	const listing = keepTrust
+		? undefined
+		: await captureToolListing(db, {
+				workspaceId,
+				callerId,
+				label: name,
+				server,
+				timeoutMs: SAVE_PROBE_TIMEOUT_MS,
+			})
+	const carried: Partial<CustomMcpServer> = keepTrust
+		? {
+				...(stored.tool_fingerprints ? { tool_fingerprints: stored.tool_fingerprints } : {}),
+				...(stored.tool_pins ? { tool_pins: stored.tool_pins } : {}),
+				...(stored.changed_tools ? { changed_tools: stored.changed_tools } : {}),
+				...(stored.new_tools ? { new_tools: stored.new_tools } : {}),
+				...(stored.flagged_tools ? { flagged_tools: stored.flagged_tools } : {}),
+				...(stored.flagged ? { flagged: stored.flagged } : {}),
+				...(stored.trusted ? { trusted: stored.trusted } : {}),
+			}
+		: listing
+			? {
+					tool_fingerprints: listing.fingerprints,
+					tool_pins: listing.pins,
+					trusted: { by: callerId, at: new Date().toISOString() },
+				}
+			: {}
+	const toStore: CustomMcpServer = { ...server, ...carried }
+
+	// Pointing a gated server somewhere it cannot be gated rewrites the agents' old levels. After the
+	// move those live in grants, so refuse the save rather than write rows nothing reads.
+	if (!isGatewayable(server) && (await isWorkspaceMoved(db, workspaceId))) {
+		return c.json(createApiError('CONFLICT', new OldTablesReadOnly().message), 409)
+	}
+
 	await db.transaction(async (tx) => {
 		await tx
 			.update(integrations)
 			.set({
-				credentials: encrypt(JSON.stringify({ server })),
+				credentials: encrypt(JSON.stringify({ server: toStore })),
 				config: configFor(server),
 				displayName: name,
 				updatedAt: new Date(),
@@ -500,6 +580,63 @@ async function gateway(c: import('hono').Context<{ Variables: Env['Variables'] }
 		session = row ?? null
 	}
 	const label = row.displayName ?? 'This tool server'
+	const resolveHeaders = async (): Promise<Record<string, string>> => {
+		// The name may point somewhere private by now; check what it resolves to.
+		if (!(await resolvesPublicly(new URL(url).hostname))) {
+			throw new GatewayUpstreamError(
+				`${row.displayName ?? 'This tool server'} points at an address Maskin will not call.`,
+			)
+		}
+		let headers: Record<string, string>
+		try {
+			headers = await fillKeychainReferences(
+				db,
+				{
+					workspaceId,
+					actorId,
+					conversationId: session?.conversationId ?? null,
+					sessionId: session?.id ?? null,
+					serverLabel: label,
+					outboundTarget: new URL(url).hostname,
+				},
+				server.headers ?? {},
+			)
+		} catch (err) {
+			if (err instanceof KeychainReferenceError) throw new GatewayUpstreamError(err.message)
+			throw err
+		}
+		// A header still holding a ${PLACEHOLDER} only the container could fill is dropped.
+		return Object.fromEntries(Object.entries(headers).filter(([, v]) => !/\$\{[^}]*\}/.test(v)))
+	}
+	// Keeps the marks and pins, and puts one card in front of the people who have the access page
+	// when a tool is newly marked. A failure here never breaks the call.
+	const judged = async (found: {
+		changed: string[]
+		added: string[]
+		upgrades?: Record<string, ToolPin>
+		seen?: Record<string, ToolPin>
+	}) => {
+		const marks = await recordToolJudgement(db, {
+			workspaceId,
+			integrationId: id,
+			actorId,
+			changed: found.changed,
+			added: found.added,
+			upgrades: found.upgrades,
+		})
+		if (marks.freshChanged.length > 0 || marks.freshAdded.length > 0) {
+			await postToolChangeCard(db, {
+				workspaceId,
+				integrationId: id,
+				agentId: actorId,
+				sessionId: session?.id ?? null,
+				serverName: label,
+				changed: marks.freshChanged,
+				added: marks.freshAdded,
+				seen: found.seen ?? {},
+			})
+		}
+	}
 	return proxyMcp(c as never, {
 		workspaceId,
 		actorId,
@@ -512,34 +649,35 @@ async function gateway(c: import('hono').Context<{ Variables: Env['Variables'] }
 		// Only a row not yet moved to tool levels still has a list: it keeps being refused meanwhile.
 		allowedTools: server.allowed_tools,
 		toolLevels: server.tool_levels,
-		upstreamHeaders: async () => {
-			// The name may point somewhere private by now; check what it resolves to.
-			if (!(await resolvesPublicly(new URL(url).hostname))) {
-				throw new GatewayUpstreamError(
-					`${row.displayName ?? 'This tool server'} points at an address Maskin will not call.`,
-				)
-			}
-			let headers: Record<string, string>
-			try {
-				headers = await fillKeychainReferences(
-					db,
-					{
-						workspaceId,
-						actorId,
-						conversationId: session?.conversationId ?? null,
-						sessionId: session?.id ?? null,
-						serverLabel: label,
-						outboundTarget: new URL(url).hostname,
-					},
-					server.headers ?? {},
-				)
-			} catch (err) {
-				if (err instanceof KeychainReferenceError) throw new GatewayUpstreamError(err.message)
-				throw err
-			}
-			// A header still holding a ${PLACEHOLDER} only the container could fill is dropped.
-			return Object.fromEntries(Object.entries(headers).filter(([, v]) => !/\$\{[^}]*\}/.test(v)))
-		},
+		toolTrust: server,
+		// Judged live on a call, so a tool whose text changed is refused even if the agent never
+		// listed tools first. Only a server with something approved has anything to check.
+		liveTools:
+			server.tool_pins || server.tool_fingerprints
+				? async () => {
+						const listed = await liveToolDefinitions(`${workspaceId}:${id}`, async () => {
+							const headers = await resolveHeaders()
+							return { url, headers }
+						})
+						if (!listed) return null
+						const found = judgeListed(server, listed)
+						await judged(found).catch(() => undefined)
+						// On a trusted server only a tool with a pin (or the older fingerprint a pin is written
+						// from) was approved. A call to any other name is refused as new.
+						const approved =
+							server.trusted && server.tool_pins
+								? [
+										...new Set([
+											...Object.keys(server.tool_pins),
+											...Object.keys(server.tool_fingerprints ?? {}),
+										]),
+									]
+								: undefined
+						return { changed: found.changed, added: found.added, approved }
+					}
+				: undefined,
+		onJudged: (found) => judged(found),
+		upstreamHeaders: resolveHeaders,
 	})
 }
 

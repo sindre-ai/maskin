@@ -1,7 +1,9 @@
 import type { Database, Transaction } from '@maskin/db'
 import { events, heldSends } from '@maskin/db/schema'
 import { and, eq, gt, sql } from 'drizzle-orm'
+import { recordOverride } from '../mandates/corrections'
 import { buildObjectPreview } from '../object-preview'
+import { isWorkspaceHumanNonViewer } from '../workspace-auth'
 import { type DropOutcome, dropRowForAction, dropRowForActionId } from './cancel'
 
 /**
@@ -72,8 +74,15 @@ export async function dropRowForResendSignal(
 export async function dropRowsForEditAfterRelease(
 	tx: Transaction,
 	params: {
-		before: { id: string; workspaceId: string; content: string | null; metadata: unknown }
+		before: {
+			id: string
+			workspaceId: string
+			content: string | null
+			metadata: unknown
+		}
 		after: { content: string | null; metadata: unknown }
+		/** Who made the edit. A person's edit is also stored as a correction on the decision record. */
+		actorId?: string
 	},
 ): Promise<void> {
 	const was = buildObjectPreview(params.before)
@@ -81,7 +90,7 @@ export async function dropRowsForEditAfterRelease(
 	const now = buildObjectPreview(params.after)
 	if (now && now.content_hash === was.content_hash) return
 	const released = await tx
-		.select({ id: heldSends.id })
+		.select()
 		.from(heldSends)
 		.where(
 			and(
@@ -91,7 +100,33 @@ export async function dropRowsForEditAfterRelease(
 				eq(heldSends.contentHash, was.content_hash),
 			),
 		)
+	const byPerson = params.actorId
+		? await isWorkspaceHumanNonViewer(
+				tx as unknown as Database,
+				params.actorId,
+				params.before.workspaceId,
+			)
+		: false
 	for (const held of released) {
 		await dropRowForAction(tx, { heldSendId: held.id, cause: EDITED_AFTER_RELEASE_CAUSE })
+		if (!byPerson || !params.actorId) continue
+		const personId = params.actorId
+		// In a savepoint, so a failed write of the memory cannot abort the edit that caused it.
+		try {
+			await tx.transaction(async (sp) => {
+				await recordOverride(sp as unknown as Database, {
+					workspaceId: held.workspaceId,
+					personId,
+					agentId: held.agentId,
+					objectId: held.objectId,
+					objectType: held.objectType,
+					capability: held.kind,
+					how: 'edited',
+					reason: null,
+				})
+			})
+		} catch {
+			// The correction memory is best effort; the drop above already happened.
+		}
 	}
 }

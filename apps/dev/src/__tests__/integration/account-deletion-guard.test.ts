@@ -63,6 +63,14 @@ const KEPT: Record<string, string> = {
 		'withdrawn_by is who retired a dead card (ON DELETE SET NULL); the row must stay, or the card comes back',
 	mandates:
 		'set_by is the person who set a rule (ON DELETE SET NULL); the rule stays when the person leaves, and the agent column cascades with the agent',
+	access_stops:
+		'stopped_by and resumed_by are the person who pressed Stop or Resume (ON DELETE SET NULL); the row stays as the record of who stopped an agent and when, and the agent column cascades with the agent',
+	access_protections:
+		'set_by is the person who turned a protection on (ON DELETE SET NULL); the setting stays when the person leaves',
+	agent_caps:
+		'set_by is the person who set a cap (ON DELETE SET NULL); the cap stays when the person leaves, and the agent column cascades with the agent',
+	capability_grants:
+		'set_by is the person who set a grant (ON DELETE SET NULL); the grant stays when the person leaves, and the agent column cascades with the agent',
 	held_sends:
 		'cancelled_by and put_back_by are who tapped (ON DELETE SET NULL); the row holds ids and a content hash, no message text, and stays so what was held and how it ended can still be read',
 	saved_views:

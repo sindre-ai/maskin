@@ -6,6 +6,7 @@ import type {
 	GateDecision,
 	GroupLevel,
 	MandateRowInput,
+	RowLimit,
 } from './types'
 
 /**
@@ -52,6 +53,9 @@ function rowMatches(row: MandateRowInput, d: RowMatch): boolean {
 	if (row.initiator !== null && row.initiator !== d.initiator) return false
 	return true
 }
+
+const scopeOf = (row: MandateRowInput): 'agent' | 'all_agents' =>
+	row.agentId !== null ? 'agent' : 'all_agents'
 
 /** How narrow a row is: each pinned field counts one. */
 const specificity = (row: MandateRowInput): number =>
@@ -109,7 +113,15 @@ export function pickLadderRow(
 	)
 }
 
-function limitExceeded(row: MandateRowInput, d: ActionDescription): 'amount' | 'volume' | null {
+/**
+ * The limit of a row an action went over, or null. Each limit is optional and a row with none
+ * behaves as before. An amount or a count the door could not read does not trip its limit (the
+ * floors already ask for a price or a finance write), but an action type the row does not list does.
+ */
+function limitExceeded(row: MandateRowInput, d: ActionDescription): RowLimit | null {
+	if (row.actionTypes != null && d.actionType != null && !row.actionTypes.includes(d.actionType)) {
+		return 'action_type'
+	}
 	if (row.maxAmount != null && d.amount != null && d.amount > row.maxAmount) return 'amount'
 	if (row.maxPerDay != null && (d.volumeToday ?? 0) >= row.maxPerDay) return 'volume'
 	return null
@@ -152,7 +164,14 @@ export function decideAction(
 	if (!row) return done(levelOutcome, { source: 'level', level })
 
 	const limit = limitExceeded(row, d)
-	if (limit) return done('ask', { source: 'row', rowId: row.id, tier: row.tier, limit })
+	if (limit)
+		return done('ask', {
+			source: 'row',
+			rowId: row.id,
+			tier: row.tier,
+			limit,
+			scope: scopeOf(row),
+		})
 
 	// On a Draft group a person approves the exact text. A Check then do row is the owner's standing
 	// approval and replaces that tap with the check. A Do and tell row cannot (it would release
@@ -160,7 +179,12 @@ export function decideAction(
 	if (level === 'draft') {
 		if (row.tier !== 'check_then_do') return done('ask', { source: 'level', level })
 		if (!d.viaDraft) return done('refuse', { source: 'direct_call', tier: row.tier, rowId: row.id })
-		return done('check', { source: 'row', rowId: row.id, tier: row.tier })
+		return done('check', {
+			source: 'row',
+			rowId: row.id,
+			tier: row.tier,
+			scope: scopeOf(row),
+		})
 	}
 
 	// Full group: the row decides, and it can only tighten.
@@ -168,5 +192,10 @@ export function decideAction(
 	if (outcome !== 'ask' && !d.viaDraft) {
 		return done('refuse', { source: 'direct_call', tier: row.tier, rowId: row.id })
 	}
-	return done(outcome, { source: 'row', rowId: row.id, tier: row.tier })
+	return done(outcome, {
+		source: 'row',
+		rowId: row.id,
+		tier: row.tier,
+		scope: scopeOf(row),
+	})
 }

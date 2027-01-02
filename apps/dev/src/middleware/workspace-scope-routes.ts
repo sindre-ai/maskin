@@ -118,6 +118,11 @@ export const OWNER_ROUTES: OwnerRoute[] = [
 		reason: 'Overview, replay and new rows name the workspace in the query or body.',
 	},
 	{
+		prefix: '/api/access',
+		reason:
+			'Stop, Resume and the protection switches of one workspace. Each route refuses a request without the X-Workspace-Id header, so the header scopes it.',
+	},
+	{
 		prefix: '/api/integrations',
 		reason:
 			'OAuth callbacks (signed state), provider lists and gateways; tool calls reach the API with a header.',

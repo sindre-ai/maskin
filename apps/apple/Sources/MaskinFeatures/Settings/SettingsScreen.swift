@@ -18,6 +18,8 @@ public struct SettingsScreen: View {
 	private var analytics: Analytics { .shared }
 	@State private var path: [SettingsRoute]
 	@State private var counts: SettingsCountsStore?
+	/// Read here because Settings is opened with an environment only. Everything is off until it loads.
+	@State private var flags: FeatureFlagStore
 	/// Present inside the signed-in app; nil in previews, which hides the App lock row.
 	@Environment(AppLockController.self) private var appLock: AppLockController?
 
@@ -33,6 +35,8 @@ public struct SettingsScreen: View {
 		self.environment = environment
 		_path = State(initialValue: initialRoute.map { [$0] } ?? [])
 		_services = State(initialValue: SettingsServices(environment: environment))
+		_flags = State(
+			initialValue: FeatureFlagStore(api: APIFeatureFlagsSource(client: environment.client)))
 	}
 
 	public var body: some View {
@@ -72,6 +76,7 @@ public struct SettingsScreen: View {
 		}
 		.ambientBackground()
 		.task { await loadCounts() }
+		.task { await flags.load() }
 		.navigationTitle("Settings")
 		#if os(iOS)
 			.navigationBarTitleDisplayMode(.inline)
@@ -96,6 +101,16 @@ public struct SettingsScreen: View {
 				}
 				.buttonStyle(.maskinPressed)
 				.accessibilityElement(children: .combine))
+		}
+		// The one access page, while its flag is on.
+		if section == .access, hasWorkspace, flags.isEnabled(FeatureFlagID.accessPage) {
+			out.append(
+				AnyView(
+					NavigationLink(value: SettingsRoute.access) {
+						ProfileRowLabel(title: "Access", symbol: "slider.horizontal.3", value: nil)
+					}
+					.buttonStyle(.maskinPressed)
+					.accessibilityElement(children: .combine)))
 		}
 		if section == .preferences, analytics.isAvailable {
 			out.append(

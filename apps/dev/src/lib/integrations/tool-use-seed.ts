@@ -10,6 +10,7 @@ import {
 	workspaces,
 } from '@maskin/db/schema'
 import { and, eq, gt, inArray, sql } from 'drizzle-orm'
+import { OldTablesReadOnly, isWorkspaceMoved } from '../mandates/moved-marker'
 import { attachesServer, effectiveAccess, savedIntegrationLevel } from './agent-access'
 import { CUSTOM_MCP_PROVIDER, customServerKey } from './custom-mcp'
 
@@ -248,7 +249,11 @@ export async function seedToolGrants(
 				if (own.has(m.id) || m.defaultAgentAccess === 'none') continue
 				added.push(m)
 			}
-			if (!opts.dryRun && added.length > 0) {
+			// A moved workspace keeps its levels in grants, so the seed never writes old rows there. Asked
+			// for that workspace by name it refuses; in a sweep over all workspaces it skips it.
+			const moved = !opts.dryRun && added.length > 0 && (await isWorkspaceMoved(db, ws.id))
+			if (moved && opts.workspaceId) throw new OldTablesReadOnly()
+			if (!opts.dryRun && added.length > 0 && !moved) {
 				await db
 					.insert(agentGrants)
 					.values(

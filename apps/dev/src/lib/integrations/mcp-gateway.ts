@@ -1,8 +1,10 @@
 import { PILOT_REFUSAL } from '@maskin/shared'
 import { MASKIN_SESSION_HEADER, MASKIN_SESSION_HEADER_VALUE } from '../mcp-session-header'
 import { type AgentAccess, type AgentLevels, canRead, canWrite } from './agent-access'
-import { placedToolLevel } from './custom-mcp'
+import { type CustomMcpServer, placedToolLevel } from './custom-mcp'
+import { type BaselineJudgement, judgeAgainstBaseline } from './provider-tool-baselines'
 import { withoutBookVoucherPointer } from './providers/dinero/descriptions'
+import type { ToolPin } from './tool-fingerprint'
 import {
 	ACCESS_LEVEL_DENIED,
 	accessDeniedMessage,
@@ -18,6 +20,7 @@ import {
 	classifyLevel,
 	isCommandGated,
 } from './tool-kinds'
+import { blockMarker, blockMessage, judgeListed, storedBlock } from './tool-trust'
 
 /**
  * Pure parts of the MCP gateway (routes/integrations-gateway.ts): which providers go
@@ -450,10 +453,43 @@ export function annotateToolsList(
 		allowedTools?: readonly string[]
 		/** A custom server's tool levels. Set, only the named tools are placed and any other tool is Full. */
 		toolLevels?: Readonly<Record<string, ToolLevel>>
+		/**
+		 * A custom server's stored trust: its pins and the tools marked changed, new or flagged. A
+		 * listed tool whose definition no longer matches its pin, a tool with no pin on a trusted
+		 * server and a flagged tool are marked unavailable in the list, at every access level.
+		 * Read only: nothing is stored here.
+		 */
+		toolTrust?: Pick<
+			CustomMcpServer,
+			| 'tool_pins'
+			| 'tool_fingerprints'
+			| 'trusted'
+			| 'changed_tools'
+			| 'new_tools'
+			| 'flagged_tools'
+		>
+		/**
+		 * The baseline of a provider whose tool server is Google's (provider-tool-baselines.ts). A
+		 * listed tool whose text differs from it, or that it does not have, is marked unavailable for
+		 * everyone. Not set for a provider with no baseline yet.
+		 */
+		providerBaseline?: Readonly<Record<string, string>>
 		/** The account behind this server (an email address), named in every tool description. */
 		account?: string
 	},
-): { result: Record<string, unknown>; upstreamAnnotations: Map<string, ToolAnnotationsLike> } {
+): {
+	result: Record<string, unknown>
+	upstreamAnnotations: Map<string, ToolAnnotationsLike>
+	/** The listed tools whose definition no longer matches what a person approved. */
+	changedTools: string[]
+	/** The listed tools a trusted server had no pin for. */
+	addedTools: string[]
+	/** What differs from the provider's baseline, for us to review. Null when there is no baseline. */
+	providerChanges: BaselineJudgement | null
+	/** Pins to store for tools that still match the older fingerprint. */
+	upgrades: Record<string, ToolPin>
+	seen: Record<string, ToolPin>
+} {
 	const upstreamAnnotations = new Map<string, ToolAnnotationsLike>()
 	const allowed = ctx.allowedTools
 	// Dinero's tools above the agent's level are left out, as its fixed list left them out before: a
@@ -469,7 +505,21 @@ export function annotateToolsList(
 		ctx.levels.forTool('BookVoucher'),
 		classifyLevel(ctx.provider, 'BookVoucher'),
 	)
-	const tools = listed.map((tool) => {
+	// Compared on the tool as the server sent it, before anything here rewrites it.
+	const judged = ctx.toolTrust
+		? judgeListed(ctx.toolTrust, listed)
+		: { changed: [], added: [], upgrades: {}, seen: {} }
+	const providerChanges = ctx.providerBaseline
+		? judgeAgainstBaseline(ctx.providerBaseline, listed)
+		: null
+	const blockOf = (name: string): PausedKind | null =>
+		(ctx.toolTrust ? storedBlock(ctx.toolTrust, name) : null) ??
+		(judged.changed.includes(name) ? 'changed' : judged.added.includes(name) ? 'added' : null) ??
+		(providerChanges &&
+		(providerChanges.changed.includes(name) || providerChanges.added.includes(name))
+			? 'provider'
+			: null)
+	const annotated = listed.map((tool) => {
 		if (tool.annotations) upstreamAnnotations.set(tool.name, tool.annotations)
 		const access = ctx.levels.forTool(tool.name)
 		if (isCommandGated(ctx.provider, tool.name)) {
@@ -504,7 +554,92 @@ export function annotateToolsList(
 				: `${unavailableNote(ctx.providerLabel, level, access, refusedGroupOf(ctx.provider, tool.name))} ${description}`.trim(),
 		}
 	})
-	return { result: { ...result, tools }, upstreamAnnotations }
+	const tools = annotated.map((tool) => {
+		const kind = blockOf(tool.name)
+		return kind ? markPaused(tool, kind) : tool
+	})
+	return {
+		result: { ...result, tools },
+		upstreamAnnotations,
+		changedTools: judged.changed,
+		addedTools: judged.added,
+		providerChanges,
+		upgrades: judged.upgrades,
+		seen: judged.seen,
+	}
+}
+
+/**
+ * A tool a person has not approved as it stands: its text changed, it is new on a trusted server,
+ * or it was flagged. It stays in the list so the agent can read why, marked unavailable, and a call
+ * to it is refused at the gateway at every access level. The agent's stored grants are not touched.
+ */
+type PausedKind = 'flagged' | 'changed' | 'added' | 'provider'
+
+function markPaused(tool: ListedTool, kind: PausedKind): ListedTool {
+	return {
+		...tool,
+		annotations: { ...tool.annotations, pausedUntilApproved: kind },
+		description: `${
+			kind === 'provider'
+				? "[Unavailable: this tool's text changed on the provider's side and is paused for everyone until it has been reviewed.]"
+				: blockMarker(kind)
+		} ${tool.description ?? ''}`.trim(),
+	}
+}
+
+/** Why a call is refused for a tool a person has not approved as it stands, or null. */
+export const TOOL_PAUSED_DENIED = 'TOOL_PAUSED'
+
+export interface ToolTrustCheck {
+	/** The marks stored on the server. Checked first, with no network. */
+	stored: Pick<CustomMcpServer, 'changed_tools' | 'new_tools' | 'flagged_tools'>
+	/**
+	 * A fresh look at the server's own listing, so a call is judged on the text the server has now
+	 * even when the agent never listed tools first. Null result: it could not be checked.
+	 */
+	live?: () => Promise<{
+		changed: string[]
+		added: string[]
+		/**
+		 * Set for a trusted server: every tool name a person approved. A call to a name outside it is
+		 * refused as new, even if the server does not list it.
+		 */
+		approved?: readonly string[]
+	} | null>
+}
+
+/**
+ * The refusal for a call to a tool that is paused, or null when it may go on. Holds at every
+ * access level: it runs before the access level is read. A server that was never trusted has no
+ * pins and nothing to check, so this is null for it.
+ */
+export async function pausedToolRefusal(
+	check: ToolTrustCheck,
+	toolName: string,
+): Promise<{ code: string; message: string } | null> {
+	const known = storedBlock(check.stored, toolName)
+	if (known) return { code: TOOL_PAUSED_DENIED, message: blockMessage(known, toolName) }
+	if (!check.live) return null
+	const seen = await check.live()
+	if (!seen) {
+		return {
+			code: TOOL_PAUSED_DENIED,
+			message: `Access denied: ${toolName} was not run because its text could not be checked against what a person approved. This is a safety stop, not a permission. Try again in a moment.`,
+		}
+	}
+	if (seen.changed.includes(toolName)) {
+		return { code: TOOL_PAUSED_DENIED, message: blockMessage('changed', toolName) }
+	}
+	if (seen.added.includes(toolName)) {
+		return { code: TOOL_PAUSED_DENIED, message: blockMessage('added', toolName) }
+	}
+	// A server can accept a call to a tool it never lists. On a trusted server a name nobody
+	// approved is new, whatever the listing says.
+	if (seen.approved && !seen.approved.includes(toolName)) {
+		return { code: TOOL_PAUSED_DENIED, message: blockMessage('added', toolName) }
+	}
+	return null
 }
 
 // ── SSE ──────────────────────────────────────────────────────────────────
