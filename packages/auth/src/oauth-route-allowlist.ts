@@ -204,6 +204,8 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'GET /api/loops/:id/steps',
 	'GET /api/mandates/grants-page',
 	'GET /api/mandates/who-may',
+	'GET /api/access/agents/:agentId/activity-today',
+	'PUT /api/access/agents/:agentId/limits',
 	'GET /api/access/protections',
 	'PUT /api/access/protections',
 	'POST /api/access/protections/turn-all-on',

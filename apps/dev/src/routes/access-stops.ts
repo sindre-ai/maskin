@@ -6,7 +6,15 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { capturePosthogEvent } from '../lib/analytics/posthog'
 import { createApiError } from '../lib/errors'
+import { recordEvent } from '../lib/events/record-event'
 import { logger } from '../lib/logger'
+import {
+	CANCEL_WINDOW_CHOICES,
+	SEND_CAP_CHOICES,
+	SPEND_CAP_CHOICES,
+	loadActivityToday,
+	setAgentLimits,
+} from '../lib/mandates/agent-limits'
 import {
 	applyDayOneProtections,
 	isDayOneLocked,
@@ -250,6 +258,85 @@ app.post('/protections/turn-all-on', async (c) => {
 		}
 	}
 	return c.json({ ok: true, turned_on: turned.length })
+})
+
+const choice = <T extends readonly number[]>(values: T) =>
+	z.number().refine((n): n is T[number] => values.includes(n), 'Pick one of the offered values')
+
+const limitsSchema = z.object({
+	send_cap: choice(SEND_CAP_CHOICES).nullable().optional(),
+	spend_cap: z
+		.union([choice(SPEND_CAP_CHOICES), z.literal('none')])
+		.nullable()
+		.optional(),
+	cancel_window_minutes: choice(CANCEL_WINDOW_CHOICES).nullable().optional(),
+})
+
+/** Whether an agent belongs to this workspace. The ids in the path are never trusted on their own. */
+async function agentInWorkspace(db: Database, agentId: string, workspaceId: string) {
+	return (
+		z.string().uuid().safeParse(agentId).success &&
+		(await isWorkspaceMember(db, agentId, workspaceId))
+	)
+}
+
+/**
+ * Activity today for one agent: the counts against its daily caps, what waits to go out (each with
+ * a Cancel while it waits) and what was counted. Any member of the workspace may read it. Ids,
+ * kinds and counts only, never message text.
+ */
+app.get('/agents/:agentId/activity-today', async (c) => {
+	const db = c.get('db')
+	const workspaceId = c.req.header('x-workspace-id')
+	if (!workspaceId) {
+		return c.json(createApiError('BAD_REQUEST', 'Missing X-Workspace-Id header'), 400)
+	}
+	if (!(await isWorkspaceMember(db, c.get('actorId'), workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Workspace not found'), 404)
+	}
+	const agentId = c.req.param('agentId')
+	if (!(await agentInWorkspace(db, agentId, workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Agent not found'), 404)
+	}
+	return c.json(await loadActivityToday(db, { workspaceId, agentId }))
+})
+
+/**
+ * The limits of one agent: send cap 10, 20 or 50, spend cap 500, 2000 or none, cancel window 1, 5 or
+ * 15 minutes. Person only. A field left out stays as it is, null puts it back to its default.
+ */
+app.put('/agents/:agentId/limits', async (c) => {
+	const who = await personOnly(c)
+	if (who instanceof Response) return who
+	const agentId = c.req.param('agentId')
+	if (!(await agentInWorkspace(who.db, agentId, who.workspaceId))) {
+		return c.json(createApiError('NOT_FOUND', 'Agent not found'), 404)
+	}
+	const parsed = limitsSchema.safeParse(await c.req.json().catch(() => null))
+	if (!parsed.success) {
+		return c.json(
+			createApiError(
+				'BAD_REQUEST',
+				'Send a send cap of 10, 20 or 50, a spend cap of 500, 2000 or none, or a cancel window of 1, 5 or 15 minutes.',
+			),
+			400,
+		)
+	}
+	await setAgentLimits(who.db, {
+		workspaceId: who.workspaceId,
+		agentId,
+		setBy: who.actorId,
+		limits: parsed.data,
+	})
+	await recordEvent(who.db, {
+		workspaceId: who.workspaceId,
+		actorId: who.actorId,
+		action: 'agent_limits_set',
+		entityType: 'actor',
+		entityId: agentId,
+		data: { limits: parsed.data },
+	})
+	return c.json(await loadActivityToday(who.db, { workspaceId: who.workspaceId, agentId }))
 })
 
 export default app

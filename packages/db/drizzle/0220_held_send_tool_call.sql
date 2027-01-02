@@ -13,6 +13,17 @@
 --
 -- Two added nullable columns on a small table, plain ALTER, no index, no backfill, the same shape
 -- as 0188 and 0189. Down: drizzle/down/0220_held_send_tool_call_down.sql.
+--
+-- Part c of the same task adds a third nullable column here, so the merge seat clears one schema
+-- gate and not two: agent_caps.cancel_window_minutes, the cancel window a person picked for one
+-- agent (1, 5 or 15 minutes). Null means the default of 15. The table is small and the column
+-- nullable, so there is no lock or backfill concern.
 ALTER TABLE "held_sends" ADD COLUMN IF NOT EXISTS "tool_name" text;
 --> statement-breakpoint
 ALTER TABLE "held_sends" ADD COLUMN IF NOT EXISTS "tool_args" text;
+--> statement-breakpoint
+ALTER TABLE "agent_caps" ADD COLUMN IF NOT EXISTS "cancel_window_minutes" integer;
+--> statement-breakpoint
+ALTER TABLE "agent_caps" DROP CONSTRAINT IF EXISTS "agent_caps_cancel_window_choice";
+--> statement-breakpoint
+ALTER TABLE "agent_caps" ADD CONSTRAINT "agent_caps_cancel_window_choice" CHECK ("cancel_window_minutes" IS NULL OR "cancel_window_minutes" IN (1, 5, 15));

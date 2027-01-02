@@ -879,6 +879,8 @@ export const agentCaps = pgTable(
 		spendCap: integer('spend_cap'),
 		// A person picked "no spend cap".
 		spendCapNone: boolean('spend_cap_none').notNull().default(false),
+		// The cancel window a person picked for this agent: 1, 5 or 15 minutes. Null: 15.
+		cancelWindowMinutes: integer('cancel_window_minutes'),
 		setBy: uuid('set_by').references(() => actors.id, { onDelete: 'set null' }),
 		setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
 	},
