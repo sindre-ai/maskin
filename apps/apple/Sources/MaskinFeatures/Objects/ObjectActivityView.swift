@@ -215,9 +215,14 @@ struct ActivityEntryView: View {
 				files: store.attachments(for: entry.item), openObject: onOpenObject,
 				tasks: entry.item.taskIds.map { id in (id: id, state: store.taskStates[id] ?? nil) },
 				decision: entry.item.decision,
-				decisionAnswer: entry.item.decision?.answer(in: entry.replies.compactMap { reply in
-					if case .comment(let text) = reply.item.kind { return text } else { return nil }
-				}),
+				decisionAnswer: entry.item.decision?.answerRow(
+					card: entry.item.cardAnswer,
+					replies: entry.replies.compactMap { reply in
+						guard case .comment(let text) = reply.item.kind else { return nil }
+						return DecisionReply(
+							text: text, actorId: reply.item.actorId, date: reply.item.date, record: reply.item.cardAnswer)
+					}),
+				decisionAnswerWho: { store.actorName($0) },
 				onAnswer: { label in
 					guard let parent = entry.item.eventId else { return }
 					Task { await store.postComment(label, parentEventId: parent) }
@@ -308,8 +313,10 @@ struct TimelineRow: View {
 	/// Tasks the comment lists; `state` is nil while loading or when the task is gone.
 	var tasks: [(id: String, state: ObjectDetailStore.TaskState?)] = []
 	var decision: CommentDecision?
-	/// The option already taken, by a reply.
-	var decisionAnswer: String?
+	/// How the card ended: the option taken, who and when, or that it lapsed.
+	var decisionAnswer: DecisionAnswerRow?
+	/// Resolves the actor who answered to a name.
+	var decisionAnswerWho: (String?) -> String? = { _ in nil }
 	var onAnswer: (String) -> Void = { _ in }
 	var retry: () -> Void = {}
 	var discard: () -> Void = {}
@@ -343,7 +350,9 @@ struct TimelineRow: View {
 					.frame(minHeight: MaskinSpace.s11)
 					bubble(text)
 					if !tasks.isEmpty { CommentTaskList(tasks: tasks, open: openObject) }
-					if let decision { CommentDecisionCard(decision: decision, answer: decisionAnswer, onAnswer: onAnswer) }
+					if let decision { CommentDecisionCard(
+						decision: decision, answer: decisionAnswer, who: decisionAnswerWho(decisionAnswer?.actorId),
+						onAnswer: onAnswer) }
 					if !files.isEmpty {
 						ChipFlow { ForEach(files) { AttachedFileChip(file: $0) } }
 					}

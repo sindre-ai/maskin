@@ -364,7 +364,7 @@ const decisionDefaultWake = new DecisionDefaultWake(db)
 decisionDefaultWake.start()
 
 // Escalates once an ask to a person that ran out with no answer and no default, and wakes the
-// agent that asked. Does nothing unless the workspace has the ask-expiry flag.
+// agent that asked.
 const askEscalation = new AskEscalation(db)
 askEscalation.start()
 

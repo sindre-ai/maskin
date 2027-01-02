@@ -57,18 +57,6 @@ export const FLAGS = {
 	 */
 	MCP_VIA_LABEL: 'mcp-via-label',
 	/**
-	 * Gates an expiry on every ask to a person (task [Give every ask to a person an expiry](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/de089cd1-19df-4c51-a1e8-8f177883243b),
-	 * bet Agents drive goals between messages). Backend only, workspace-scoped: read with
-	 * isFlagEnabledForWorkspace in routes/events.ts (a decision card an agent posts with no
-	 * expires_at gets one 48 hours out, and a default on silence when the card could not send,
-	 * spend, delete or move a status), in
-	 * services/ask-escalation.ts (a card that runs out with no answer and no default escalates once
-	 * and wakes its driver) and in services/driver-wake.ts (which then leaves those cards to the
-	 * escalation, so the driver is woken once). Off means cards behave as before. Retire once it is
-	 * on for everyone.
-	 */
-	ASK_EXPIRY: 'ask-expiry',
-	/**
 	 * Gates the mail to the billing owner when a workspace uses up its plan (task [Email when a
 	 * workspace uses up its plan](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/456ff70b-5c4a-4e2a-80c6-fded357ea84a)).
 	 * Backend only, workspace-scoped: read with isFlagEnabledForWorkspace in
@@ -130,6 +118,17 @@ export const FLAGS = {
 	 * is on for everyone.
 	 */
 	DRIVER_HEARTBEAT_OPEN_WORK: 'driver-heartbeat-open-work',
+	/**
+	 * Limits pushes to hard floors and near deadlines (bet [Fewer asks that learn from answers](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/9fe146fa-b559-419c-bc8b-dace0c32dd88),
+	 * task [Limit pushes to floors and near deadlines](https://maskin.io/e2877e32-2c11-489e-96c8-a76200908ed4/objects/b401ea1d-b9de-48e1-82bc-70b22d0ade2d)):
+	 * an Ask card pushes only if it is a floor card or ends within 24 hours, and the "Allow this
+	 * step?" hold and the "agent keeps running" notice never push. A critical or blocking card and
+	 * a chat reply are never held. Backend only, workspace-scoped: read once per notification with
+	 * isFlagEnabledForWorkspace in services/notification-push.ts (a tester actor also gets it) and
+	 * passed into evaluatePush. Off means the pushes behave exactly as before. A held push stays in
+	 * For You and the daily sheet lists it. Retire once it is on for everyone.
+	 */
+	PUSH_FLOORS_ONLY: 'push-floors-only',
 	/**
 	 * Gates the result card and chat message of a new outside workspace's first routine, and the
 	 * Send this to a colleague page they link to (bet New owners never form a weekly habit). Actor-

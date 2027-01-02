@@ -1,15 +1,14 @@
 // Every ask an agent posts to a person runs out. A card with no deadline gets one, and a card that
 // could not send, spend, delete or move a status names its recommended option as the default. A
-// card that runs out with no default and no answer is escalated once and its agent woken. Off
-// unless the workspace has the ask-expiry flag.
+// card that runs out with no default and no answer is escalated once and its agent woken once.
 
 import { OpenAPIHono } from '@hono/zod-openapi'
 import type { Database } from '@maskin/db'
 import { events, forYouWithdrawals } from '@maskin/db/schema'
 import { and, desc, eq } from 'drizzle-orm'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { COMMENT_ANSWER_RECORDED_ACTION } from '../../lib/comment-amendments'
 import { recordEventReturning } from '../../lib/events/record-event'
-import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { AskEscalation } from '../../services/ask-escalation'
 import { SessionNotAdmittedError } from '../../services/self-start-limits'
 import { ensureWorkspaceMember, insertActor, insertObject, insertWorkspace } from '../factories'
@@ -42,12 +41,6 @@ describe('every ask to a person expires', () => {
 	let humanId: string
 	let agentId: string
 	let chiefId: string
-	let previousFeatures: string | undefined
-
-	function setFlags(flags: string[]) {
-		process.env.FF_WORKSPACE_FEATURES = flags.map((flag) => `${workspaceId}:${flag}`).join(',')
-		_resetFeatureFlagConfig()
-	}
 
 	beforeEach(async () => {
 		startSessionMock.mockReset()
@@ -56,20 +49,12 @@ describe('every ask to a person expires', () => {
 			state: 'queued',
 			createdAt: new Date(),
 		})
-		previousFeatures = process.env.FF_WORKSPACE_FEATURES
 		humanId = getTestActorId()
 		workspaceId = (await insertWorkspace(db, humanId)).id
 		agentId = (await insertActor(db, { type: 'agent', name: 'Events Lead' })).id
 		chiefId = (await insertActor(db, { type: 'agent', name: 'Chief of Staff' })).id
 		await ensureWorkspaceMember(db, workspaceId, agentId)
 		await ensureWorkspaceMember(db, workspaceId, chiefId)
-		setFlags(['ask-expiry'])
-	})
-
-	afterEach(() => {
-		if (previousFeatures === undefined) Reflect.deleteProperty(process.env, 'FF_WORKSPACE_FEATURES')
-		else process.env.FF_WORKSPACE_FEATURES = previousFeatures
-		_resetFeatureFlagConfig()
 	})
 
 	const plainOptions = () => [
@@ -215,15 +200,6 @@ describe('every ask to a person expires', () => {
 			expect(stored.expires_at).toBeTruthy()
 			expect(stored.options.some((option) => option.default_on_silence)).toBe(false)
 		})
-
-		it('changes nothing when the workspace does not have the flag', async () => {
-			setFlags([])
-			const obj = await task()
-			await postCard(obj.id, baseCard())
-			const stored = await storedDecision(obj.id)
-			expect(stored.expires_at).toBeUndefined()
-			expect(stored.options.some((option) => option.default_on_silence)).toBe(false)
-		})
 	})
 
 	describe('at the deadline', () => {
@@ -270,7 +246,18 @@ describe('every ask to a person expires', () => {
 				mentions: [chiefId],
 				parentEventId: Number(card.id),
 			})
+			// The writer is woken once for the lapse, however many scans run. Nothing else wakes it.
 			expect(startSessionMock).toHaveBeenCalledTimes(1)
+			// The card keeps that it ended with no answer.
+			const ended = await db
+				.select({ data: events.data })
+				.from(events)
+				.where(and(eq(events.entityId, obj.id), eq(events.action, COMMENT_ANSWER_RECORDED_ACTION)))
+			expect(ended).toHaveLength(1)
+			expect(ended[0]?.data).toMatchObject({
+				commentEventId: Number(card.id),
+				answer: { via: 'lapsed' },
+			})
 			const input = startSessionMock.mock.calls[0]?.[0]
 			expect(input?.actorId).toBe(agentId)
 			expect(input?.initiatedFromObjectId).toBe(obj.id)
@@ -343,13 +330,6 @@ describe('every ask to a person expires', () => {
 			await storedCard((await task()).id, new Date(Date.now() + 10 * MINUTE), {
 				options: [{ ...plainOptions()[0], default_on_silence: true }, plainOptions()[1]],
 			})
-			await escalateAt(15).tick()
-			expect(startSessionMock).not.toHaveBeenCalled()
-		})
-
-		it('does nothing when the workspace does not have the flag', async () => {
-			await storedCard((await task()).id, new Date(Date.now() + 10 * MINUTE))
-			setFlags([])
 			await escalateAt(15).tick()
 			expect(startSessionMock).not.toHaveBeenCalled()
 		})

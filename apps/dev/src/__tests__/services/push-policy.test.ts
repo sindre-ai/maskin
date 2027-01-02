@@ -3,12 +3,14 @@ import {
 	DEFAULT_PUSH_PREFS,
 	LIMITS,
 	type PolicyNotification,
+	type PushCard,
 	PushLedger,
 	type PushPrefs,
 	type RecentPush,
 	channelsWanted,
 	dueAtOf,
 	evaluatePush,
+	floorsOnlyHold,
 	formatDeadline,
 	inQuietHours,
 	localMinuteOfDay,
@@ -290,7 +292,7 @@ describe('rate limits', () => {
 		})
 	})
 
-	describe('day cap on pushes an agent starts on its own', () => {
+	describe('day cap on pushes, Ask cards included', () => {
 		const flow = note({ metadata: { push_category: 'flow_activity' } })
 		const flowOn = prefs({
 			categories: { ...DEFAULT_PUSH_PREFS.categories, flow_activity: true },
@@ -300,14 +302,20 @@ describe('rate limits', () => {
 				recent({ category, at: NOW.getTime() - (i + 1) * 60 * MIN }),
 			)
 		const runFlow = (recentPushes: RecentPush[]) => run(flow, { recentPushes, prefs: flowOn })
+		const ask = note({ type: 'needs_input' })
 
-		it('holds the sixth push in 24 hours', () => {
-			expect(runFlow(sentToday(4)).action).toBe('send')
+		it('is three a day', () => {
+			expect(LIMITS.pushesPerDay).toBe(3)
+		})
+
+		it('holds the fourth push in 24 hours and marks it as a cap hit', () => {
+			expect(runFlow(sentToday(LIMITS.pushesPerDay - 1)).action).toBe('send')
 			expect(runFlow(sentToday(LIMITS.pushesPerDay))).toMatchObject({
 				action: 'skip',
 				reason: 'rate-limit-push-day',
+				capHit: true,
 			})
-			const mixed = [...sentToday(3, 'flow_activity'), ...sentToday(2, 'tips')]
+			const mixed = [...sentToday(2, 'flow_activity'), ...sentToday(1, 'tips')]
 			expect(runFlow(mixed)).toMatchObject({ reason: 'rate-limit-push-day' })
 		})
 
@@ -316,30 +324,64 @@ describe('rate limits', () => {
 			expect(runFlow(old).action).toBe('send')
 		})
 
-		it('never holds an Ask card and does not count one', () => {
-			const asks = sentToday(8, 'needs_you')
-			expect(run(note({ type: 'needs_input' }), { recentPushes: asks }).action).toBe('send')
-			expect(runFlow(asks).action).toBe('send')
+		it('holds an Ask card past the cap and counts Ask cards that already went out', () => {
+			const asks = sentToday(LIMITS.pushesPerDay, 'needs_you')
+			expect(run(ask, { recentPushes: asks })).toMatchObject({
+				action: 'skip',
+				reason: 'rate-limit-push-day',
+				capHit: true,
+			})
+			// Two Ask cards plus one other push use up the three.
+			const mixed = [...sentToday(2, 'needs_you'), ...sentToday(1, 'flow_activity')]
+			expect(run(ask, { recentPushes: mixed }).reason).toBe('rate-limit-push-day')
+			expect(runFlow(asks).reason).toBe('rate-limit-push-day')
+		})
+
+		it('holds a decision card the same way', () => {
+			const decision = forYouNote({ priority: 'critical' })
+			expect(run(decision, { recentPushes: sentToday(3, 'needs_you') }).reason).toBe(
+				'rate-limit-push-day',
+			)
+		})
+
+		it('lets a push for a deadline inside a few hours go out while the cap has room', () => {
+			const due = new Date(NOW.getTime() + 2 * 60 * MIN).toISOString()
+			const urgent = forYouNote({ due_at: due })
+			expect(run(urgent, { recentPushes: sentToday(2, 'needs_you') }).action).toBe('send')
+			expect(run(urgent, { recentPushes: sentToday(3, 'needs_you') }).action).toBe('skip')
 		})
 
 		it('never holds an agent chat reply and does not count one', () => {
 			const conv = note({ metadata: { push_category: 'conversation' } })
-			const chatter = sentToday(8, 'conversation').slice(0, 8)
+			const chatter = sentToday(8, 'conversation')
 			// Spread over the day so the hourly chat limit is not the thing under test.
 			const spread = chatter.map((r, i) => ({ ...r, at: NOW.getTime() - (i + 1) * 120 * MIN }))
 			expect(run(conv, { recentPushes: spread }).action).toBe('send')
 			expect(runFlow(spread).action).toBe('send')
+			expect(run(ask, { recentPushes: spread }).action).toBe('send')
+			// Even with the cap used up by other pushes, a reply still arrives.
+			expect(run(conv, { recentPushes: sentToday(5, 'needs_you') }).action).toBe('send')
 		})
 
 		it('never holds a message a person wrote', () => {
 			const human = note({ metadata: { push_category: 'flow_activity', from_human: true } })
 			expect(run(human, { recentPushes: sentToday(8), prefs: flowOn }).action).toBe('send')
 		})
-	})
 
-	it('never rate limits needs_you', () => {
-		const flood = Array.from({ length: 20 }, () => recent({ category: 'needs_you' }))
-		expect(run(note({ type: 'needs_input' }), { recentPushes: flood }).action).toBe('send')
+		it('counts a banner refresh of the same For You rollup once', () => {
+			const key = 'foryou:ws'
+			const rollups = [1, 2, 3].map((i) =>
+				recent({
+					category: 'needs_you',
+					rollup: true,
+					forYou: true,
+					collapseKey: key,
+					at: NOW.getTime() - (4 - i) * MIN,
+				}),
+			)
+			// Three refreshes of one banner are one buzz, so the cap has room left.
+			expect(run(ask, { recentPushes: rollups }).action).toBe('send')
+		})
 	})
 })
 
@@ -504,6 +546,124 @@ describe('evaluatePush for human decisions only', () => {
 			note({ type: 'needs_input', objectId: 'obj-9', metadata: { push_collapse_key: 'mine' } }),
 		)
 		expect(v.collapseKey).toBe('mine')
+	})
+})
+
+describe('floors only: pushes for a hard floor or a near deadline', () => {
+	const mention = (over: Record<string, unknown> = {}) =>
+		note({
+			type: 'needs_input',
+			objectId: 'obj-1',
+			metadata: { source: 'comment_mention', from_agent: true, ...over },
+		})
+	const cardOf = (over: Partial<PushCard> = {}): PushCard => ({
+		kind: 'decision',
+		expiresAt: new Date(NOW.getTime() + 48 * 60 * MIN).toISOString(),
+		critical: false,
+		hold: null,
+		...over,
+	})
+	const floors = (n: PolicyNotification, card: PushCard | null, floorsOnly = true) =>
+		evaluatePush({
+			notification: n,
+			category: pushCategoryOf(n),
+			prefs: DEFAULT_PUSH_PREFS,
+			now: NOW,
+			recentPushes: [],
+			hasDecision: card !== null,
+			card,
+			floorsOnly,
+		})
+
+	it('holds a routine card with a far end date and says why', () => {
+		expect(floors(mention(), cardOf())).toMatchObject({
+			action: 'skip',
+			reason: 'push-held-not-floor-or-due-soon',
+			heldReason: 'not_floor_or_due_soon',
+		})
+	})
+
+	it('sends a floor card', () => {
+		expect(floors(mention(), cardOf({ kind: 'exception' })).action).toBe('send')
+	})
+
+	it('sends a card that ends in 6 hours, and one already past its end', () => {
+		const in6h = new Date(NOW.getTime() + 6 * 60 * MIN).toISOString()
+		const past = new Date(NOW.getTime() - MIN).toISOString()
+		expect(floors(mention(), cardOf({ expiresAt: in6h })).action).toBe('send')
+		expect(floors(mention(), cardOf({ expiresAt: past })).action).toBe('send')
+	})
+
+	it('holds a card that ends just past 24 hours', () => {
+		const at25h = new Date(NOW.getTime() + 25 * 60 * MIN).toISOString()
+		expect(floors(mention(), cardOf({ expiresAt: at25h })).action).toBe('skip')
+	})
+
+	it('sends a critical or blocking card', () => {
+		expect(floors(mention(), cardOf({ critical: true })).action).toBe('send')
+		expect(floors(mention({ blocking: true }), cardOf()).action).toBe('send')
+		expect(floors(mention({ priority: 'critical' }), cardOf()).action).toBe('send')
+	})
+
+	it('holds a permission hold, even one that ends in 6 hours', () => {
+		const hold = cardOf({
+			hold: 'permission_hold',
+			expiresAt: new Date(NOW.getTime() + 6 * 60 * MIN).toISOString(),
+		})
+		expect(floors(mention(), hold)).toMatchObject({
+			action: 'skip',
+			heldReason: 'permission_hold',
+		})
+	})
+
+	it('holds the notice that an agent keeps running', () => {
+		const notice = forYouNote({ source: 'self_start_limits', push_hold: 'keeps_running' })
+		expect(floors(notice, null)).toMatchObject({ action: 'skip', heldReason: 'keeps_running' })
+	})
+
+	it('never holds a chat reply or a question in a chat', () => {
+		const reply = note({ metadata: { push_category: 'conversation' } })
+		expect(floors(reply, null).action).toBe('send')
+		const person = note({ metadata: { push_category: 'conversation', from_human: true } })
+		expect(floors(person, null).action).toBe('send')
+		const question = note({
+			type: 'needs_input',
+			metadata: { push_category: 'needs_you', conversation_id: 'c-1' },
+		})
+		expect(floors(question, null).action).toBe('send')
+	})
+
+	it('leaves other For You rows alone', () => {
+		expect(floors(forYouNote({ source: 'run_death' }), null).action).toBe('send')
+	})
+
+	it('behaves as before with the flag off', () => {
+		expect(floors(mention(), cardOf(), false).action).toBe('send')
+		const notice = forYouNote({ push_hold: 'keeps_running' })
+		expect(floors(notice, null, false).action).toBe('send')
+	})
+
+	it('reads the end date from due_at when the card has none', () => {
+		const soon = new Date(NOW.getTime() + 2 * 60 * MIN).toISOString()
+		const n = mention({ due_at: soon })
+		expect(floorsOnlyHold(n, cardOf({ expiresAt: null }), NOW.getTime())).toBeNull()
+	})
+
+	it('the day cap stays the backstop on a card that passes the floors rule', () => {
+		const sent = Array.from({ length: LIMITS.pushesPerDay }, () =>
+			recent({ category: 'needs_you', at: NOW.getTime() - 5 * MIN }),
+		)
+		const v = evaluatePush({
+			notification: mention(),
+			category: 'needs_you',
+			prefs: DEFAULT_PUSH_PREFS,
+			now: NOW,
+			recentPushes: sent,
+			hasDecision: true,
+			card: cardOf({ kind: 'exception' }),
+			floorsOnly: true,
+		})
+		expect(v).toMatchObject({ action: 'skip', capHit: true, heldReason: 'day_cap' })
 	})
 })
 

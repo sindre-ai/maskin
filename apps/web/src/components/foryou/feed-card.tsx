@@ -268,10 +268,14 @@ export function FeedCard({
 				<Receipt
 					testId="decision-receipt"
 					label={decided.label}
-					detail={
+					detail={[
+						// The question, then who answered and what happened to it. The reader just answered, so
+						// the time is now.
+						decision?.title ?? title,
+						'You, just now',
 						// Only a send option reaches the agent as a send. Hold, Skip and the rest are recorded.
-						isSendingOption(item, decided.label) ? sentLine(sender?.name) : 'Recorded'
-					}
+						isSendingOption(item, decided.label) ? sentLine(sender?.name) : 'Recorded',
+					].join(' · ')}
 				/>
 				{isSkipOrHoldLabel(decided.label) && decided.answerEventId !== undefined && (
 					<ReasonChips workspaceId={workspaceId} answerEventId={decided.answerEventId} />

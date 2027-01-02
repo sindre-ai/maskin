@@ -29,14 +29,19 @@ import {
 	resolveAgentDeletionTap,
 } from '../lib/agent-deletion-approval'
 import { isActorHumanPaused } from '../lib/agent-pause'
+import { trackAskReposted } from '../lib/analytics/card-events'
 import { trackAgentCommentPosted } from '../lib/analytics/comment-events'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { maybeTrackOnboardingResearchAnswered } from '../lib/analytics/onboarding-events'
+import { maybeTrackSheetLineAnswered } from '../lib/analytics/sheet-events'
+import { findLapsedRepost, repostMessage } from '../lib/ask-repost'
 import { checkCardAgainstRules, kindOf } from '../lib/ask-settlement'
+import { buildAnswerForReply, recordOutcomeFromComment } from '../lib/card-answers'
 import { recordShadowForApproval } from '../lib/check/shadow'
 import {
 	COMMENT_AMENDMENT_ACTIONS,
 	COMMENT_ANSWER_REASON_ACTION,
+	COMMENT_ANSWER_RECORDED_ACTION,
 	COMMENT_EDITED_ACTION,
 	foldCommentAmendment,
 	foldCommentAmendments,
@@ -56,7 +61,6 @@ import {
 } from '../lib/done-when'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
-import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { approvedSendHashFor } from '../lib/integrations/providers/gmail/approval-hash'
 import { logger } from '../lib/logger'
 import { recordObjectApproval } from '../lib/object-delivery'
@@ -311,6 +315,20 @@ app.openapi(eventHistoryRoute, (async (c) => {
 	// Comment edits and answer reasons are folded into their comment, not listed as events of their
 	// own, unless asked for by name.
 	else conditions.push(notInArray(events.action, COMMENT_AMENDMENT_ACTIONS))
+	// Answered: the comment carries its record, or a record row (a card ended by default or lapse,
+	// a backfilled reply) points at it.
+	if (query.has_answer)
+		conditions.push(
+			// Table-qualified by hand: Drizzle columns render unqualified inside a correlated subquery
+			// (docs/pitfalls/drizzle-correlated-subquery.md).
+			sql`(events.data->'answer' IS NOT NULL OR EXISTS (
+				SELECT 1 FROM events recorded
+				WHERE recorded.workspace_id = events.workspace_id
+					AND recorded.entity_id = events.entity_id
+					AND recorded.action = ${COMMENT_ANSWER_RECORDED_ACTION}
+					AND recorded.data->>'commentEventId' = events.id::text
+			))`,
+		)
 	if (query.since) conditions.push(gt(events.id, query.since))
 	if (query.after) conditions.push(gte(events.createdAt, new Date(query.after)))
 	if (query.before) conditions.push(lt(events.createdAt, new Date(query.before)))
@@ -462,17 +480,35 @@ app.openapi(createCommentRoute, (async (c) => {
 					400,
 				)
 			}
+			// The same ask again after it ran out is refused. The Chief of Staff is exempt.
+			const repost = await findLapsedRepost(db, {
+				workspaceId,
+				authorId: actorId,
+				objectId: object.id,
+				title: body.decision.title,
+			})
+			if (repost) {
+				const message = repostMessage(repost)
+				await trackAskReposted({
+					workspaceId,
+					agentId: actorId,
+					lapsedCardId: repost.cardId,
+					daysSinceLapse: Math.floor((Date.now() - repost.expiresAt.getTime()) / 86_400_000),
+					similarityPercent: Math.round(repost.similarity * 100),
+				})
+				return c.json(
+					createApiError('BAD_REQUEST', message, [{ field: 'decision.title', message }]),
+					400,
+				)
+			}
 		}
 		// Every card carries its kind. A card posted without one is a decision.
 		const posted = decision ?? body.decision
 		decision = { ...posted, kind: kindOf(posted) }
-		// An ask to a person always runs out: an agent's card with no deadline gets one, and a card
-		// that could not send, spend, delete or move a status names its recommended option as the
+		// An ask to a person always runs out: an agent's card with no deadline gets one 48 hours out, and
+		// a card that could not send, spend, delete or move a status names its recommended option as the
 		// default on silence.
-		if (
-			c.get('actorType') === 'agent' &&
-			isFlagEnabledForWorkspace(workspaceId, FLAGS.ASK_EXPIRY)
-		) {
+		if (c.get('actorType') === 'agent') {
 			decision = withAskExpiry(decision, {
 				allowDefault: true,
 			}).decision
@@ -620,6 +656,16 @@ app.openapi(createCommentRoute, (async (c) => {
 		: null
 	let youtubeDecision: Awaited<ReturnType<typeof decideYoutubeAction>> | undefined
 
+	// A person's reply under a decision card is the card's answer. The server records which option
+	// it was, so nobody has to work it out from the reply text later.
+	const answer = await buildAnswerForReply(db, {
+		workspaceId,
+		entityId: body.entity_id,
+		actorType: c.get('actorType'),
+		cardEventId: body.parent_event_id,
+		content: body.content,
+	})
+
 	const post = (writer: typeof db) =>
 		postComment(writer, {
 			workspaceId,
@@ -634,6 +680,7 @@ app.openapi(createCommentRoute, (async (c) => {
 			attention: body.attention,
 			authorSessionId: c.get('maskinSessionId'),
 			approvedSendHash,
+			answer: answer ?? undefined,
 		})
 	const delivery = routing?.delivery
 	let result: Awaited<ReturnType<typeof post>> | null
@@ -752,6 +799,22 @@ app.openapi(createCommentRoute, (async (c) => {
 			actorId,
 		})
 	}
+
+	// An asking agent's follow-up can say how the answer turned out. It lands on the answer record.
+	await recordOutcomeFromComment(db, {
+		workspaceId,
+		entityId: body.entity_id,
+		authorId: actorId,
+		authorType: c.get('actorType'),
+		threadRootId: parentEventId,
+		commentEventId: Number(comment.id),
+		metadata: body.metadata,
+	}).catch((err) =>
+		logger.warn('Could not record the outcome of a card answer', {
+			commentEventId: comment.id,
+			error: String(err),
+		}),
+	)
 
 	// The approval has committed: run the approved change from the server, once.
 	if (youtubeTap && youtubeDecision?.ok && youtubeDecision.decision === 'approve') {
@@ -895,6 +958,15 @@ app.openapi(createCommentRoute, (async (c) => {
 			actorId,
 			objectId: body.entity_id,
 			parentEventId,
+			content: body.content,
+		})
+		void maybeTrackSheetLineAnswered(db, {
+			workspaceId,
+			actorId,
+			objectId: body.entity_id,
+			parentEventId,
+			commentId: Number(comment.id),
+			commentAt: comment.createdAt ?? new Date(),
 			content: body.content,
 		})
 	}

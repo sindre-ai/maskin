@@ -7,13 +7,15 @@ import {
 	notifications,
 } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
-import { FOR_YOU_KIND, parseCommentDecision } from '@maskin/shared'
+import { FOR_YOU_KIND, PUSH_HOLD_KEY, parseCommentDecision } from '@maskin/shared'
 import { and, count, desc, eq, gte, inArray, sql } from 'drizzle-orm'
-import { trackNotificationSent } from '../lib/analytics/notification-events'
+import { trackNotificationSent, trackPushSent } from '../lib/analytics/notification-events'
+import { FLAGS, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import {
 	DEFAULT_PUSH_PREFS,
 	LIMITS,
+	type PushCard,
 	PushLedger,
 	type PushPrefs,
 	type PushVerdict,
@@ -72,6 +74,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export class NotificationPushFanout {
 	private handler: ((event: PgEvent) => void) | null = null
 	private timers = new Map<string, ReturnType<typeof setTimeout>>()
+	private capHeldSeen = new Set<string>()
 
 	constructor(
 		private db: Database,
@@ -294,9 +297,30 @@ export class NotificationPushFanout {
 			now,
 			recentPushes,
 			hasDecision: earlyDecision !== null,
+			card: earlyDecision?.card ?? null,
+			// Workspace-wide: only a floor card or a card ending within 24 hours buzzes.
+			floorsOnly: isFlagEnabledForWorkspace(n.workspaceId, FLAGS.PUSH_FLOORS_ONLY, {
+				actorId: targetActorId,
+			}),
 		})
 
 		if (verdict.action === 'skip') {
+			// A push held back on purpose (the day cap, or the floors-only rule): counted once, flagged
+			// cap_hit with the reason, nothing was sent. The card stays in For You; the row is marked
+			// so the daily sheet lists it.
+			if (verdict.heldReason !== undefined && this.noteCapHeld(n.id)) {
+				void trackPushSent({
+					workspaceId: n.workspaceId,
+					actorId: targetActorId,
+					notificationId: n.id,
+					notificationType: n.type,
+					category,
+					rollup: false,
+					capHit: true,
+					heldReason: verdict.heldReason,
+				})
+				if (verdict.heldReason !== 'day_cap') await this.markHeld(n.id, verdict.heldReason)
+			}
 			// Info for the categories a person waits on, so a missing push can be traced.
 			const log =
 				category === 'conversation' || category === 'needs_you' ? logger.info : logger.debug
@@ -305,6 +329,7 @@ export class NotificationPushFanout {
 				targetActorId,
 				category,
 				reason: verdict.reason,
+				capHit: verdict.capHit === true,
 				conversationId: typeof meta.conversation_id === 'string' ? meta.conversation_id : null,
 				messageId: typeof meta.message_id === 'number' ? meta.message_id : null,
 			})
@@ -359,6 +384,8 @@ export class NotificationPushFanout {
 			}
 		}
 
+		// A second event for the same notification must not count a second push.
+		const alreadySent = this.ledger.hasSent(targetActorId, n.id)
 		this.record(n, meta, category, verdict, nowMs)
 		const wanted = channelsWanted(prefs, category)
 		const targets = channels.filter((c) => c.channelKind === undefined || wanted[c.channelKind])
@@ -375,8 +402,44 @@ export class NotificationPushFanout {
 				rollup: verdict.action === 'rollup',
 			})
 		}
+		if (targets.length > 0 && !alreadySent) {
+			void trackPushSent({
+				workspaceId: n.workspaceId,
+				actorId: targetActorId,
+				notificationId: n.id,
+				notificationType: n.type,
+				category,
+				rollup: verdict.action === 'rollup',
+				capHit: false,
+			})
+		}
 		// allSettled: a channel that throws (sendToActor should not) must not starve the others.
 		await Promise.allSettled(targets.map((c) => c.sendToActor(targetActorId, message)))
+	}
+
+	/** Marks a notification the floors-only rule held from push, so the daily sheet picks it up. */
+	private async markHeld(notificationId: string, reason: string): Promise<void> {
+		try {
+			await this.db
+				.update(notifications)
+				.set({
+					metadata: sql`coalesce(${notifications.metadata}, '{}'::jsonb) || ${JSON.stringify({ push_held: reason })}::jsonb`,
+				})
+				.where(eq(notifications.id, notificationId))
+		} catch (err) {
+			logger.warn('Could not mark a held push', { notificationId, error: String(err) })
+		}
+	}
+
+	/** True the first time a cap-held notification is seen, so a repeated event counts it once. */
+	private noteCapHeld(notificationId: string): boolean {
+		if (this.capHeldSeen.has(notificationId)) return false
+		this.capHeldSeen.add(notificationId)
+		if (this.capHeldSeen.size > 500) {
+			const oldest = this.capHeldSeen.values().next().value
+			if (oldest !== undefined) this.capHeldSeen.delete(oldest)
+		}
+		return true
 	}
 
 	private record(
@@ -573,6 +636,14 @@ export class NotificationPushFanout {
 				if (!decision) continue
 				const parent = Number(data.parentEventId)
 				const idx = decision.options.findIndex((o) => o.recommended)
+				const commentMeta = (data.metadata ?? {}) as Record<string, unknown>
+				const hold = commentMeta[PUSH_HOLD_KEY]
+				const card: PushCard = {
+					kind: decision.kind ?? 'decision',
+					expiresAt: decision.expires_at ?? null,
+					critical: data.attention === 5,
+					hold: typeof hold === 'string' ? hold : null,
+				}
 				const push: PushDecision = {
 					eventId: row.id,
 					parentEventId: Number.isSafeInteger(parent) && parent > 0 ? parent : null,
@@ -580,7 +651,7 @@ export class NotificationPushFanout {
 					options: decision.options.map((o) => ({ label: o.label, destructive: o.destructive })),
 					recommended: idx >= 0 ? idx : null,
 				}
-				return { title: decision.title, ask: decision.ask, push }
+				return { title: decision.title, ask: decision.ask, push, card }
 			}
 		} catch (err) {
 			logger.warn('Decision lookup for push failed', { notificationId: n.id, error: String(err) })

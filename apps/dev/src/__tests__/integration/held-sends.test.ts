@@ -752,7 +752,8 @@ describe('the tracking events', () => {
 			heldSendId: held.id,
 			actorId: s.author.id,
 		})
-		await vi.waitFor(() => expect(capturePosthogEventMock).toHaveBeenCalledTimes(1))
+		// One cancel is one auto_action_cancelled and one autonomous_action_undone.
+		await vi.waitFor(() => expect(capturePosthogEventMock).toHaveBeenCalledTimes(2))
 		expect(capturePosthogEventMock).toHaveBeenCalledWith('auto_action_cancelled', s.author.id, {
 			workspace_id: s.workspace.id,
 			actor_id: s.author.id,
@@ -762,6 +763,33 @@ describe('the tracking events', () => {
 			action_id: held.id,
 			reason: 'wrong',
 		})
+		expect(capturePosthogEventMock).toHaveBeenCalledWith('autonomous_action_undone', s.author.id, {
+			workspace_id: s.workspace.id,
+			actor_id: s.author.id,
+			action_kind: 'email',
+			rule_id: s.rowId,
+			tier: 'do_and_tell',
+			action_id: held.id,
+			via: 'cancel',
+		})
+	})
+
+	it('sends autonomous_action_undone once for a Put back, and not for a second tap', async () => {
+		const s = await setup('do_and_tell')
+		const held = await hold(s)
+		await cancelHeldSend(db, { workspaceId: s.workspace.id, heldSendId: held.id, actorId: s.human })
+		await vi.waitFor(() => expect(capturePosthogEventMock).toHaveBeenCalledTimes(2))
+		capturePosthogEventMock.mockClear()
+
+		const args = { workspaceId: s.workspace.id, heldSendId: held.id, actorId: s.human }
+		expect((await putBackRow(db, args)).ok).toBe(true)
+		expect(await putBackRow(db, args)).toEqual({ ok: false, reason: 'already_put_back' })
+		await vi.waitFor(() => expect(capturePosthogEventMock).toHaveBeenCalledTimes(1))
+		expect(capturePosthogEventMock).toHaveBeenCalledWith(
+			'autonomous_action_undone',
+			s.author.id,
+			expect.objectContaining({ action_id: held.id, via: 'put_back' }),
+		)
 	})
 })
 

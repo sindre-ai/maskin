@@ -1,14 +1,12 @@
 // A driver is woken when something it drives changes: its child tasks all close, a blocker clears,
-// its object is moved by someone else, or a decision card it posted expires. A change the driver
-// made itself wakes nobody, the same reason wakes it once an hour, and wakes that arrive together
-// are merged into one session.
+// or its object is moved by someone else. A change the driver made itself wakes nobody, the same
+// reason wakes it once an hour, and wakes that arrive together are merged into one session.
 
 import { events, objects, sessions } from '@maskin/db/schema'
 import type { PgEvent, PgNotifyBridge } from '@maskin/realtime'
 import { and, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordEventReturning } from '../../lib/events/record-event'
-import { _resetFeatureFlagConfig } from '../../lib/feature-flags'
 import { DRIVER_WOKEN_ACTION, DriverWaker } from '../../services/driver-wake'
 import { SessionNotAdmittedError } from '../../services/self-start-limits'
 import {
@@ -696,118 +694,5 @@ describe('DriverWaker', () => {
 		})
 
 		expect(wokenEvents()).toEqual([expect.objectContaining({ outcome: 'changed_something' })])
-	})
-
-	describe('decision cards', () => {
-		// A card the schema accepts: a summary, and 2 to 3 consequences on every option. A card
-		// without them does not parse, so the scan would skip it.
-		const card = (objectId: string, expiresAt: Date, actorId = driverId) =>
-			recordEventReturning(db, {
-				workspaceId,
-				actorId,
-				action: 'commented',
-				entityType: 'object',
-				entityId: objectId,
-				data: {
-					content: 'Which way?',
-					decision: {
-						title: 'Which way should we go?',
-						summary: 'Two ways forward are open.',
-						options: [
-							{ label: 'A', recommended: true, consequences: ['Ships today', 'Costs a day'] },
-							{ label: 'B', consequences: ['Ships Friday', 'Costs nothing'] },
-						],
-						expires_at: expiresAt.toISOString(),
-					},
-				},
-			})
-
-		it('wakes the driver when its card expires with no answer', async () => {
-			const bet = await makeObject('bet', 'active')
-			await card(bet.id, new Date(Date.now() + 10 * MINUTE))
-			const scanner = new DriverWaker(db, { on() {}, off() {} } as unknown as PgNotifyBridge, {
-				settleMs: 60 * MINUTE,
-				now: () => new Date(Date.now() + 20 * MINUTE),
-			})
-
-			await scanner.scanExpiredDecisions()
-			await scanner.flush(`${driverId}:${bet.id}`)
-			scanner.stop()
-
-			expect(startSessionMock).toHaveBeenCalledTimes(1)
-			expect(startSessionMock.mock.calls[0]?.[0].config).toMatchObject({
-				driver_wake: { reasons: ['decision_expired'] },
-			})
-		})
-
-		it('claims an expired card once, so a second server instance does not wake the driver again', async () => {
-			const bet = await makeObject('bet', 'active')
-			await card(bet.id, new Date(Date.now() + 10 * MINUTE))
-			const opts = {
-				settleMs: 60 * MINUTE,
-				now: () => new Date(Date.now() + 20 * MINUTE),
-			}
-			const first = new DriverWaker(db, { on() {}, off() {} } as unknown as PgNotifyBridge, opts)
-			const second = new DriverWaker(db, { on() {}, off() {} } as unknown as PgNotifyBridge, opts)
-
-			await first.scanExpiredDecisions()
-			await second.scanExpiredDecisions()
-			await first.flush(`${driverId}:${bet.id}`)
-			await second.flush(`${driverId}:${bet.id}`)
-			first.stop()
-			second.stop()
-
-			expect(startSessionMock).toHaveBeenCalledTimes(1)
-		})
-
-		it('does not wake for a card a person answered', async () => {
-			const bet = await makeObject('bet', 'active')
-			await card(bet.id, new Date(Date.now() + 10 * MINUTE))
-			await recordEventReturning(db, {
-				workspaceId,
-				actorId: ownerId,
-				action: 'commented',
-				entityType: 'object',
-				entityId: bet.id,
-				data: { content: 'B' },
-			})
-			const scanner = new DriverWaker(db, { on() {}, off() {} } as unknown as PgNotifyBridge, {
-				settleMs: 60 * MINUTE,
-				now: () => new Date(Date.now() + 20 * MINUTE),
-			})
-
-			await scanner.scanExpiredDecisions()
-			await scanner.flush(`${driverId}:${bet.id}`)
-			scanner.stop()
-
-			expect(startSessionMock).not.toHaveBeenCalled()
-		})
-
-		it('leaves an expired card to ask escalation when ask-expiry is on, so the driver is woken once', async () => {
-			process.env.FF_WORKSPACE_FEATURES = `${workspaceId}:ask-expiry`
-			_resetFeatureFlagConfig()
-			const bet = await makeObject('bet', 'active')
-			await card(bet.id, new Date(Date.now() + 10 * MINUTE))
-			const scanner = new DriverWaker(db, { on() {}, off() {} } as unknown as PgNotifyBridge, {
-				settleMs: 60 * MINUTE,
-				now: () => new Date(Date.now() + 20 * MINUTE),
-			})
-
-			await scanner.scanExpiredDecisions()
-			await scanner.flush(`${driverId}:${bet.id}`)
-			scanner.stop()
-
-			expect(startSessionMock).not.toHaveBeenCalled()
-		})
-
-		it('does not wake for a card that has not expired', async () => {
-			const bet = await makeObject('bet', 'active')
-			await card(bet.id, new Date(Date.now() + 3 * 60 * MINUTE))
-
-			await waker.scanExpiredDecisions()
-			await waker.flush(`${driverId}:${bet.id}`)
-
-			expect(startSessionMock).not.toHaveBeenCalled()
-		})
 	})
 })

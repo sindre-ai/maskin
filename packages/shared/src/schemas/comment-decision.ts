@@ -36,6 +36,13 @@ export function isSkipOrHoldLabel(label: string): boolean {
 	return /^(skip|hold)\b/i.test(label.trim())
 }
 
+/**
+ * The furthest an agent may set a card's end date. The lapse checks only look back about this far,
+ * so a later date would outlive them. A card posted without `expires_at` gets one 48 hours out (see
+ * `withAskExpiry`).
+ */
+export const MAX_CARD_LIFETIME_MS = 14 * 24 * 60 * 60_000
+
 export const DRAFTS_MAX = 10
 export const OPTIONS_MIN = 2
 export const OPTIONS_MAX = 3
@@ -258,7 +265,7 @@ export const commentDecisionSchema = z
 			.datetime({ offset: true })
 			.optional()
 			.describe(
-				'ISO 8601 date-time after which the ask is moot. Set it whenever an option or the ask names a deadline; the card then leaves For You. Must be in the future.',
+				'ISO 8601 date-time after which the ask is moot, within 14 days; left out, 48 hours after posting. Set it when an option or the ask names a deadline.',
 			),
 		no_status_action: z
 			.boolean()
@@ -326,6 +333,23 @@ function contentTokens(value: string): string[] {
 		.filter((token) => token.length > 0 && !STOPWORDS.has(token))
 }
 
+/** Two titles this much alike are the same ask. */
+export const REPOST_TITLE_SIMILARITY = 0.8
+
+/**
+ * How alike two card titles are, from 0 to 1: the share of their content words (the same word
+ * measure that compares a card's title with its summary) that both carry, over the longer of the two.
+ */
+export function titleSimilarity(a: string, b: string): number {
+	const left = new Set(contentTokens(a))
+	const right = new Set(contentTokens(b))
+	const longer = Math.max(left.size, right.size)
+	if (longer === 0) return 0
+	let shared = 0
+	for (const token of left) if (right.has(token)) shared++
+	return shared / longer
+}
+
 /**
  * The rules that cannot be expressed as Zod structure. Returns every violation
  * rather than throwing on the first: an agent handed one nit at a time burns a
@@ -383,6 +407,16 @@ export function validateDecisionProse(
 		add(
 			'expires_at',
 			`expires_at must be in the future, or the card would never show. Got: "${decision.expires_at}"`,
+		)
+	}
+
+	if (
+		decision.expires_at &&
+		new Date(decision.expires_at).getTime() > now.getTime() + MAX_CARD_LIFETIME_MS
+	) {
+		add(
+			'expires_at',
+			`expires_at is more than 14 days away. A card that long would outlive every check for a lapsed card. Pick a date within 14 days, or leave it out and the card ends 48 hours after posting. Got: "${decision.expires_at}"`,
 		)
 	}
 

@@ -20,8 +20,8 @@
  * tick tries again; one the daily budget or cap refused stays claimed and is logged.
  *
  * The wake goes through startSession(), so the cap, the back-off and the daily budget in
- * self-start-limits.ts apply (start_reason `driver_wake`). DriverWaker leaves these cards alone
- * (see scanExpiredDecisions), so the agent is woken once, not twice.
+ * self-start-limits.ts apply (start_reason `driver_wake`). AskEscalation leaves these cards alone,
+ * so the agent is woken once, not twice.
  */
 import type { Database } from '@maskin/db'
 import { events, actors, forYouWithdrawals, objects } from '@maskin/db/schema'
@@ -34,6 +34,7 @@ import {
 import { and, eq, gt, gte, sql } from 'drizzle-orm'
 import { isActorHumanPaused } from '../lib/agent-pause'
 import { trackCardAnsweredByDefault } from '../lib/analytics/card-events'
+import { recordCardEnd } from '../lib/card-answers'
 import { logger } from '../lib/logger'
 import { SessionNotAdmittedError } from './self-start-limits'
 import { startSession } from './session-lifecycle'
@@ -207,6 +208,20 @@ export class DecisionDefaultWake {
 				agentId: card.actorId,
 				cardId: card.id,
 			})
+			// The card keeps what ended it: the default, carried out by the agent.
+			const position = decision.options.findIndex((option) => option.default_on_silence)
+			await recordCardEnd(this.db, {
+				cardEventId: card.id,
+				via: 'default',
+				optionLabel: decision.options[position]?.label ?? null,
+				optionPosition: position >= 0 ? position + 1 : null,
+				// The session is already started: a failure here must not release the claim and wake it twice.
+			}).catch((err) =>
+				logger.warn('Could not mark a card carried out by default', {
+					card_id: card.id,
+					error: String(err),
+				}),
+			)
 		} catch (err) {
 			if (err instanceof SessionNotAdmittedError) {
 				logger.warn('Decision default not carried out: the agent was not admitted', {

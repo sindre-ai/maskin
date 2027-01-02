@@ -48,4 +48,44 @@ struct CommentBlocksTests {
 		let value = decode(#"{"metadata":{"tasks":["\#(id)","\#(id)","not-an-id"]}}"#)
 		#expect(CommentTasks.ids(in: value) == [id])
 	}
+
+	// MARK: The answered row
+
+	private var plan: CommentDecision {
+		CommentDecision.parse(decode(#"{"title":"Which plan?","options":[{"label":"Middle plan"},{"label":"Hold"}]}"#))!
+	}
+
+	@Test func aTappedReplyGivesTheChosenOptionWhoAndWhen() {
+		let record = CardAnswerRecord.parse(
+			decode(#"{"card_event_id":42,"via":"tap","option_label":"Hold","option_position":2,"answered_at":"2026-12-25T10:00:00Z"}"#))
+		let row = plan.answerRow(card: nil, replies: [DecisionReply(text: "Hold", actorId: "human-1", date: nil, record: record)])
+		#expect(row?.title == "Answered: Hold")
+		#expect(row?.actorId == "human-1")
+		#expect(row?.date != nil)
+	}
+
+	@Test func aTypedAnswerShowsItsFirstLine() {
+		let record = CardAnswerRecord.parse(
+			decode(#"{"card_event_id":42,"via":"typed","option_label":null,"option_position":null,"answered_at":"2026-12-25T10:00:00Z"}"#))
+		let reply = DecisionReply(text: "Ship it Monday\nand tell support", actorId: "human-1", date: nil, record: record)
+		#expect(plan.answerRow(card: nil, replies: [reply])?.title == "Answered: Ship it Monday")
+	}
+
+	@Test func aLapsedCardSaysNoAnswer() {
+		let record = CardAnswerRecord.parse(
+			decode(#"{"card_event_id":42,"via":"lapsed","option_label":null,"option_position":null,"answered_at":"2026-12-25T10:00:00Z"}"#))
+		let row = plan.answerRow(card: record, replies: [])
+		#expect(row?.title == "No answer")
+		#expect(row?.isLapsed == true)
+		#expect(row?.actorId == nil)
+	}
+
+	@Test func anOldReplyWithoutARecordStillAnswersByItsText() {
+		let row = plan.answerRow(card: nil, replies: [DecisionReply(text: " hold ", actorId: "human-1", date: nil, record: nil)])
+		#expect(row?.title == "Answered: Hold")
+	}
+
+	@Test func anOpenCardHasNoRow() {
+		#expect(plan.answerRow(card: nil, replies: []) == nil)
+	}
 }

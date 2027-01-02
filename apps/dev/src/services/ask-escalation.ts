@@ -7,7 +7,7 @@
  * DecisionDefaultWake. This service handles the rest: a card that ran out with no default.
  * It escalates once, and wakes the agent that asked.
  *
- * Every 5 minutes, on every server instance, for each workspace with the `ask-expiry` flag, a card:
+ * Every 5 minutes, on every server instance, in every workspace, a card:
  *   - posted by an agent, whose deadline passed within the last 7 days;
  *   - with no default on silence that DecisionDefaultWake would carry out;
  *   - that no person has commented after, and that was not withdrawn or replaced;
@@ -15,8 +15,8 @@
  *
  * Once only. Inserting the card's row in for_you_withdrawals is the claim (the key is the card), the
  * same claim DecisionDefaultWake and DriverWaker use, so one instance wins and a later tick finds it
- * taken. DriverWaker leaves these cards to this service when the flag is on, so the driver is woken
- * once. The escalation is a comment on the object that mentions the Chief of Staff (or, when the
+ * taken. DriverWaker no longer wakes for a card that ran out, so the writer is woken once, here.
+ * The escalation is a comment on the object that mentions the Chief of Staff (or, when the
  * asker is the Chief of Staff, the workspace's oldest person who was not asked) and the object's
  * driver, which wakes an agent through the normal mention path. The asking agent is woken through
  * startSession(), so the cap, the back-off and the daily budget in self-start-limits.ts apply.
@@ -29,12 +29,12 @@ import {
 	findDefaultOnSilenceOption,
 	parseCommentDecision,
 } from '@maskin/shared'
-import { and, asc, desc, eq, gt, gte, inArray, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, sql } from 'drizzle-orm'
 import { isActorHumanPaused } from '../lib/agent-pause'
 import { trackAskEscalated } from '../lib/analytics/card-events'
+import { recordCardEnd } from '../lib/card-answers'
 import { findChiefOfStaffId } from '../lib/chief-of-staff'
 import { postComment } from '../lib/comments'
-import { FLAGS, getFeatureFlagConfig, isFlagEnabledForWorkspace } from '../lib/feature-flags'
 import { logger } from '../lib/logger'
 import { SessionNotAdmittedError } from './self-start-limits'
 import { startSession } from './session-lifecycle'
@@ -104,23 +104,11 @@ export class AskEscalation {
 		this.timer = null
 	}
 
-	/** Workspaces whose flag list names ask-expiry. The list comes from the environment. */
-	private flaggedWorkspaceIds(): string[] {
-		const suffix = `:${FLAGS.ASK_EXPIRY}`
-		const ids: string[] = []
-		for (const entry of getFeatureFlagConfig().workspaceFeatures) {
-			if (entry.endsWith(suffix)) ids.push(entry.slice(0, -suffix.length))
-		}
-		return ids
-	}
-
 	/** One pass. A pass that is still running is not started twice. */
 	async tick(): Promise<void> {
 		if (this.running) return
 		this.running = true
 		try {
-			const workspaceIds = this.flaggedWorkspaceIds()
-			if (workspaceIds.length === 0) return
 			const now = this.now()
 			const rows = await this.db
 				.select({
@@ -134,7 +122,6 @@ export class AskEscalation {
 				.from(events)
 				.where(
 					and(
-						inArray(events.workspaceId, workspaceIds),
 						eq(events.action, 'commented'),
 						eq(events.entityType, 'object'),
 						gte(events.createdAt, new Date(now.getTime() - CARD_MAX_AGE_MS)),
@@ -169,7 +156,6 @@ export class AskEscalation {
 		},
 		now: Date,
 	): Promise<void> {
-		if (!isFlagEnabledForWorkspace(card.workspaceId, FLAGS.ASK_EXPIRY)) return
 		const data = card.data as { decision?: unknown; parentEventId?: unknown } | null
 		const decision = parseCommentDecision(data?.decision)
 		if (!decision?.expires_at) return
@@ -211,6 +197,10 @@ export class AskEscalation {
 			.returning({ id: forYouWithdrawals.sourceCommentId })
 		// Handled or withdrawn already (by the agent, a newer card, or an earlier tick or instance).
 		if (!claim) return
+		// The card keeps that it ended with no answer, so the timeline shows it and a repost is refused.
+		await recordCardEnd(this.db, { cardEventId: card.id, via: 'lapsed' }).catch((err) =>
+			logger.warn('Could not mark a lapsed card', { card_id: card.id, error: String(err) }),
+		)
 
 		const mentioned = new Set(
 			Array.isArray((card.data as { mentions?: unknown } | null)?.mentions)
