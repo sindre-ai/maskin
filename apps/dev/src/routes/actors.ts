@@ -75,6 +75,10 @@ import { guardEdit } from '../lib/edit-lock'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { recordEvent } from '../lib/events/record-event'
 import { describeAgentAccess } from '../lib/integrations/agent-access-view'
+import {
+	assertIcloudSendRule,
+	assertIcloudSendRuleForTools,
+} from '../lib/integrations/providers/icloud/send-rule'
 import { mailboxTakenBy, normalizeMailbox } from '../lib/integrations/providers/resend/mailbox'
 import { PlanCapExceededError } from '../lib/llm-routing'
 import { logger } from '../lib/logger'
@@ -94,6 +98,7 @@ import {
 	proposeChange,
 	voidPendingIfStale,
 } from '../lib/pending-item-changes'
+import { ownerDbFor } from '../lib/request-scope'
 import { resolveClientSourceTag } from '../lib/sentry'
 import { serialize, serializeArray } from '../lib/serialize'
 import {
@@ -484,6 +489,8 @@ app.openapi(createActorRoute, async (c) => {
 				})
 				if (inserted.type === 'agent') {
 					await addDefaultHeartbeat(tx, { workspaceId, actorId: inserted.id })
+					// An iCloud default of Read reaches a new agent, and it must not arrive with a way to send.
+					await assertIcloudSendRule(tx, workspaceId, [inserted.id])
 				}
 				return inserted
 			})
@@ -1746,6 +1753,8 @@ export async function applyActorUpdate(
 			)
 		}
 		tools = restored.tools as typeof tools
+		// An agent that holds iCloud Read cannot be given a tool server of its own to send through.
+		await assertIcloudSendRuleForTools(db, id, tools)
 	}
 
 	// Same for llm_config: its api key is read back masked. The stored key belongs
@@ -2350,7 +2359,12 @@ app.openapi(deleteActorRoute, (async (c) => {
 		)
 	}
 
-	await db.transaction(async (tx) => {
+	// System-level cleanup across workspaces: an agent can be a member of several, and on the
+	// runtime login row security shows this transaction only the current workspace's membership
+	// rows, so the other memberships would stay and block the actor delete. Run it on the owner
+	// connection (docs/runbooks/tenant-isolation.md). The caller's workspace role and the agent's
+	// membership in this workspace were checked above. With no runtime login this is `db`.
+	await ownerDbFor(db).transaction(async (tx) => {
 		// Delete session logs for sessions owned by this actor
 		const actorSessions = await tx
 			.select({ id: sessions.id })
@@ -2476,7 +2490,6 @@ app.openapi(deleteActorRoute, (async (c) => {
 		await tx.delete(integrations).where(eq(integrations.actorId, id))
 
 		// Clean up workspace references
-		await tx.delete(workspaceMembers).where(eq(workspaceMembers.actorId, id))
 		await tx.update(workspaces).set({ createdBy: null }).where(eq(workspaces.createdBy, id))
 		await tx
 			.update(workspaces)
@@ -2486,7 +2499,12 @@ app.openapi(deleteActorRoute, (async (c) => {
 
 		// Clean up self-references and delete
 		await tx.update(actors).set({ createdBy: null }).where(eq(actors.createdBy, id))
-		await tx.delete(actors).where(eq(actors.id, id))
+		// One statement for the membership and the actor, kept from when this ran on the runtime
+		// login (an actor was visible only while it was a member). Memberships in every workspace
+		// go with the actor.
+		await tx.execute(
+			sql`with gone as (delete from workspace_members where actor_id = ${id}) delete from actors where id = ${id}`,
+		)
 	})
 	evictActor(id)
 

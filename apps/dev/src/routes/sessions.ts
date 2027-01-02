@@ -125,6 +125,8 @@ import {
 type Env = {
 	Variables: {
 		db: Database
+		// The system connection, set by the workspace scope middleware on the runtime login.
+		systemDb?: Database
 		actorId: string
 		actorType: string
 		sessionManager: SessionManager
@@ -1825,7 +1827,7 @@ app.openapi(askSessionRoute, (async (c) => {
 		const askTargets =
 			deliveredTo === 'master' && masterHumanId
 				? [masterHumanId]
-				: await humanParticipants(db, conversationId, session.actorId)
+				: await humanParticipants(db, conversationId, session.actorId, c.get('systemDb'))
 		await notifyAgentQuestion(db, {
 			workspaceId: session.workspaceId,
 			agentId: session.actorId,

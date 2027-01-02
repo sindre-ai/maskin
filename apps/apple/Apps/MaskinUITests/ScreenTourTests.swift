@@ -17,7 +17,7 @@ import XCTest
 @MainActor
 final class ScreenTourTests: XCTestCase {
 	private static let session =
-		#"{"apiKey":"ank_demo","actorId":"00000000-0000-4000-8000-000000000002","name":"Sindre Aasen","email":"sindre@northwind.example","workspaceId":"00000000-0000-4000-8000-000000000001"}"#
+		#"{"apiKey":"ank_demo","actorId":"00000000-0000-4000-8000-000000000002","name":"Alex Morgan","email":"alex@northwind.example","workspaceId":"00000000-0000-4000-8000-000000000001"}"#
 
 	private var app = XCUIApplication()
 	private let dir = ProcessInfo.processInfo.environment["SCREEN_TOUR_DIR"] ?? "/tmp/screen-tour"
@@ -188,8 +188,13 @@ final class ScreenTourTests: XCTestCase {
 			// the first run saved the empty "You're caught up" state.
 			let cards = ["Send 7 follow-ups to Northwind?", "Approve the Q4 webinar spend?"]
 			capture("01-foryou", expect: cards, wait: 40)
-			app.swipeUp()
-			sleep(1)
+			// A slow drag that is held at the end, so the list has no momentum left and the top of
+			// the frame is not caught mid-scroll (the first retake showed the old card through the
+			// status bar). Then a pause, so the bars and cards 2 and 3 are at rest.
+			let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+			let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+			from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 1.5)
+			sleep(3)
 			capture("01b-foryou-scrolled", expect: cards + ["Accept the 12-month term?"])
 		}
 
@@ -205,7 +210,12 @@ final class ScreenTourTests: XCTestCase {
 
 		section("flows") {
 			guard tap(app.tabBars.buttons["Flows"], "flows-tab") else { return }
-			capture("04-flows", expect: ["Outreach", "Renewals", "Webinars", "Pipeline"])
+			// The flow list loads after the tab opens: wait for it like the For you feed, and when no
+			// expected text shows, write what is on screen into the skip file so the reason is known.
+			if !capture("04-flows", expect: ["Outreach", "Renewals", "Webinars", "Pipeline", "Replies up"], wait: 30) {
+				let seen = app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label).joined(separator: " | ")
+				skipped.append("04-flows screen text: \(seen)")
+			}
 			// A flow card by name; the loop screen is the one with the Setup / Briefings tabs.
 			for flow in ["Webinars", "Renewals", "Pipeline", "Outreach"] where exactText(flow).exists {
 				if tap(exactText(flow), "flow-detail") {
@@ -270,7 +280,7 @@ final class ScreenTourTests: XCTestCase {
 
 		section("display-sheet") {
 			if tap(app.buttons["Display"].firstMatch, "display-sheet") {
-				capture("09-display-sheet", expect: ["Layout", "Sort", "Filter", "Display"])
+				capture("09-display-sheet", expect: ["View", "Sort by", "Group by", "Display"])
 				closeSheet()
 			}
 		}

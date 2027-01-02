@@ -5,7 +5,8 @@ import { connect, createServer } from 'node:net'
 import type { AddressInfo, Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { logger } from '../lib/logger'
 import type { MicrosandboxDeps, ProcessSpawner } from '../services/microsandbox'
 import {
 	DESKTOP_PREFIX,
@@ -96,6 +97,7 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 		snapDir = join(dir, 'snapshots')
 	})
 	afterEach(async () => {
+		vi.restoreAllMocks()
 		await rm(dir, { recursive: true, force: true })
 	})
 
@@ -396,7 +398,7 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 		const remaining = async (name = NAME()) =>
 			(await readdir(join(msbHome, 'sandboxes', name, 'checkpoints'))).sort()
 
-		function registryWithHome(msb: MicrosandboxDeps) {
+		function registryWithHome(msb: MicrosandboxDeps, sandboxCapBytes?: number) {
 			return new WorkspaceDesktopRegistry({
 				msb,
 				image: 'd',
@@ -407,6 +409,7 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 					idleSuspendMs: IDLE_MS,
 					freeBytes: async () => disk.free,
 					msbHome,
+					sandboxCapBytes,
 				},
 			})
 		}
@@ -462,6 +465,104 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 
 			expect(await registry.suspend(WS_A, AGENT_A)).toBe(false)
 			expect(registry.get(WS_A, AGENT_A)?.status).toBe('running')
+		})
+
+		it('removes the partial archive and its msb temp file when the snapshot fails', async () => {
+			const { msb, clock } = makeSnapshotMsb({ failSnapshot: true })
+			const registry = registryWithHome(msb)
+			await registry.ensure(WS_A, AGENT_A)
+			await mkdir(snapDir, { recursive: true })
+			const partial = join(snapDir, `${NAME()}.partial.msb`)
+			await writeFile(partial, 'half')
+			await writeFile(`${partial}.tmp`, 'half')
+			clock.t += IDLE_MS
+			expect(await registry.suspend(WS_A, AGENT_A)).toBe(false)
+			expect(await exists(partial)).toBe(false)
+			expect(await exists(`${partial}.tmp`)).toBe(false)
+		})
+
+		it('deletes nothing from a running desktop that is under the cap', async () => {
+			const { msb, clock } = makeSnapshotMsb()
+			const registry = registryWithHome(msb, 1024 ** 3)
+			const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+			await registry.ensure(WS_A, AGENT_A)
+			await seedCheckpoints()
+			clock.t += IDLE_MS
+			await registry.trimGrowth()
+			expect(await remaining()).toHaveLength(5)
+			expect(warn).not.toHaveBeenCalled()
+		})
+
+		it('prunes old checkpoints and logs before and after when over the cap, at most every 10 minutes', async () => {
+			const { msb, clock } = makeSnapshotMsb()
+			const registry = registryWithHome(msb, 1)
+			const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+			await registry.ensure(WS_A, AGENT_A)
+			await seedCheckpoints()
+			clock.t += IDLE_MS
+			await registry.trimGrowth()
+			expect(await remaining()).toEqual(['checkpoint_cp3', 'checkpoint_cp4'])
+			expect(warn).toHaveBeenCalledTimes(1)
+			const [message, ctx] = warn.mock.calls[0] as [string, Record<string, number>]
+			expect(message).toContain('over the cap')
+			expect(ctx.sandboxBytesBefore).toBeGreaterThan(ctx.sandboxBytesAfter as number)
+			expect(ctx.checkpointBytesBefore).toBeGreaterThan(ctx.checkpointBytesAfter as number)
+			expect(ctx.otherBytesBefore).toBe(ctx.otherBytesAfter)
+			// Inside the interval nothing runs again.
+			await seedCheckpoints()
+			clock.t += 60_000
+			await registry.trimGrowth()
+			expect(await remaining()).toHaveLength(5)
+			clock.t += 10 * 60_000
+			await registry.trimGrowth()
+			expect(await remaining()).toEqual(['checkpoint_cp3', 'checkpoint_cp4'])
+		})
+
+		it('only warns, and deletes nothing, when the live disk is the big part of an over-cap sandbox', async () => {
+			const { msb, clock } = makeSnapshotMsb()
+			const registry = registryWithHome(msb, 1)
+			const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {})
+			await registry.ensure(WS_A, AGENT_A)
+			await seedCheckpoints()
+			await writeFile(
+				join(msbHome, 'sandboxes', NAME(), 'disk.qcow2'),
+				Buffer.alloc(1024 * 1024, 1),
+			)
+			clock.t += IDLE_MS
+			await registry.trimGrowth()
+			expect(await remaining()).toHaveLength(5)
+			expect(warn).toHaveBeenCalledTimes(1)
+			expect((warn.mock.calls[0] as [string])[0]).toContain('live disk')
+		})
+
+		it('trims after the suspend loop in the idle sweep, not before it', async () => {
+			const { msb, clock, calls } = makeSnapshotMsb()
+			const registry = registryWithHome(msb, 1)
+			vi.spyOn(logger, 'warn').mockImplementation(() => {})
+			await registry.ensure(WS_A, AGENT_A)
+			await registry.ensure(WS_B, AGENT_A)
+			clock.t += IDLE_MS
+			const order: string[] = []
+			const trim = vi.spyOn(registry, 'trimGrowth').mockImplementation(async () => {
+				order.push(`trim after ${snapshotCalls(calls)} snapshots`)
+			})
+			await registry.sweepIdle()
+			expect(trim).toHaveBeenCalledTimes(1)
+			expect(order).toEqual(['trim after 2 snapshots'])
+		})
+
+		it('leaves a suspended desktop and a desktop with no sandbox folder alone on the trim', async () => {
+			const { msb, clock } = makeSnapshotMsb()
+			const registry = registryWithHome(msb, 1)
+			vi.spyOn(logger, 'warn').mockImplementation(() => {})
+			await registry.ensure(WS_A, AGENT_A)
+			await registry.ensure(WS_B, AGENT_A)
+			await seedCheckpoints()
+			clock.t += IDLE_MS
+			await registry.suspend(WS_A, AGENT_A)
+			await seedCheckpoints()
+			await registry.trimGrowth()
+			expect(await remaining()).toHaveLength(5)
 		})
 
 		it('leaves checkpoints alone when the suspend succeeds', async () => {
@@ -616,6 +717,9 @@ describe('WorkspaceDesktopRegistry suspend and wake', () => {
 			archiveFor(WS_A, AGENT_B),
 			join(snapDir, `${DESKTOP_PREFIX}${WS_A}.msb`),
 			join(snapDir, `${desktopName(WS_B, AGENT_A)}.partial.msb`),
+			// What msb leaves when a snapshot process dies mid-write (1 to 2 GB each on the host).
+			join(snapDir, `${desktopName(WS_B, AGENT_A)}.partial.msb.tmp`),
+			join(snapDir, `${desktopName(WS_A, AGENT_A)}.partial.msb.tmp`),
 		]
 		for (const file of stray) await writeFile(file, 'old machine')
 

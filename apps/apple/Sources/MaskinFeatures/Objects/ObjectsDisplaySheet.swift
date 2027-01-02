@@ -14,13 +14,13 @@ struct ObjectsDisplaySheet: View {
 
 	var body: some View {
 		DisplaySheet(canReset: store.canResetDisplay, onReset: { run { await store.resetDisplay() } }) {
-			DisplaySection(title: nil, showsDivider: false) {
+			DisplaySection(showsDivider: false) {
 				DisplayChoice(
 					label: "View",
 					options: ObjectsLayout.allCases.map { ($0, $0.title) },
 					selection: asyncBinding({ store.display.layout }) { v in await store.setLayout(v) })
 			}
-			DisplaySection(title: "Ordering") {
+			DisplaySection() {
 				DisplayChoice(
 					label: "Sort by",
 					options: ObjectsSort.allCases.map { ($0, $0.title) },
@@ -32,13 +32,13 @@ struct ObjectsDisplaySheet: View {
 						selection: asyncBinding({ store.display.reversed }) { v in await store.setReversed(v) })
 				}
 			}
-			DisplaySection(title: "Grouping") {
+			DisplaySection() {
 				DisplayChoice(
 					label: "Group by",
 					options: ObjectsGrouping.allCases.map { ($0, $0.title) },
 					selection: Binding(get: { store.display.groupBy }, set: { store.setGrouping($0) }))
 			}
-			DisplaySection(title: "Filters") {
+			DisplaySection() {
 				DisplayChoice(
 					label: "Status",
 					options: [("", "Any")] + store.statusOptions.map { ($0, MaskinStatus.sentenceLabel(for: $0)) },
@@ -54,7 +54,7 @@ struct ObjectsDisplaySheet: View {
 					options: [(false, "Everything"), (true, "Needs you")],
 					selection: Binding(get: { store.display.needsYouOnly }, set: { store.setNeedsYouOnly($0) }))
 			}
-			DisplaySection(title: "Properties") {
+			DisplaySection() {
 				DisplayToggles(
 					label: "Show",
 					items: ObjectsProperty.allCases.map { property in
@@ -70,7 +70,7 @@ struct ObjectsDisplaySheet: View {
 								get: { store.display.showsTypeTabs }, set: { store.setShowsTypeTabs($0) }))
 					])
 			}
-			DisplaySection(title: nil) {
+			DisplaySection() {
 				HStack(spacing: MaskinSpace.s4) {
 					DisplayChip(title: "Select", isOn: false) {
 						dismiss()
@@ -91,7 +91,7 @@ struct ObjectsDisplaySheet: View {
 				}
 			}
 			if let runtime, runtime.createViewAgent != nil, store.scope != .files {
-				DisplaySection(title: nil) {
+				DisplaySection() {
 					DisplayChip(title: CreateViewMessage.label, isOn: false) {
 						dismiss()
 						runtime.startCreateView(

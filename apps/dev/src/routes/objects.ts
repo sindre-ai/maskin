@@ -113,6 +113,7 @@ import {
 import { OutcomeCheckError, holdAgentClose, requiresOutcomeCheck } from '../lib/outcome-check'
 import { type ApplyResult, proposeChange } from '../lib/pending-item-changes'
 import { openLinkConflictTarget, openLinks } from '../lib/relationship-links'
+import { type AfterCommit, runAfterCommit, systemDbOf } from '../lib/request-scope'
 import { runLimited } from '../lib/run-limited'
 import {
 	TITLE_COVERAGE_SCALE,
@@ -155,7 +156,7 @@ import {
 import { assertInWorkspace } from '../lib/workspace-scope'
 import { movedInstruction, wakeAgentFromCard } from '../services/chat-card-wake'
 import { mergeWithMeaning } from '../services/meaning-search'
-import { loadObjectLastSession } from '../services/object-last-session'
+import { hydrateLastSessionStates, loadObjectLastSession } from '../services/object-last-session'
 import { readContinuationSummary } from '../services/session-continuation'
 import type { SessionManager } from '../services/session-manager'
 import { startSignupWelcomeChat } from '../services/signup-welcome-chat'
@@ -185,6 +186,10 @@ type Env = {
 		 * `X-Maskin-Session-Id` header — the S2 writer hook reads it to attribute
 		 * mutations to their originating session. */
 		maskinSessionId?: string
+		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
+		/** Queues work to start after the request transaction commits; see lib/request-scope.ts. */
+		afterCommit?: AfterCommit
 	}
 }
 
@@ -985,20 +990,26 @@ app.openapi(createObjectRoute, async (c) => {
 				})
 				welcomeMessageId = welcomeChat?.welcomeMessageId
 			}
-			postSignupWelcomeComment({
-				db,
-				sessionManager,
-				workspaceId,
-				knowledgeObjectId: created.id,
-				metadata: created.metadata,
-				humanActorId: actorId,
-				welcomeMessageId,
-			}).catch((err) =>
-				logger.error('Failed to post signup welcome comment', {
+			// After the request commits, on the owner connection: the knowledge object and the welcome
+			// message are the request's own rows, and its transaction ends with the response.
+			const knowledgeObjectId = created.id
+			const createdMetadata = created.metadata
+			runAfterCommit(c.get('afterCommit'), () =>
+				postSignupWelcomeComment({
+					db: systemDbOf(c, db),
+					sessionManager,
 					workspaceId,
-					knowledgeObjectId: created.id,
-					error: String(err),
-				}),
+					knowledgeObjectId,
+					metadata: createdMetadata,
+					humanActorId: actorId,
+					welcomeMessageId,
+				}).catch((err) =>
+					logger.error('Failed to post signup welcome comment', {
+						workspaceId,
+						knowledgeObjectId,
+						error: String(err),
+					}),
+				),
 			)
 		}
 	}
@@ -1130,8 +1141,12 @@ app.openapi(listObjectsRoute, async (c) => {
 	// batch call per list request. Rows without an active session get `null`.
 	// D5 · one secondary query per list request for the actor's star_state
 	// rows, merged into each row as `is_starred_by_me` — same pattern.
-	const [sessionStatesByObjectId, starredIds] = await Promise.all([
+	const [sessionStatesByObjectId, lastSessionStatesByObjectId, starredIds] = await Promise.all([
 		hydrateActiveSessionStates(db, results),
+		hydrateLastSessionStates(db, workspaceId, results, {
+			actorId,
+			workspaceRole: c.get('workspaceRole'),
+		}),
 		getStarredObjectIds(db, {
 			actorId,
 			objectIds: results.map((r) => r.id),
@@ -1142,6 +1157,7 @@ app.openapi(listObjectsRoute, async (c) => {
 		results.map((row) => ({
 			...serialize(row),
 			active_session_state: sessionStatesByObjectId.get(row.id) ?? null,
+			last_session_state: lastSessionStatesByObjectId.get(row.id) ?? null,
 			is_starred_by_me: starredIds.has(row.id),
 		})) as z.infer<typeof objectResponseSchema>[],
 		200,
@@ -1777,32 +1793,45 @@ app.openapi(getObjectGraphRoute, async (c) => {
 		description: formatEventDescription(event, { actorsById }),
 	}))
 
-	const [subscribed, unreadCount, subscriberCount, activeSession, starredIds, continuation] =
-		await Promise.all([
-			isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
-			getUnreadCount(db, { workspaceId, actorId, entityType: 'object', entityId: id }),
-			getSubscriberCount(db, { workspaceId, entityType: 'object', entityId: id }),
-			object.activeSessionId
-				? db
-						.select({ currentActivity: sessions.currentActivity, status: sessions.status })
-						.from(sessions)
-						.where(eq(sessions.id, object.activeSessionId))
-						.limit(1)
-						.then((rows) => rows[0] ?? null)
-				: Promise.resolve(null),
-			// Hydrate the star flag for the primary object plus every connected
-			// object in a single round-trip — the graph payload's connected_objects
-			// array is rendered as list rows on the client, same UX as the top-level
-			// list, so parity is expected.
-			getStarredObjectIds(db, {
-				actorId,
-				objectIds: [id, ...connectedObjects.map((co) => co.id)],
-			}),
-			// The runs the platform started on its own for a task or a bet, so agents see why it stopped too.
-			object.type === 'task' || object.type === 'bet'
-				? readContinuationSummary(db, object)
-				: Promise.resolve(null),
-		])
+	const [
+		subscribed,
+		unreadCount,
+		subscriberCount,
+		activeSession,
+		starredIds,
+		continuation,
+		lastSessionStates,
+	] = await Promise.all([
+		isSubscribed(db, { actorId, entityType: 'object', entityId: id }),
+		getUnreadCount(db, { workspaceId, actorId, entityType: 'object', entityId: id }),
+		getSubscriberCount(db, { workspaceId, entityType: 'object', entityId: id }),
+		object.activeSessionId
+			? db
+					.select({ currentActivity: sessions.currentActivity, status: sessions.status })
+					.from(sessions)
+					.where(eq(sessions.id, object.activeSessionId))
+					.limit(1)
+					.then((rows) => rows[0] ?? null)
+			: Promise.resolve(null),
+		// Hydrate the star flag for the primary object plus every connected
+		// object in a single round-trip — the graph payload's connected_objects
+		// array is rendered as list rows on the client, same UX as the top-level
+		// list, so parity is expected.
+		getStarredObjectIds(db, {
+			actorId,
+			objectIds: [id, ...connectedObjects.map((co) => co.id)],
+		}),
+		// The runs the platform started on its own for a task or a bet, so agents see why it stopped too.
+		object.type === 'task' || object.type === 'bet'
+			? readContinuationSummary(db, object)
+			: Promise.resolve(null),
+		// Status of each connected claimed task's newest session, in one batch, so the bet
+		// page's progress bar reads a failed last session as stalled, as the task page does.
+		hydrateLastSessionStates(db, workspaceId, connectedObjects, {
+			actorId,
+			workspaceRole: c.get('workspaceRole'),
+		}),
+	])
 
 	// Build a title lookup keyed by endpoint id so each relationship can carry
 	// the titles of its endpoints. Agents reading this payload should reference
@@ -1929,6 +1958,7 @@ app.openapi(getObjectGraphRoute, async (c) => {
 				})),
 			connected_objects: connectedObjects.map((co) => ({
 				...serialize(co),
+				last_session_state: lastSessionStates.get(co.id) ?? null,
 				is_starred_by_me: starredIds.has(co.id),
 			})),
 			events: serializedEvents,
@@ -2778,14 +2808,19 @@ app.openapi(updateObjectRoute, async (c) => {
 	// Moved from a card in a chat: tell the agent behind the card, without posting a message
 	// in the person's name. Not awaited, since waking the agent may start its session.
 	if (chat && updated.status !== existing.status) {
-		void wakeAgentFromCard({
-			db,
-			sessionManager: c.get('sessionManager'),
-			workspaceId: updated.workspaceId,
-			callerId: actorId,
-			card: chat,
-			instruction: movedInstruction(updated, updated.status),
-		})
+		// After the request commits, on the owner connection (the request's own ends with it).
+		const sessionManager = c.get('sessionManager')
+		const instruction = movedInstruction(updated, updated.status)
+		runAfterCommit(c.get('afterCommit'), () =>
+			wakeAgentFromCard({
+				db: systemDbOf(c, db),
+				sessionManager,
+				workspaceId: updated.workspaceId,
+				callerId: actorId,
+				card: chat,
+				instruction,
+			}),
+		)
 	}
 
 	const mailboxWarning = await draftMailboxWarning(db, {
@@ -3021,10 +3056,12 @@ app.openapi(undoWriteRoute, async (c) => {
 		return c.json(createApiError('CONFLICT', 'Undo is only available on knowledge objects.'), 409)
 	}
 
-	// Fetch the event + its actor together so we can enforce the Knowledge
-	// Author identity in one round-trip. The join is scoped by workspace so an
-	// event id from a different workspace can't leak.
-	const [eventRow] = await db
+	// Fetch the event, then its author, so we can enforce the Knowledge Author identity. The event
+	// read is scoped by workspace so an event id from a different workspace can't leak. The author
+	// is read by id on the owner connection when there is one: on the runtime login an actor is
+	// visible only while it is a member of the workspace, and a writer that has since left would
+	// hide its own write from the undo.
+	const [eventOnly] = await db
 		.select({
 			id: events.id,
 			workspaceId: events.workspaceId,
@@ -3034,11 +3071,8 @@ app.openapi(undoWriteRoute, async (c) => {
 			entityId: events.entityId,
 			data: events.data,
 			createdAt: events.createdAt,
-			authorType: actors.type,
-			authorName: actors.name,
 		})
 		.from(events)
-		.innerJoin(actors, eq(actors.id, events.actorId))
 		.where(
 			and(
 				eq(events.id, eventId),
@@ -3047,6 +3081,17 @@ app.openapi(undoWriteRoute, async (c) => {
 			),
 		)
 		.limit(1)
+	const [author] = eventOnly
+		? await (c.get('systemDb') ?? db)
+				.select({ type: actors.type, name: actors.name })
+				.from(actors)
+				.where(eq(actors.id, eventOnly.actorId))
+				.limit(1)
+		: []
+	const eventRow =
+		eventOnly && author
+			? { ...eventOnly, authorType: author.type, authorName: author.name }
+			: undefined
 
 	if (!eventRow) {
 		return c.json(createApiError('NOT_FOUND', 'Event not found for this object'), 404)

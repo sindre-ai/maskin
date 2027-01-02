@@ -114,9 +114,9 @@ function AddToClaude({ mcpUrl }: { mcpUrl: string }) {
 						]}
 					/>
 					<CodeBlock
-						label="Server URL"
+						label="Server address"
 						text={mcpUrl}
-						toastMessage="Server URL copied"
+						toastMessage="Server address copied"
 						onCopy={() => trackEvent('mcp_copy', { tab: 'claude' })}
 					/>
 				</CollapsibleContent>

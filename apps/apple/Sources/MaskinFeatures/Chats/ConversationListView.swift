@@ -794,12 +794,12 @@ struct ChatsDisplaySheet: View {
 	var body: some View {
 		if chatListV2 {
 			DisplaySheet(canReset: store.listGroupBy != .date, onReset: { store.listGroupBy = .date }) {
-				DisplaySection(title: "Grouping", showsDivider: false) {
+				DisplaySection(showsDivider: false) {
 					DisplayChoice(
 						label: "Group by", options: ChatListGroupBy.allCases.map { ($0, $0.label) },
 						selection: $store.listGroupBy)
 				}
-				DisplaySection(title: "Filters") {
+				DisplaySection() {
 					DisplayChoice(
 						label: "Chats", options: [(false, "Active"), (true, "Archived")],
 						selection: $store.showsArchivedList)
@@ -812,7 +812,7 @@ struct ChatsDisplaySheet: View {
 
 	private var legacySheet: some View {
 		DisplaySheet(canReset: store.displayOptions.isCustomised, onReset: { store.displayOptions = .default }) {
-			DisplaySection(title: "Grouping", showsDivider: false) {
+			DisplaySection(showsDivider: false) {
 				DisplayChoice(
 					label: "Group by", options: [(true, "Sections"), (false, "None")],
 					selection: $store.displayOptions.isSectioned)
@@ -823,7 +823,7 @@ struct ChatsDisplaySheet: View {
 						selection: $store.displayOptions.grouping)
 				}
 			}
-			DisplaySection(title: "Filters") {
+			DisplaySection() {
 				DisplayChoice(
 					label: "Chats", options: [(false, "Active"), (true, "Archived")],
 					selection: $store.showsArchivedList)
@@ -834,7 +834,7 @@ struct ChatsDisplaySheet: View {
 					label: "Quick filters", options: [(false, "Hide"), (true, "Show")],
 					selection: $store.displayOptions.showsFilterChips)
 			}
-			DisplaySection(title: "Properties") {
+			DisplaySection() {
 				DisplayToggles(
 					label: "Show",
 					items: [

@@ -4,7 +4,7 @@
 	import MaskinUI
 	import SwiftUI
 
-	/// Settings > Advanced > Native surfaces > Caller ID: whether the phone shows the names of the
+	/// Account menu > Native surfaces > Caller ID: whether the phone shows the names of the
 	/// people Maskin holds when they ring, read from the phone's own answer. When it is off, the
 	/// three steps that switch it on. iPhone only: a call screen has no web counterpart.
 	struct CallerIDSection: View {

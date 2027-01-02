@@ -1,5 +1,11 @@
 import { CHIEF_ID, OUTREACH_ID, PRIYA_ID } from './actor-ids.mjs'
-import { CONTOSO_ROOM, GESTURE_ROOMS, keyConnected, mustKeepMore } from './must-keep-fixtures.mjs'
+import {
+	CONTOSO_ROOM,
+	GESTURE_ROOMS,
+	itemPageTop,
+	keyConnected,
+	mustKeepMore,
+} from './must-keep-fixtures.mjs'
 import { addPerfRoom, perfOverrides } from './perf-fixtures.mjs'
 
 // Demo data for the design review: the Northwind workspace from the Watch, iPad and TV prototypes.
@@ -88,16 +94,16 @@ const decisions = [
 			title: 'Approve the Q4 webinar spend?',
 			summary:
 				'The Q4 webinar campaign needs budget for ads and a speaker fee. Signups are at 210 of 600.',
-			ask: 'Approve the budget?',
+			ask: 'Fund the campaign?',
 			options: [
 				{
-					label: 'Approve the budget',
+					label: 'Fund the campaign',
 					consequences: ['Charges real cards', 'Cannot be undone'],
 					recommended: true,
 					destructive: true,
 				},
 				{
-					label: 'Approve half first',
+					label: 'Start with half',
 					consequences: ['Half now, half at 400 signups'],
 					recommended: false,
 					destructive: false,
@@ -811,7 +817,7 @@ export function overrides({ method, path, params, query, body, base, item }) {
 			}
 		}
 		const d = decisions.find((x) => x.obj.id === id)
-		if (d) return { body: { ...base, object: d.obj, events } }
+		if (d) return { body: { ...base, object: { ...d.obj, ...itemPageTop(d.obj.id) }, events } }
 		const extra = extraItems.find((x) => x.id === id)
 		if (extra) return { body: { ...base, object: extra, events } }
 		return events.length ? { body: { ...base, events } } : null

@@ -332,6 +332,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	// Create a workspace, change settings, or change who is in a workspace and with what role.
 	'GET /api/invites',
 	'POST /api/invites',
+	'POST /api/invites/from-result',
 	'DELETE /api/invites/:id',
 	'POST /api/invites/:id/resend',
 	'POST /api/workspaces',
@@ -520,6 +521,7 @@ export const OAUTH_REFUSED_ROUTES: readonly string[] = [
 	'POST /api/objects/:id/chat-approval',
 	'POST /api/objects/:id/check-result',
 	'PUT /api/actors/:id/checker-role',
+	'PUT /api/actors/:id/work-role',
 	'POST /api/objects/:id/chat-rejection',
 	'POST /api/objects/:id/done-when/skip',
 	'PATCH /api/objects/:id/done-when/lines/:lineId',

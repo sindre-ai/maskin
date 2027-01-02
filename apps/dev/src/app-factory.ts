@@ -37,9 +37,11 @@ import { createIdempotencyMiddleware } from './middleware/idempotency'
 import { inFlightCap } from './middleware/in-flight-cap'
 import { listReadCache } from './middleware/list-read-cache'
 import { supportChatScope } from './middleware/support-chat-scope'
+import { workspaceScope } from './middleware/workspace-scope'
 import accountRoutes from './routes/account'
 import actorAvatarRoutes from './routes/actor-avatar'
 import actorCheckerRoleRoutes from './routes/actor-checker-role'
+import actorWorkRoleRoutes from './routes/actor-work-role'
 import actorsRoutes from './routes/actors'
 import adminLandingFunnelRoutes from './routes/admin-landing-funnel'
 import adminLinkedinUnipileRoutes from './routes/admin-linkedin-unipile'
@@ -202,6 +204,12 @@ export interface AppDeps {
 	storageProvider: StorageProvider
 	/** True while the database is backed up; turns on refusing reads. Omitted, nothing is refused. */
 	dbBackedUp?: () => boolean
+	/**
+	 * A connection that logs in as the runtime role (no owner rights, no BYPASSRLS). When set,
+	 * each workspace request runs on it in one transaction with the workspace set, so the
+	 * workspace policies on the core tables apply. Omitted, every request uses `db` as before.
+	 */
+	runtimeDb?: Database
 }
 
 export interface CreateAppOptions {
@@ -667,6 +675,10 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// After auth, so the cache is only read for a proven member. Per-person, a few seconds long.
 	app.use('/api/*', listReadCache())
 
+	// After auth: only a workspace auth has checked is set on the transaction. Everything below
+	// reads `db` from the context, so it runs on the runtime login when one is configured.
+	if (deps.runtimeDb) app.use('/api/*', workspaceScope(deps.runtimeDb))
+
 	app.route('/api/objects', objectApprovalsRoutes)
 	app.route('/api/objects', objectCheckResultsRoutes)
 	app.route('/api/objects', objectHeldSendsRoutes)
@@ -686,6 +698,7 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	app.route('/api/admin/linkedin-unipile', adminLinkedinUnipileRoutes)
 	app.route('/api/actors', actorsRoutes)
 	app.route('/api/actors', actorCheckerRoleRoutes)
+	app.route('/api/actors', actorWorkRoleRoutes)
 	app.route('/api/auth', authRoutes)
 	app.route('/api/device-auth', deviceAuthRoutes)
 	app.route('/api/account', accountRoutes)

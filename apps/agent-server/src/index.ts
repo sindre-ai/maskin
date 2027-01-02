@@ -18,7 +18,7 @@ import { z } from 'zod'
 import { bearerAuth } from './lib/auth'
 import { resolveBuildInfo } from './lib/build-info'
 import { type AgentServerEnv, parseEnv } from './lib/env'
-import { checkHostHealth } from './lib/host-health'
+import { checkHostHealth, createHealthTransitionLogger } from './lib/host-health'
 import { logger } from './lib/logger'
 import { startMetricsServer } from './lib/metrics'
 import { Sentry } from './lib/sentry'
@@ -780,6 +780,8 @@ export function buildApp(deps: AppDeps): Hono {
 	const agentServerInternalHost =
 		deps.env.AGENT_SERVER_INTERNAL_HOST ?? 'host.microsandbox.internal'
 
+	const logHealthTransition = createHealthTransitionLogger(logger)
+
 	app.get('/health', async (c) => {
 		// `ok` must track msb liveness — a box whose `msb` is missing or broken
 		// is not healthy, even though the process is up. readMsbVersion returns
@@ -797,6 +799,14 @@ export function buildApp(deps: AppDeps): Hono {
 			storageTimeoutMs: deps.env.HEALTH_STORAGE_TIMEOUT_MS,
 		})
 		const ok = msbOk && host.ok
+		logHealthTransition(
+			ok
+				? { ok: true }
+				: {
+						ok: false,
+						reason: host.ok ? 'msb_unavailable: msb did not report a version' : host.reason,
+					},
+		)
 		return c.json(
 			{
 				ok,

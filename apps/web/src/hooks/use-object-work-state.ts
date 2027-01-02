@@ -37,6 +37,8 @@ export function toWorkItem(o: ObjectResponse, extra?: Partial<WorkItem>): WorkIt
 		// existing bet roll-up reads it.
 		activeSessionState: o.active_session_state ?? (o.activeSessionId ? 'running' : null),
 		humanDecision: o.metadata?.human_decision === true,
+		// List and graph rows carry only the status of the newest session of a claimed task.
+		lastSession: o.last_session_state ? { status: o.last_session_state } : null,
 		...extra,
 	}
 }

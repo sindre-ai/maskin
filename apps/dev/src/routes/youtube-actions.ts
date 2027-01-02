@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm'
 import { CLIENT_SOURCE_HEADER } from '../lib/analytics/knowledge-events'
 import { createApiError, validationFailureHook } from '../lib/errors'
 import { errorSchema, workspaceIdHeader } from '../lib/openapi-schemas'
+import { type AfterCommit, runAfterCommit, systemDbOf } from '../lib/request-scope'
 import { decideYoutubeAction } from '../lib/youtube/actions'
 import { scheduleYoutubeExecution } from '../lib/youtube/executor'
 
@@ -15,6 +16,9 @@ type Env = {
 		actorId: string
 		actorType: string
 		storageProvider?: StorageProvider
+		/** The owner connection and the after-commit queue on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
+		afterCommit?: AfterCommit
 	}
 }
 
@@ -164,7 +168,14 @@ app.openapi(decisionRoute, async (c) => {
 				)
 		}
 	}
-	if (result.decision === 'approve') scheduleYoutubeExecution(db, id, c.get('storageProvider'))
+	if (result.decision === 'approve') {
+		const storage = c.get('storageProvider')
+		// Once the approval has committed (before that the executor cannot see it approved), on the
+		// owner connection: the request's own transaction is closed by then.
+		runAfterCommit(c.get('afterCommit'), () =>
+			scheduleYoutubeExecution(systemDbOf(c, db), id, storage),
+		)
+	}
 	const a = result.action
 	return c.json(
 		{

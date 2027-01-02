@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import {
 	chmod,
+	lstat,
 	mkdir,
 	readFile,
 	readdir,
@@ -93,6 +94,12 @@ const SUSPEND_BACKOFF_MAX_MS = 24 * 60 * 60_000
 // archive), so after a failed suspend everything but the newest few is deleted. The newest
 // are kept because a timed-out `msb snapshot create` may still be finishing its own.
 const KEEP_CHECKPOINTS = 2
+// Each running desktop's sandbox folder is measured this often, not only after a failed
+// suspend: a desktop that stays up for weeks otherwise grows without anyone noticing.
+const GROWTH_TRIM_INTERVAL_MS = 10 * 60_000
+// Only a sandbox folder above this is touched: its old checkpoints are pruned. Under it nothing
+// is deleted from a running desktop. One desktop was found at 205 GB.
+const DEFAULT_SANDBOX_CAP_BYTES = 100 * 1024 ** 3
 // Below this much free space on the archive volume a snapshot is skipped: it would
 // fail halfway and starve everything else on the host (logs, DB, new sessions).
 const DEFAULT_MIN_FREE_BYTES = 20 * 1024 ** 3
@@ -189,8 +196,25 @@ export type DesktopSnapshotConfig = {
 	// msb's home directory, where `sandboxes/<name>/checkpoints` lives. Defaults to $MSB_HOME,
 	// then the directory two levels above the msb binary (`<home>/bin/msb`).
 	msbHome?: string
+	// A running desktop's sandbox folder on the host above this gets its old checkpoints
+	// pruned (and a warning). Default 100 GiB.
+	sandboxCapBytes?: number
 	// Free bytes on the volume holding `dir`, or null if unknown. Defaults to statfs.
 	freeBytes?: (dir: string) => Promise<number | null>
+}
+
+// Bytes a folder really takes on disk (allocated blocks, so a sparse VM image counts for what it
+// holds, not its nominal size). 0 if it is missing. Symlinks are not followed.
+async function diskUsageBytes(path: string): Promise<number> {
+	try {
+		const info = await lstat(path)
+		if (!info.isDirectory()) return info.blocks * 512
+		let total = info.blocks * 512
+		for (const entry of await readdir(path)) total += await diskUsageBytes(join(path, entry))
+		return total
+	} catch {
+		return 0
+	}
 }
 
 async function statfsFreeBytes(dir: string): Promise<number | null> {
@@ -270,6 +294,8 @@ export class WorkspaceDesktopRegistry {
 	private readonly suspendRetryAt = new Map<string, number>()
 	// When each running desktop was last checked for low disk space (see cleanDisk).
 	private readonly lastDiskCheck = new Map<string, number>()
+	// When running desktops were last trimmed and measured (see trimGrowth).
+	private lastGrowthTrim = 0
 	private readonly viewers = new Map<string, number>()
 	// Agent calls in flight per desktop (a long exec must not be suspended from under itself).
 	private readonly busy = new Map<string, number>()
@@ -410,6 +436,8 @@ export class WorkspaceDesktopRegistry {
 				})
 			}
 		}
+		// After the suspends, so a desktop stuck in a long snapshot cannot delay them.
+		await this.trimGrowth()
 	}
 
 	/**
@@ -714,8 +742,8 @@ export class WorkspaceDesktopRegistry {
 				...ref,
 				error: String(err),
 			})
-			await rm(partial, { force: true })
-			await this.pruneCheckpoints(desktop.name)
+			await this.removePartial(partial)
+			await this.pruneCheckpoints(desktop.name, 'after a failed suspend')
 			this.noteSuspendFailure(key)
 			return false
 		}
@@ -730,7 +758,7 @@ export class WorkspaceDesktopRegistry {
 				error: String(err),
 			})
 			await this.removeArchive(desktop.name)
-			await this.pruneCheckpoints(desktop.name)
+			await this.pruneCheckpoints(desktop.name, 'after a failed suspend')
 			this.noteSuspendFailure(key)
 			return false
 		}
@@ -797,6 +825,13 @@ export class WorkspaceDesktopRegistry {
 		return true
 	}
 
+	// A snapshot that failed or timed out can leave the partial archive and msb's own
+	// `<partial>.tmp` next to it, 1 to 2 GB each. Both go at once, not on the nightly prune.
+	private async removePartial(partial: string): Promise<void> {
+		await rm(partial, { force: true })
+		await rm(`${partial}.tmp`, { force: true })
+	}
+
 	private archivePath(name: string): string {
 		return join(this.deps.snapshots?.dir ?? '', `${name}.msb`)
 	}
@@ -833,7 +868,10 @@ export class WorkspaceDesktopRegistry {
 				.map((d) => `${d.name}.msb`),
 		)
 		for (const file of files) {
-			if (!file.endsWith('.msb') || owned.has(file)) continue
+			// msb writes `<archive>.tmp` while a snapshot is being made and leaves it when the
+			// process dies or times out, so `.msb.tmp` (for example `.partial.msb.tmp`) goes too.
+			const leftover = file.endsWith('.msb.tmp')
+			if (!leftover && (!file.endsWith('.msb') || owned.has(file))) continue
 			logger.warn('removing orphaned desktop snapshot archive', { file })
 			await rm(join(config.dir, file), { force: true })
 		}
@@ -1271,16 +1309,20 @@ export class WorkspaceDesktopRegistry {
 		}
 	}
 
-	private checkpointsDir(name: string): string {
+	private sandboxDir(name: string): string {
 		const home =
 			this.deps.snapshots?.msbHome ?? process.env.MSB_HOME ?? dirname(dirname(this.deps.msb.msbBin))
-		return join(home, 'sandboxes', name, 'checkpoints')
+		return join(home, 'sandboxes', name)
+	}
+
+	private checkpointsDir(name: string): string {
+		return join(this.sandboxDir(name), 'checkpoints')
 	}
 
 	// Deletes all but the newest KEEP_CHECKPOINTS checkpoints of a desktop that is staying
-	// up after a failed suspend. Never throws: this is cleanup on a path that is already
+	// up (after a failed suspend, or on the periodic trim). Never throws: this is cleanup on a path that is already
 	// failing, and a leftover layer is no worse than before.
-	private async pruneCheckpoints(name: string): Promise<void> {
+	private async pruneCheckpoints(name: string, why: string): Promise<void> {
 		// Only ever touch a desktop's own directory: the name becomes part of a path.
 		if (!name.startsWith(DESKTOP_PREFIX) || /[\\/]/.test(name)) return
 		const dir = this.checkpointsDir(name)
@@ -1296,7 +1338,7 @@ export class WorkspaceDesktopRegistry {
 				await rm(join(dir, checkpoint.name), { recursive: true, force: true })
 			}
 			if (stale.length > 0) {
-				logger.info('workspace desktop checkpoints pruned after a failed suspend', {
+				logger.info(`workspace desktop checkpoints pruned ${why}`, {
 					name,
 					removed: stale.length,
 					kept: found.length - stale.length,
@@ -1306,6 +1348,63 @@ export class WorkspaceDesktopRegistry {
 			// No directory means nothing was leaked.
 			if ((err as NodeJS.ErrnoException).code === 'ENOENT') return
 			logger.warn('workspace desktop checkpoint prune failed', { name, error: String(err) })
+		}
+	}
+
+	/**
+	 * Keeps running desktops from growing without a limit. At most every 10 minutes, each
+	 * running desktop's sandbox folder is measured. Under the cap nothing is deleted. Over it,
+	 * if the checkpoints are the bigger part, all but the newest are pruned (the same prune a
+	 * failed suspend does); if the live disk is the bigger part it only warns and touches
+	 * nothing. Runs inside the desktop's own queue, so it never overlaps a snapshot.
+	 * Never throws: it is housekeeping.
+	 */
+	async trimGrowth(): Promise<void> {
+		const config = this.deps.snapshots
+		if (!config) return
+		const t = this.now()
+		if (t - this.lastGrowthTrim < GROWTH_TRIM_INTERVAL_MS) return
+		this.lastGrowthTrim = t
+		const cap = config.sandboxCapBytes ?? DEFAULT_SANDBOX_CAP_BYTES
+		for (const desktop of [...this.desktops.values()]) {
+			if (desktop.status !== 'running') continue
+			const key = desktopKey(desktop.workspaceId, desktop.agentId)
+			try {
+				await this.enqueue(key, async () => {
+					if (this.desktops.get(key)?.status !== 'running') return
+					const sandboxDir = this.sandboxDir(desktop.name)
+					const before = await diskUsageBytes(sandboxDir)
+					if (before <= cap) return
+					const checkpointsBefore = await diskUsageBytes(this.checkpointsDir(desktop.name))
+					const ref = {
+						workspaceId: desktop.workspaceId,
+						agentId: desktop.agentId,
+						capBytes: cap,
+						sandboxBytesBefore: before,
+						checkpointBytesBefore: checkpointsBefore,
+						otherBytesBefore: before - checkpointsBefore,
+					}
+					// The live disk is the big part: report only, never touch it.
+					if (checkpointsBefore * 2 < before) {
+						logger.warn('workspace desktop sandbox is over the cap, live disk is the big part', ref)
+						return
+					}
+					await this.pruneCheckpoints(desktop.name, 'because the sandbox is over the cap')
+					const after = await diskUsageBytes(sandboxDir)
+					const checkpointsAfter = await diskUsageBytes(this.checkpointsDir(desktop.name))
+					logger.warn('workspace desktop sandbox was over the cap, old checkpoints pruned', {
+						...ref,
+						sandboxBytesAfter: after,
+						checkpointBytesAfter: checkpointsAfter,
+						otherBytesAfter: after - checkpointsAfter,
+					})
+				})
+			} catch (err) {
+				logger.warn('workspace desktop growth trim failed', {
+					name: desktop.name,
+					error: String(err),
+				})
+			}
 		}
 	}
 

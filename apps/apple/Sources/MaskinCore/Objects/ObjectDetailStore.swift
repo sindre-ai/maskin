@@ -798,6 +798,21 @@ public final class ObjectDetailStore {
 		}
 	}
 
+	/// Ends the job's go-ahead. The line goes at once and comes back if the server refuses.
+	public func takeBackGoAhead() async {
+		guard let held = object?.goAhead else { return }
+		object?.goAhead = nil
+		if let object { onObjectChanged?(object) }
+		do {
+			try await remote.takeBackGoAhead(objectId: objectId)
+			actionError = nil
+		} catch {
+			object?.goAhead = held
+			if let object { onObjectChanged?(object) }
+			actionError = Self.message(error)
+		}
+	}
+
 	public func delete() async {
 		guard !isDeleting else { return }
 		isDeleting = true

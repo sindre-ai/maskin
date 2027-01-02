@@ -733,6 +733,10 @@ export const api = {
 	invites: {
 		create: (data: CreateInviteInput) =>
 			request<CreateInviteResponse>('/invites', { method: 'POST', body: data }),
+		// The invite behind Send this to a colleague. Always a viewer invite: the server does not
+		// take a role here, and it names the chat that holds the result.
+		createFromResult: (data: CreateResultInviteInput) =>
+			request<CreateInviteResponse>('/invites/from-result', { method: 'POST', body: data }),
 		list: (workspaceId: string) =>
 			request<PendingInviteListItem[]>(`/invites?workspaceId=${encodeURIComponent(workspaceId)}`),
 		resend: (id: string) =>
@@ -2728,6 +2732,9 @@ export interface ObjectResponse {
 	// surfaces (e.g. board) that don't hydrate it — clients read both as "no
 	// ring".
 	active_session_state?: string | null
+	// Status of the newest session of a claimed (in progress or in review) object with no live
+	// session. List and graph connected objects only, one batch lookup. A failed one reads as stalled.
+	last_session_state?: string | null
 	// Newest session started for this object. Detail endpoint only (the graph's connected objects
 	// omit it); null when there is none or the caller may not read it.
 	last_session?: {
@@ -3124,6 +3131,12 @@ export interface CreateInviteInput {
 	role: 'member' | 'viewer'
 }
 
+export interface CreateResultInviteInput {
+	workspaceId: string
+	email: string
+	conversationId: string
+}
+
 export type CreateInviteResponse = { status: 'pending'; invite: InviteSummary }
 
 export interface DeviceAuthPreview {
@@ -3149,9 +3162,11 @@ export interface AcceptInviteSignupInput {
 
 // New-signup accepts return the new actor (carrying its api_key); authenticated
 // accepts return only the ids.
+// conversationId is set only when the invite was sent from a first-routine result: the chat that
+// holds it, which the person who accepted has been added to.
 export type AcceptInviteResponse =
-	| { actor: ActorWithKey; workspaceId: string }
-	| { workspaceId: string; actorId: string }
+	| { actor: ActorWithKey; workspaceId: string; conversationId?: string }
+	| { workspaceId: string; actorId: string; conversationId?: string }
 
 export interface MemberResponse {
 	actorId: string

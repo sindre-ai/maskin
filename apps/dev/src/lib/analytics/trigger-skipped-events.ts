@@ -5,10 +5,15 @@ import { capturePosthogEvent } from './posthog'
  * Why a scheduled trigger did not start a session. Categories only, no text:
  * - scope_matched_zero: the trigger's scope gate found no work.
  * - workspace_idle: skip_when_idle found no person active since the last run.
+ * - first_routine_ceiling: the first flow's scheduled runs reached their spend ceiling.
  * - plan_cap: the workspace's plan is used up, so the run was refused. Sent once per workspace and
  *   billing period (see below), not once per refused run.
  */
-export type TriggerSkipReason = 'scope_matched_zero' | 'workspace_idle' | 'plan_cap'
+export type TriggerSkipReason =
+	| 'scope_matched_zero'
+	| 'workspace_idle'
+	| 'plan_cap'
+	| 'first_routine_ceiling'
 
 // A capped workspace has its triggers refused on every tick until the period ends. One plan_cap
 // skip per workspace and period is kept in memory, the same guard style as plan_limit_reached (a

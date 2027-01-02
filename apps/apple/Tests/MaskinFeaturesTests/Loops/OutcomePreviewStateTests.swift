@@ -24,4 +24,9 @@ struct OutcomePreviewStateTests {
 		#expect(OutcomePreviewState.unavailableLine == "Preview not available")
 		#expect(OutcomePreviewState.openLabel == "Open")
 	}
+
+	@Test("a preview gives up on loading after ten seconds")
+	func timeout() {
+		#expect(OutcomePreviewState.loadingTimeout == 10)
+	}
 }

@@ -91,6 +91,7 @@ import { MeetTranscriptReconciler } from './services/meet-transcript-reconciler'
 import { MeetWatchRenewer } from './services/meet-watch-renewer'
 import { MicrosoftSyncScheduler } from './services/microsoft-sync-scheduler'
 import { NextStepSweep } from './services/next-step-sweep'
+import { NoAgentServerAlarm, queueWaitReader } from './services/no-agent-server-alarm'
 import { NotificationPushFanout } from './services/notification-push'
 import { OAuthSweeper } from './services/oauth-sweeper'
 import { OpenRouterBalanceMonitor } from './services/openrouter-balance-monitor'
@@ -188,6 +189,16 @@ const db = createDb(databaseUrl, {
 		})
 	},
 })
+
+// Optional second login for workspace requests: a role with no owner rights and no BYPASSRLS, so
+// the workspace policies on the core tables apply (docs/runbooks/tenant-isolation.md). Unset, every
+// request uses the owner connection above, as before. Pointing it back at the owner login, or
+// unsetting it, is the whole rollback.
+const runtimeDatabaseUrl = process.env.RUNTIME_DATABASE_URL
+const runtimeDb = runtimeDatabaseUrl
+	? createDb(runtimeDatabaseUrl, { poolSize: dbPoolSize, onQuery: recordDbTime })
+	: undefined
+if (runtimeDb) logger.info('Workspace requests run on the runtime database login')
 
 // A malformed KEYCHAIN_MASTER_KEY must stop the process here, not surface on the
 // first credential read.
@@ -296,6 +307,7 @@ const app = createApp(
 		sessionManager,
 		agentStorage,
 		storageProvider,
+		runtimeDb,
 		dbBackedUp: () => countStalledQueries(dbLoad, STALLED_QUERY_AFTER_MS, dbShedAt) >= dbShedAt,
 	},
 	{
@@ -738,6 +750,9 @@ if (process.env.NODE_ENV === 'production') {
 		// turns this off without a deploy (default on).
 		...(!['0', 'false'].includes((process.env.SKIP_RED_AGENT_SERVERS ?? '').toLowerCase()) && {
 			checkServerHealth: (server) => fetchServerHealth(server),
+			// A skipped red server is otherwise silent: raise one Sentry error when a start
+			// has waited over 10 minutes with every server red.
+			onNoEligibleServer: new NoAgentServerAlarm({ getWaitMs: queueWaitReader(db) }).check,
 		}),
 		// Interactive sessions get no ACTION_PROMPT env var — agent-run.sh's
 		// interactive branch reads its first turn from stdin, fed by whatever

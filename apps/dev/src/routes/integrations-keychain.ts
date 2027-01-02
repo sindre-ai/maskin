@@ -39,6 +39,8 @@ export type Env = {
 		actorType: string
 		workspaceRole?: string
 		sessionManager: SessionManager
+		/** The owner connection when the request runs on the runtime login; see lib/request-scope.ts. */
+		systemDb?: Database
 	}
 }
 
@@ -436,7 +438,10 @@ app.openapi(undoRoute, (async (c) => {
 	assertWorkspaceWriterRole(c.get('workspaceRole'))
 	const { id } = c.req.valid('param')
 
-	const [row] = await db
+	// Looked up by id alone, on the owner connection when there is one: on the runtime login the
+	// request's db shows only this workspace's rows, which would answer 404 for a key that
+	// exists in another workspace instead of "not yours".
+	const [row] = await (c.get('systemDb') ?? db)
 		.select({
 			workspaceId: integrations.workspaceId,
 			createdBy: integrations.createdBy,
@@ -1097,7 +1102,10 @@ app.openapi(auditLogRoute, (async (c) => {
 		eq(credentialAccessLog.workspaceId, workspaceId),
 	]
 	if (before_id) conditions.push(lt(credentialAccessLog.id, BigInt(before_id)))
-	const rows = await db
+	// The access log has no grant for the runtime login (migration 0206), so it is read on the owner
+	// connection. The integration read above ran on the request connection, so it already proved the
+	// caller can see this integration, and the query is filtered by that integration and workspace.
+	const rows = await (c.get('systemDb') ?? db)
 		.select({
 			id: credentialAccessLog.id,
 			actorId: credentialAccessLog.actorId,

@@ -10,21 +10,6 @@ struct ObjectSessionCopyTests {
 		ObjectSession(id: "s", status: status, agentID: "a", failureReason: reason, createdByActorID: "u")
 	}
 
-	@Test("names the session's agent, or says an agent")
-	func working() {
-		#expect(ObjectSessionCopy.thinkingTitle(agentName: "Developer") == "Developer is thinking")
-		#expect(ObjectSessionCopy.thinkingTitle(agentName: nil) == "An agent is thinking")
-	}
-
-	@Test("elapsed time reads in seconds, then minutes; nothing before the session starts")
-	func elapsed() {
-		let start = Date(timeIntervalSince1970: 1_000)
-		#expect(ObjectSessionCopy.elapsed(since: start, now: start.addingTimeInterval(12)) == "12s")
-		#expect(ObjectSessionCopy.elapsed(since: start, now: start.addingTimeInterval(65)) == "1m 5s")
-		#expect(ObjectSessionCopy.elapsed(since: start, now: start.addingTimeInterval(-3)) == "0s")
-		#expect(ObjectSessionCopy.elapsed(since: nil, now: start) == nil)
-	}
-
 	@Test("the question lead names who asks, as web does")
 	func askLead() {
 		#expect(ObjectSessionCopy.askLead(askedBy: "Forge") == "Forge asks:")
