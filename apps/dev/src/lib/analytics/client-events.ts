@@ -101,6 +101,33 @@ export const EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
 	flow_error: { flow: 'id', step: 'id', error_category: 'id' },
 }
 
+// What the Apple Watch may send through `POST /api/telemetry/watch`: the five moments of the
+// Talk with any agent from the wrist bet. Counts, ids and categories only. No question text,
+// answer text, chat title or agent name. The server stamps these events `surface: watch`.
+const SPOKEN_ANSWERS = ['when_i_spoke', 'always', 'off'] as const
+// Where the answer was spoken: on the answer screen, or in Live mode.
+const ANSWER_SOURCE = ['answer', 'live'] as const
+
+export const WATCH_EVENT_PROPERTIES: Record<string, Record<string, ValueRule>> = {
+	// An answer started being read aloud. Words read and words in the whole answer.
+	watch_answer_spoken: {
+		setting: SPOKEN_ANSWERS,
+		spoken_words: 'int',
+		answer_words: 'int',
+		source: ANSWER_SOURCE,
+	},
+	// Stop pressed while an answer was being read. Milliseconds since the speech began, so the
+	// share stopped within 2 seconds can be read.
+	watch_answer_stopped: { source: ANSWER_SOURCE, ms_since_speech_start: 'int' },
+	// An earlier chat opened from the Chats list. The chat's id only.
+	watch_chat_opened: { entity_id: 'id' },
+	// A new chat started with an agent. The chat's id only.
+	watch_chat_started: { entity_id: 'id' },
+	// A Live turn finished: the answer came in. Which turn of the conversation, and whether it was
+	// read aloud (false when the watch was muted).
+	watch_live_turn_completed: { turn: 'int', spoken: 'bool' },
+}
+
 // Keys that usually hold a person's words or identity. Told apart from "unknown key" so the
 // 400 says why the key can never be added to the list by accident.
 const FREE_TEXT_KEY =
@@ -133,8 +160,9 @@ export function checkClientEvent(
 	index: number,
 	name: string,
 	properties: Record<string, string | number | boolean>,
+	table: Record<string, Record<string, ValueRule>> = EVENT_PROPERTIES,
 ): ClientEventProblem | null {
-	const allowed = EVENT_PROPERTIES[name]
+	const allowed = table[name]
 	if (!allowed) {
 		return { path: `events[${index}].name`, message: `Event name "${name}" is not allowed` }
 	}
@@ -162,4 +190,13 @@ export function checkClientEvent(
 		}
 	}
 	return null
+}
+
+/** The same check for a batch from the watch, against its own list. */
+export function checkWatchEvent(
+	index: number,
+	name: string,
+	properties: Record<string, string | number | boolean>,
+): ClientEventProblem | null {
+	return checkClientEvent(index, name, properties, WATCH_EVENT_PROPERTIES)
 }
