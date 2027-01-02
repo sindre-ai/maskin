@@ -36,7 +36,7 @@ The script aborts unless all of these hold:
 - `BASE_URL` is not `maskin.io`, `www.maskin.io`, `api.maskin.io` or `maskin.sindre.ai`.
 - The host name contains `staging`, `stg`, `test` or `loadtest` (or is `localhost`).
 
-The staging host is not written in this repo (it is open source). Take it from the Coolify
+The staging host is not written in this repo (it is public). Take it from the Coolify
 staging application, or run the stack locally with `pnpm dev` and pass `http://localhost:3000`.
 
 ## What you need

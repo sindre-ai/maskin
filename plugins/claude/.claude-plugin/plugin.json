@@ -10,7 +10,7 @@
 	},
 	"homepage": "https://maskin.io/?utm_source=claude",
 	"repository": "https://github.com/sindre-ai/maskin",
-	"license": "Apache-2.0",
+	"license": "PolyForm-Noncommercial-1.0.0",
 	"keywords": ["maskin", "mcp", "product-discovery", "bets", "tasks", "insights", "flows"],
 	"icon": "./assets/logo.svg",
 	"documentationUrl": "https://maskin.io/docs/?utm_source=claude",

@@ -112,7 +112,7 @@ metrics dashboard as evidence that everything on the box is being logged.
 
 Deployment-specific facts — which host, which Grafana Cloud stack, which
 numeric usernames, which access-policy token, the measured series count — are
-**deliberately not in this repo**. It is open source and multi-tenant; a
+**deliberately not in this repo**. It is public and multi-tenant; a
 committed hostname is both an unnecessary disclosure and a value that stops
 being true for everyone else.
 

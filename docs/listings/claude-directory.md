@@ -32,7 +32,7 @@ Labels follow the checklist: every pure read carries `readOnlyHint: true`, and e
 
   Sign in with one click: Claude sends you to Maskin, you pick a workspace and approve. You can see every connected client under Settings in Maskin and remove it at any time.
 
-  Maskin is open source (Apache 2.0) and can be self-hosted. This listing connects to Maskin Cloud: https://maskin.io/?utm_source=claude
+  Maskin is source-available under PolyForm Noncommercial 1.0.0. Commercial use needs a written licence or Maskin Cloud. This listing connects to Maskin Cloud: https://maskin.io/?utm_source=claude
 
 - Categories (1 to 5): Productivity, Project management, Developer tools
 - Documentation URL: https://maskin.io/docs/?utm_source=claude

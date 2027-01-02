@@ -56,4 +56,4 @@ Nothing ships connected to a third party. Some Maskin tools need an integration 
 
 ## License
 
-Apache 2.0. See [LICENSE](../../LICENSE).
+PolyForm Noncommercial 1.0.0. Commercial use needs a written licence from Mesh Firm ApS. See [LICENSE](../../LICENSE).

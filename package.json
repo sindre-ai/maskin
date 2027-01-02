@@ -1,7 +1,7 @@
 {
 	"name": "maskin",
 	"private": true,
-	"license": "Apache-2.0",
+	"license": "PolyForm-Noncommercial-1.0.0",
 	"scripts": {
 		"prepare": "node -e \"try{require('child_process').execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'})}catch{}\"",
 		"dev": "bash scripts/dev.sh",
