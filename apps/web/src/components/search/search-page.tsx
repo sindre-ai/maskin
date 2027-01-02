@@ -400,64 +400,56 @@ export function SearchPageV2() {
 
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-background">
-			{/* The page draws its own title; the nav row keeps the document title. */}
+			{/* No visible title: the field comes first. The nav row keeps the document title. */}
 			<PageHeader title="Search" hideTitle />
 
 			<div className="flex w-full flex-col gap-4 pb-10 pt-1">
-				<div className="flex flex-col gap-1.5">
-					<Button
-						variant="ghost"
-						size="sm"
-						aria-label="Back"
-						onClick={goBack}
-						className="-ml-2 h-8 w-fit gap-1 px-2 text-[15px] font-medium text-muted-foreground hover:text-foreground max-[1024.02px]:min-h-11"
-					>
-						<ChevronLeft aria-hidden="true" className="size-4" />
-						Back
-					</Button>
-					<h1 className="page-title">Search</h1>
-				</div>
+				<Button
+					variant="ghost"
+					size="sm"
+					aria-label="Back"
+					onClick={goBack}
+					className="-ml-2 h-8 w-fit gap-1 px-2 text-[15px] font-medium text-muted-foreground hover:text-foreground max-[1024.02px]:min-h-11"
+				>
+					<ChevronLeft aria-hidden="true" className="size-4" />
+					Back
+				</Button>
 
-				<FormSection label="Words">
-					<FormRow label="Search">
-						<div className="relative flex w-full min-w-0 max-w-48 flex-1 md:max-w-75">
-							<SearchField
-								variant="row"
-								parts={parts}
-								vocab={vocab}
-								suggestion={suggestion}
-								inputRef={inputRef}
-								listboxId={listboxId}
-								activeOptionId={activeId}
-								listboxOpen={showList}
-								menu={menu}
-								onTextChange={onTextChange}
-								onAcceptSuggestion={onAcceptSuggestion}
-								onDismissSuggestion={onDismissSuggestion}
-								onBackspaceToWord={onBackspaceToWord}
-								onRemovePill={onRemovePill}
-								onClearText={() => dispatch({ type: 'clearAll' })}
-								onMoveActive={moveActive}
-								onOpenActive={() => activeRow && openRow(activeRow)}
-								onEscape={() => {
-									// Esc clears the words first; with nothing left it steps back.
-									if (parts.text) dispatch({ type: 'text', text: '' })
-									else goBack()
-								}}
-							/>
-							{menu.open ? (
-								<ParticipantMenu
-									sections={menu.sections}
-									items={menu.items}
-									activeIndex={menu.activeIndex}
-									listboxId={menu.listboxId}
-									onPick={menu.pick}
-									className="absolute inset-x-0 top-full z-20 mt-1"
-								/>
-							) : null}
-						</div>
-					</FormRow>
-				</FormSection>
+				<div className="relative flex w-full min-w-0">
+					<SearchField
+						parts={parts}
+						vocab={vocab}
+						suggestion={suggestion}
+						inputRef={inputRef}
+						listboxId={listboxId}
+						activeOptionId={activeId}
+						listboxOpen={showList}
+						menu={menu}
+						onTextChange={onTextChange}
+						onAcceptSuggestion={onAcceptSuggestion}
+						onDismissSuggestion={onDismissSuggestion}
+						onBackspaceToWord={onBackspaceToWord}
+						onRemovePill={onRemovePill}
+						onClearText={() => dispatch({ type: 'clearAll' })}
+						onMoveActive={moveActive}
+						onOpenActive={() => activeRow && openRow(activeRow)}
+						onEscape={() => {
+							// Esc clears the words first; with nothing left it steps back.
+							if (parts.text) dispatch({ type: 'text', text: '' })
+							else goBack()
+						}}
+					/>
+					{menu.open ? (
+						<ParticipantMenu
+							sections={menu.sections}
+							items={menu.items}
+							activeIndex={menu.activeIndex}
+							listboxId={menu.listboxId}
+							onPick={menu.pick}
+							className="absolute inset-x-0 top-full z-20 mt-1"
+						/>
+					) : null}
+				</div>
 
 				{/* The count line and the results come first; filters follow in a rail (1024px and up) or a sheet. */}
 				<div className="flex flex-col gap-1.5">
