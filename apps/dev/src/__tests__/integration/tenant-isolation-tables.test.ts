@@ -183,6 +183,22 @@ describe('tenant isolation: every public table is covered or decided', () => {
 		expect(off.map((r) => r.relname)).toEqual([])
 	})
 
+	it('has the access tables behind a workspace policy with row security on (migration 0219)', async () => {
+		const names = ['capability_grants', 'access_stops', 'access_protections', 'agent_caps']
+		const tables = await readCatalog()
+		for (const name of names) {
+			const t = tables.find((r) => r.table === name)
+			expect(t, name).toBeDefined()
+			expect(t?.policies, name).toContain('workspace_isolation')
+		}
+		const off = await sql<{ relname: string }[]>`
+			SELECT relname FROM pg_class
+			WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
+				AND relname = ANY(${names}) AND NOT relrowsecurity
+		`
+		expect(off.map((r) => r.relname)).toEqual([])
+	})
+
 	it('keeps the workspaces table keyed on its own id', async () => {
 		const [policy] = await sql<{ qual: string }[]>`
 			SELECT qual FROM pg_policies
