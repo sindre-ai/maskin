@@ -28,6 +28,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useActors } from '@/hooks/use-actors'
 import { useAuth } from '@/hooks/use-auth'
 import { useCanWrite } from '@/hooks/use-can-write'
+import { useFeatureFlag } from '@/hooks/use-feature-flag'
 import { useIdentityAddonPricing } from '@/hooks/use-identity-addon-pricing'
 import {
 	useConnectIntegration,
