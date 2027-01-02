@@ -47,13 +47,14 @@ struct ChatSearchRow: View {
 					}
 					Spacer(minLength: MaskinSpace.s2)
 					if let updatedAt = hit.updatedAt {
-						RelativeTime(updatedAt, style: .compact)
+						// The clock form, as the web Chats hits: a time, a weekday, then a date.
+						RelativeTime(updatedAt, style: .clock)
 							.maskinText(.caption)
 							.foregroundStyle(MaskinColor.ink5)
 					}
 				}
 				if let line = ChatSearchRules.line(for: hit, query: query) {
-					HighlightedText(text: SearchHighlight.snippet(of: line, around: query), query: query)
+					HighlightedText(text: SearchHighlight.snippet(of: SearchHighlight.plain(line), around: query), query: query)
 						.maskinText(.subhead)
 						.foregroundStyle(MaskinColor.ink4)
 						.lineLimit(2)

@@ -55,6 +55,23 @@ struct ChatSearchRulesTests {
 		#expect(!ChatSearchRules.isArchived(hit(updatedAt: nil), loadedIDs: ["other"], hasMore: true, oldestActivity: oldest))
 	}
 
+	@Test("a hit the list never loaded gets its people from the names, without the signed-in person")
+	func participantsFromNames() {
+		let cfo = ChatParticipant(id: "a-cfo", name: "CFO (Finance)", kind: .agent)
+		let dev = ChatParticipant(id: "a-dev", name: "Developer", kind: .agent)
+		let me = ChatParticipant(id: "me", name: "Me", kind: .human)
+		let found = ChatSearchRules.participants(
+			of: hit(people: "CFO (Finance), Developer, Me"), directory: [dev, me, cfo, cfo], excluding: "me")
+		#expect(found == [cfo, dev])
+	}
+
+	@Test("names nobody in the list knows leave the chat glyph, and no names leave none")
+	func participantsUnknown() {
+		let dev = ChatParticipant(id: "a-dev", name: "Developer", kind: .agent)
+		#expect(ChatSearchRules.participants(of: hit(people: "Stranger"), directory: [dev], excluding: nil).isEmpty)
+		#expect(ChatSearchRules.participants(of: hit(people: nil), directory: [dev], excluding: nil).isEmpty)
+	}
+
 	@Test("the line is the matching message")
 	func lineIsMessage() {
 		#expect(ChatSearchRules.line(for: hit(snippet: "retries run at noon"), query: "noon") == "retries run at noon")

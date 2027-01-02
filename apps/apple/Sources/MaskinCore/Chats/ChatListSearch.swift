@@ -48,6 +48,25 @@ public enum ChatSearchRules {
 		return updatedAt >= oldestActivity
 	}
 
+	/// The people of a hit the list never loaded. The search row carries their names only ("Developer, Me"),
+	/// so each name is matched against the people of the chats the list did load. A name nobody in the list
+	/// knows is left out, and a hit with none shows the chat glyph, never initials made from the title.
+	public static func participants(
+		of hit: ChatSearchHit, directory: [ChatParticipant], excluding actorID: String?
+	) -> [ChatParticipant] {
+		guard let people = hit.people else { return [] }
+		var byName: [String: ChatParticipant] = [:]
+		for person in directory where person.id != actorID && byName[person.name] == nil {
+			byName[person.name] = person
+		}
+		var seen = Set<String>()
+		return people.components(separatedBy: ", ").compactMap { name in
+			guard let person = byName[name.trimmingCharacters(in: .whitespaces)], seen.insert(person.id).inserted
+			else { return nil }
+			return person
+		}
+	}
+
 	/// The line under a hit's title: the message that matched, or the people when the name matched
 	/// and the message did not.
 	public static func line(for hit: ChatSearchHit, query: String) -> String? {

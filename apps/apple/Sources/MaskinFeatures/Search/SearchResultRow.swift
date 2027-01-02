@@ -57,7 +57,7 @@ struct SearchResultRow: View {
 			}
 			Spacer(minLength: MaskinSpace.s2)
 			if showsAge {
-				RelativeTime(result.updatedAt, style: .compact)
+				RelativeTime(result.updatedAt, style: .short)
 					.maskinText(.caption)
 					.foregroundStyle(MaskinColor.ink4)
 					.monospacedDigit()
@@ -69,7 +69,7 @@ struct SearchResultRow: View {
 	}
 
 	private var snippet: String {
-		SearchHighlight.snippet(of: result.snippet, around: query)
+		SearchHighlight.snippet(of: SearchHighlight.plain(result.snippet), around: query)
 	}
 
 	/// People never show a date (their updated time is a profile edit), and a row with none omits it.

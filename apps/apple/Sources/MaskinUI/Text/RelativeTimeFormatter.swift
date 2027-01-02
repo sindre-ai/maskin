@@ -9,6 +9,8 @@ public enum RelativeTimeFormatter {
 		case compact
 		/// "08:44" today, "MON 14:12" within a week, "JUN 24" beyond.
 		case clock
+		/// "20m", "1h", "3d", "2w", then a date after a month: the age of a search row, as `shortAge` on the web.
+		case short
 	}
 
 	public static func string(
@@ -19,6 +21,7 @@ public enum RelativeTimeFormatter {
 		case .relative: relative(date, now: now, calendar: calendar, locale: locale)
 		case .compact: compact(date, now: now, dayLimit: compactDayLimit, calendar: calendar, locale: locale)
 		case .clock: clock(date, now: now, calendar: calendar, locale: locale)
+		case .short: short(date, now: now, calendar: calendar, locale: locale)
 		}
 	}
 
@@ -53,6 +56,14 @@ public enum RelativeTimeFormatter {
 		if p.hours < 24 { return "\(p.hours)h" }
 		if p.days < dayLimit { return "\(p.days)d" }
 		return format(date, template: "MMMd", calendar: calendar, locale: locale)
+	}
+
+	/// Minutes, hours and days up to a week, then whole weeks up to a month, then the date. The same
+	/// steps as `shortAge` in the web search rows, so one list never mixes "28d" with "26 Nov".
+	static func short(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
+		let days = parts(date, now: now).days
+		if days >= 7, days < 30 { return "\(days / 7)w" }
+		return compact(date, now: now, dayLimit: 7, calendar: calendar, locale: locale)
 	}
 
 	static func clock(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {

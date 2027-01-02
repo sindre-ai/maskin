@@ -432,6 +432,20 @@ struct SearchContentBody: View {
 	}
 }
 
+extension View {
+	/// A short fade on the right edge of a row that scrolls sideways, so a chip cut at the edge reads as
+	/// "more this way" and not as the end of the list. The row keeps room at its end so the last chip clears the fade.
+	fileprivate func fadedTrailingEdge() -> some View {
+		mask {
+			HStack(spacing: 0) {
+				Rectangle()
+				LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+					.frame(width: MaskinSpace.s9)
+			}
+		}
+	}
+}
+
 /// One chip per group with counts, in the web order, plus the type sub-chips under Items. Narrows
 /// the results without searching again.
 struct SearchScopeChips: View {
@@ -445,7 +459,9 @@ struct SearchScopeChips: View {
 					HStack(spacing: MaskinSpace.s2) {
 						ForEach(SearchScope.chips) { scope in chip(scope) }
 					}
+					.padding(.trailing, MaskinSpace.s9)
 				}
+				.fadedTrailingEdge()
 				filtersButton
 			}
 			let types = store.objectTypes
@@ -455,8 +471,10 @@ struct SearchScopeChips: View {
 						subChip(nil, label: "All types")
 						ForEach(types, id: \.self) { type in subChip(type, label: type.replacingOccurrences(of: "_", with: " ").capitalized) }
 					}
-					.padding(.horizontal, MaskinSpace.s5)
+					.padding(.leading, MaskinSpace.s5)
+					.padding(.trailing, MaskinSpace.s9)
 				}
+				.fadedTrailingEdge()
 			}
 		}
 		.sheet(isPresented: $showsFilters) {

@@ -191,6 +191,10 @@ struct ConversationListView: View {
 		let loaded = Dictionary(store.conversations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 		let oldest = store.conversations.compactMap { $0.lastMessageAt ?? $0.createdAt }.min()
 		let hasMore = store.hasMore || store.phase != .loaded
+		// A hit the list never loaded has no people yet: its names are matched against the people of the chats it did load.
+		let directory = store.conversations.flatMap(\.participants)
+		// The words alone, never the filter text of the pills ("with:\"CFO (Finance)\"").
+		let words = ChatListSearchQuery.words(in: query)
 		if model.phase == .failed, model.hits.isEmpty {
 			Text("Couldn't search chats. Check your connection and try again.")
 				.maskinText(.subhead).foregroundStyle(MaskinColor.ink4)
@@ -198,9 +202,9 @@ struct ConversationListView: View {
 		} else if model.phase == .loaded, model.hits.isEmpty {
 			if chatListV2 {
 				ListSearchEmpty(
-					kind: .chats, words: ChatListSearchQuery.words(in: query),
+					kind: .chats, words: words,
 					hasPills: hasSearchPills, onClear: onClearSearchPills,
-					onSearchEverything: { onSearchEverywhere(query) }
+					onSearchEverything: { onSearchEverywhere(words) }
 				).plainRow()
 			} else {
 				EmptyState(
@@ -217,7 +221,8 @@ struct ConversationListView: View {
 				ForEach(model.hits) { hit in
 					ChatSearchRow(
 						hit: hit, query: query,
-						participants: loaded[hit.id].map { $0.others(excluding: currentActorID) } ?? [],
+						participants: loaded[hit.id].map { $0.others(excluding: currentActorID) }
+							?? ChatSearchRules.participants(of: hit, directory: directory, excluding: currentActorID),
 						isArchived: ChatSearchRules.isArchived(
 							hit, loadedIDs: Set(loaded.keys), hasMore: hasMore, oldestActivity: oldest))
 						.tag(hit.id)
@@ -226,7 +231,7 @@ struct ConversationListView: View {
 			}
 			.opacity(model.phase == .loading ? 0.6 : 1)
 			if chatListV2 {
-				ListSearchHandoffRow(words: query) { onSearchEverywhere(query) }
+				ListSearchHandoffRow(words: words) { onSearchEverywhere(words) }
 					.plainRow(insets: EdgeInsets(top: MaskinSpace.s3, leading: MaskinSpace.s9, bottom: MaskinSpace.s3, trailing: MaskinSpace.s9))
 			}
 		}
