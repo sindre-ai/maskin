@@ -17,6 +17,8 @@ struct AccessPageView: View {
 	@State private var store: AccessPageStore?
 	@State private var target: AccessThing?
 	@State private var confirmResumeAll = false
+	@State private var flags: FeatureFlagStore?
+	@State private var limitsOpen = false
 	@State private var tab: Tab
 
 	init(environment: AppEnvironment, initialTab: Tab = .agents) {
@@ -46,9 +48,15 @@ struct AccessPageView: View {
 			guard store == nil else { return }
 			let made = AccessPageStore(remote: environment.accessPageRemote())
 			store = made
+			let flagStore = FeatureFlagStore(api: APIFeatureFlagsSource(client: environment.client))
+			flags = flagStore
 			await made.load()
+			await flagStore.load()
 		}
 	}
+
+	/// Activity today is behind the agent-activity flag. Off, the page looks as it did.
+	private var activityOn: Bool { flags?.isEnabled(FeatureFlagID.agentActivity) == true }
 
 	@ViewBuilder
 	private func content(_ store: AccessPageStore) -> some View {
@@ -165,10 +173,24 @@ struct AccessPageView: View {
 			if !store.protections.isEmpty {
 				protectionsSection(store)
 			}
+			if activityOn, tab == .agents {
+				activitySection(store)
+			}
 			heldActionsSection(store)
 		}
 		.settingsListStyle()
-		.refreshable { await store.load() }
+		.refreshable {
+			await store.load()
+			if activityOn { await store.loadActivity() }
+		}
+		.task(id: ActivityKey(agent: store.selectedAgent?.id, on: activityOn)) {
+			if activityOn { await store.loadActivity() }
+		}
+		.sheet(isPresented: $limitsOpen) {
+			if let activity = store.selectedActivity {
+				AgentLimitsSheet(store: store, activity: activity)
+			}
+		}
 		.sheet(
 			isPresented: Binding(
 				get: { store.whoMayThing != nil }, set: { if !$0 { store.closeWhoMay() } })
@@ -287,6 +309,62 @@ struct AccessPageView: View {
 			Text("Always asks, whatever the rung")
 		} footer: {
 			Text("These stay with a person. No rung lifts them.")
+		}
+	}
+
+	/// Re-runs the read when the picker moves or the flag turns on.
+	private struct ActivityKey: Equatable {
+		var agent: String?
+		var on: Bool
+	}
+
+	/// What the selected agent did today against its caps, the calls that wait with a Cancel, and
+	/// the one Limits dialog. Ids, kinds and counts only. The same words as the web section.
+	@ViewBuilder
+	private func activitySection(_ store: AccessPageStore) -> some View {
+		Section {
+			if let activity = store.selectedActivity {
+				if activity.paused {
+					Text("Paused. Nothing goes out until it is resumed.").fontWeight(.medium)
+				}
+				if activity.isQuiet {
+					Text("Nothing sent or spent today.").foregroundStyle(.secondary)
+				} else {
+					ForEach(activity.counts) { count in
+						LabeledContent(count.title) { Text(count.text).monospacedDigit() }
+					}
+					LabeledContent("Spend") { Text(activity.spend.text).monospacedDigit() }
+				}
+				if !activity.waiting.isEmpty {
+					ForEach(activity.waiting) { call in
+						VStack(alignment: .leading, spacing: 6) {
+							Text(call.title)
+							Text(call.statusLine).font(.footnote).foregroundStyle(.secondary)
+							if let cause = call.askCause {
+								Text(cause).font(.footnote).foregroundStyle(.secondary)
+							}
+							if call.canCancel {
+								Button("Cancel it") { Task { await store.cancelWaiting(call) } }
+									.buttonStyle(.bordered)
+							}
+						}
+					}
+				}
+				Text(activity.windowSentence).font(.footnote).foregroundStyle(.secondary)
+				if store.canEdit {
+					Button("Limits") {
+						store.clearLimitsError()
+						limitsOpen = true
+					}
+				}
+			} else if let message = store.activityError {
+				Text(message).foregroundStyle(.secondary)
+				Button("Try again") { Task { await store.loadActivity() } }
+			} else {
+				ProgressView()
+			}
+		} header: {
+			Text("Activity today")
 		}
 	}
 
@@ -551,5 +629,75 @@ struct AccessToolView: View {
 			parts.append(label)
 		}
 		return parts.joined(separator: " · ")
+	}
+}
+
+/// The one Limits dialog: send cap, spend cap and cancel window of one agent. Person only. A field
+/// left at the workspace default is sent as null, as on the web.
+struct AgentLimitsSheet: View {
+	let store: AccessPageStore
+	let activity: AgentActivityToday
+	@Environment(\.dismiss) private var dismiss
+	@State private var draft: AgentLimitsDraft
+	@State private var saving = false
+
+	init(store: AccessPageStore, activity: AgentActivityToday) {
+		self.store = store
+		self.activity = activity
+		_draft = State(initialValue: AgentLimitsDraft(activity.set))
+	}
+
+	var body: some View {
+		NavigationStack {
+			Form {
+				Section {
+					Picker("Sends a day", selection: $draft.sendCap) {
+						Text("Workspace default").tag(Int?.none)
+						ForEach(AgentLimitChoices.sendCaps, id: \.self) { n in
+							Text(AgentLimitChoices.sendCapLabel(n)).tag(Int?.some(n))
+						}
+					}
+					Picker("Spend a day", selection: $draft.spendCap) {
+						Text("Workspace default").tag(SpendCapChoice?.none)
+						ForEach(AgentLimitChoices.spendCaps, id: \.self) { choice in
+							Text(AgentLimitChoices.spendCapLabel(choice)).tag(SpendCapChoice?.some(choice))
+						}
+					}
+					Picker("Time to cancel", selection: $draft.cancelWindowMinutes) {
+						Text("Workspace default").tag(Int?.none)
+						ForEach(AgentLimitChoices.cancelWindows, id: \.self) { n in
+							Text(AgentLimitChoices.minutes(n)).tag(Int?.some(n))
+						}
+					}
+				} footer: {
+					Text(
+						"How much this agent may send and spend in a day, and how long a call waits before it goes out. A call that already waits keeps its time. The new time applies to the next one."
+					)
+				}
+				if let message = store.limitsError {
+					Section { Text(message).foregroundStyle(.red) }
+				}
+			}
+			.navigationTitle("Limits")
+			#if os(iOS)
+				.navigationBarTitleDisplayMode(.inline)
+			#endif
+			.toolbar {
+				ToolbarItem(placement: .cancellationAction) {
+					Button("Cancel") { dismiss() }
+				}
+				ToolbarItem(placement: .confirmationAction) {
+					Button(saving ? "Saving…" : "Save limits") {
+						saving = true
+						Task {
+							let saved = await store.setLimits(draft)
+							saving = false
+							if saved { dismiss() }
+						}
+					}
+					.disabled(saving)
+				}
+			}
+		}
 	}
 }

@@ -28,7 +28,30 @@ private final class FakeAccessRemote: AccessPageRemote, @unchecked Sendable {
 	private(set) var cancelledHeld: [String] = []
 	private(set) var markedWrong: [String] = []
 
+	var activityByAgent: [String: AgentActivityToday] = [:]
+	var failActivity = false
+	var failLimits = false
+	private(set) var savedLimits: [(agent: String, limits: AgentLimitsDraft)] = []
+	private(set) var activityReads: [String] = []
+
 	init(snapshot: AccessPageSnapshot) { self.snapshot = snapshot }
+
+	func activityToday(agent: String) async throws -> AgentActivityToday {
+		activityReads.append(agent)
+		if failActivity { throw AccessPageError("The server's answer could not be read.") }
+		return activityByAgent[agent] ?? AgentActivityToday(agentId: agent)
+	}
+
+	func setAgentLimits(agent: String, limits: AgentLimitsDraft) async throws -> AgentActivityToday {
+		if failLimits { throw AccessPageError("Couldn't save that. Nothing changed.") }
+		savedLimits.append((agent, limits))
+		var next = activityByAgent[agent] ?? AgentActivityToday(agentId: agent)
+		next.set = AgentActivityToday.SetLimits(
+			sendCap: limits.sendCap, spendCap: limits.spendCap,
+			cancelWindowMinutes: limits.cancelWindowMinutes)
+		activityByAgent[agent] = next
+		return next
+	}
 
 	func heldActions() async throws -> [HeldAction] { heldRows }
 
@@ -654,5 +677,189 @@ struct HeldActionsTests {
 	@Test("a changed tool's name is read aloud like any tool's")
 	func changedNamesRead() {
 		#expect(AccessTool.plainName(of: "mcp__books__delete_report") == "Delete report")
+	}
+}
+
+
+@MainActor
+@Suite("Activity today and limits on the access page")
+struct AgentActivityTests {
+	private func waiting(cancel: Bool = true) -> AgentActivityToday.Waiting {
+		.init(id: "w1", kind: "tool_call", toolName: "send_invoice", statusLine: "Waiting, cancel until 14:05", canCancel: cancel)
+	}
+
+	@Test("reads the answer of the selected agent and words the counts")
+	func readsSelected() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.activityByAgent["a1"] = AgentActivityToday(
+			agentId: "a1",
+			counts: [.init(capability: "email", tag: "send_email", used: 7, limit: 20)],
+			spend: .init(usedKr: 120, limitKr: 500), cancelWindowMinutes: 5)
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.loadActivity()
+		guard let activity = store.selectedActivity else {
+			Issue.record("no activity was held for the selected agent")
+			return
+		}
+		#expect(activity.counts.first?.title == "email (send email)")
+		#expect(activity.counts.first?.text == "7 of 20")
+		#expect(activity.spend.text == "120 of 500 kr")
+		#expect(activity.windowSentence == "A call waits 5 minutes before it goes out.")
+		#expect(!activity.isQuiet)
+	}
+
+	@Test("nothing capped reads as a count for today, and nothing at all reads as quiet")
+	func uncappedAndQuiet() {
+		#expect(AgentActivityToday.Count(capability: "email", tag: "send", used: 3).text == "3 today")
+		#expect(AgentActivityToday.Spend(usedKr: 40).text == "40 kr today")
+		#expect(AgentActivityToday(agentId: "a1").isQuiet)
+		#expect(AgentActivityToday(agentId: "a1", cancelWindowMinutes: 1).windowSentence
+			== "A call waits 1 minute before it goes out.")
+	}
+
+	@Test("after the picker moves, the other agent's counts are not shown")
+	func otherAgentNotShown() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.activityByAgent["a1"] = AgentActivityToday(agentId: "a1", spend: .init(usedKr: 9))
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.loadActivity()
+		#expect(store.selectedActivity != nil)
+		store.selectedAgentId = "a2"
+		#expect(store.selectedActivity == nil)
+		await store.loadActivity()
+		#expect(store.selectedActivity?.agentId == "a2")
+		#expect(remote.activityReads == ["a1", "a2"])
+	}
+
+	@Test("a failed read says so and shows no counts")
+	func failedRead() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.failActivity = true
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.loadActivity()
+		#expect(store.selectedActivity == nil)
+		#expect(store.activityError == "The server's answer could not be read.")
+	}
+
+	@Test("picked limits are sent as picked and the answer replaces the activity")
+	func savesPickedLimits() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		let saved = await store.setLimits(
+			AgentLimitsDraft(sendCap: 50, spendCap: .kr(2000), cancelWindowMinutes: 5))
+		#expect(saved)
+		#expect(remote.savedLimits.count == 1)
+		#expect(remote.savedLimits.first?.agent == "a1")
+		#expect(remote.savedLimits.first?.limits == AgentLimitsDraft(sendCap: 50, spendCap: .kr(2000), cancelWindowMinutes: 5))
+		#expect(store.selectedActivity?.set.sendCap == 50)
+	}
+
+	@Test("a refused save says so and keeps the activity it had")
+	func refusedSave() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.failLimits = true
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.loadActivity()
+		let before = store.selectedActivity
+		let saved = await store.setLimits(AgentLimitsDraft(sendCap: 10))
+		#expect(!saved)
+		#expect(store.limitsError == "Couldn't save that. Nothing changed.")
+		#expect(store.selectedActivity == before)
+		store.clearLimitsError()
+		#expect(store.limitsError == nil)
+	}
+
+	@Test("a caller who cannot edit never sends limits")
+	func viewerCannotSave() async {
+		var snapshot = sample()
+		snapshot.canEdit = false
+		let remote = FakeAccessRemote(snapshot: snapshot)
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		let saved = await store.setLimits(AgentLimitsDraft(sendCap: 10))
+		#expect(!saved)
+		#expect(remote.savedLimits.isEmpty)
+	}
+
+	@Test("Cancel goes to the server for a waiting call and the lists are read again")
+	func cancelsWaiting() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.activityByAgent["a1"] = AgentActivityToday(agentId: "a1", waiting: [waiting()])
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.loadActivity()
+		await store.cancelWaiting(waiting())
+		#expect(remote.cancelledHeld == ["w1"])
+		#expect(remote.activityReads.count == 2)
+	}
+
+	@Test("a call that cannot be cancelled is not sent")
+	func noCancelWhenClosed() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.cancelWaiting(waiting(cancel: false))
+		#expect(remote.cancelledHeld.isEmpty)
+	}
+
+	@Test("a refused Cancel keeps its message after the read again")
+	func refusedCancelKeepsMessage() async {
+		let remote = FakeAccessRemote(snapshot: sample())
+		remote.failHeldTap = true
+		let store = AccessPageStore(remote: remote)
+		await store.load()
+		await store.cancelWaiting(waiting())
+		#expect(store.activityError == "Couldn't save that. Nothing changed.")
+	}
+
+	@Test("decodes the server's answer: spend cap as a number, as none, and as null")
+	func decodesAnswer() throws {
+		func decode(_ spend: String) throws -> AgentActivityToday {
+			let json = Data("""
+				{"agent_id":"a1","day":"2027-01-02","paused":true,
+				 "counts":[{"capability":"email","tag":"send","used":2,"limit":null}],
+				 "spend":{"used_kr":0,"limit_kr":null},"cancel_window_minutes":15,
+				 "set":{"send_cap":20,"spend_cap":\(spend),"cancel_window_minutes":null},
+				 "waiting":[{"id":"w","kind":"tool_call","tool_name":null,"release_at":"2027-01-02T14:05:00.000Z",
+				  "status_line":"Not sent, back to a person","cancel":false,"ask_cause":"Over the cap"}],
+				 "counted":[]}
+				""".utf8)
+			return try JSONDecoder().decode(AgentActivityToday.self, from: json)
+		}
+		let number = try decode("2000")
+		#expect(number.set.spendCap == .kr(2000))
+		#expect(number.set.sendCap == 20)
+		#expect(number.paused)
+		#expect(number.waiting.first?.askCause == "Over the cap")
+		#expect(number.waiting.first?.title == "tool call")
+		#expect(number.counts.first?.limit == nil)
+		#expect(try decode("\"none\"").set.spendCap == .noCap)
+		#expect(try decode("null").set.spendCap == nil)
+	}
+
+	@Test("the request body carries numbers, the word none, and null for the default")
+	func bodyShape() throws {
+		let picked = AgentLimitsDraft(sendCap: 50, spendCap: .noCap, cancelWindowMinutes: 1).body
+		#expect(picked["send_cap"] as? Int == 50)
+		#expect(picked["spend_cap"] as? String == "none")
+		#expect(picked["cancel_window_minutes"] as? Int == 1)
+		let cleared = AgentLimitsDraft().body
+		#expect(cleared["send_cap"] is NSNull)
+		#expect(cleared["spend_cap"] is NSNull)
+		#expect(cleared["cancel_window_minutes"] is NSNull)
+	}
+
+	@Test("the dialog offers only the values the server accepts")
+	func choices() {
+		#expect(AgentLimitChoices.sendCaps == [10, 20, 50])
+		#expect(AgentLimitChoices.spendCaps == [.kr(500), .kr(2000), .noCap])
+		#expect(AgentLimitChoices.cancelWindows == [1, 5, 15])
+		#expect(AgentLimitChoices.spendCapLabel(.noCap) == "No cap")
+		#expect(AgentLimitChoices.spendCapLabel(.kr(500)) == "500 kr a day")
 	}
 }

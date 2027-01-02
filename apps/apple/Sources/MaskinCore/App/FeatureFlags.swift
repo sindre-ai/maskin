@@ -7,6 +7,8 @@ import OpenAPIRuntime
 public enum FeatureFlagID {
 	/// The one access page in Settings: per agent, every connected thing with its rung.
 	public static let accessPage = "access-page"
+	/// Activity today and the limits dialog on an agent's access page. Actor scope.
+	public static let agentActivity = "agent-activity"
 }
 
 /// Network seam for the resolved flags (`GET /api/feature-flags`).
