@@ -2649,16 +2649,16 @@ export async function applyObjectPatch(
 	// outcome check, so a refused write never starts a model check or holds a row lock.
 	const writeHold = await holdAgentObjectWrite(db, {
 		actorId,
-		actorType: c.get('actorType'),
-		sessionId: c.get('maskinSessionId'),
+		actorType: ctx.actorType,
+		sessionId: ctx.sessionId,
 		existing,
 		via: 'update',
 		patch: body,
 	})
 	if (writeHold.held) {
 		return writeHold.outcome === 'refused'
-			? c.json(createApiError('FORBIDDEN', writeHold.message, undefined, writeHold.hint), 403)
-			: c.json(createApiError('CONFLICT', writeHold.message, undefined, writeHold.hint), 409)
+			? reply(createApiError('FORBIDDEN', writeHold.message, undefined, writeHold.hint), 403)
+			: reply(createApiError('CONFLICT', writeHold.message, undefined, writeHold.hint), 409)
 	}
 
 	// An agent closing a job that has an approved done-when list is held for the outcome check.
