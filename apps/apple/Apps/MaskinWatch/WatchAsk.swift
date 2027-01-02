@@ -230,10 +230,22 @@ private struct WatchAnswer: View {
 	let answer: ChatMessage
 	let live: (@MainActor () -> Void)?
 	let isQuiet: @MainActor (String) -> Bool
-	@State private var speaker = BriefingSpeaker(title: "Chief of Staff")
+	@State private var speaker: BriefingSpeaker
 	@State private var muted = false
 	@State private var voice = WatchAnswerVoice.text
 	@State private var reported = false
+
+	init(
+		conversation: WatchConversationStore, answer: ChatMessage, live: (@MainActor () -> Void)?,
+		isQuiet: @escaping @MainActor (String) -> Bool
+	) {
+		self.conversation = conversation
+		self.answer = answer
+		self.live = live
+		self.isQuiet = isQuiet
+		// Read aloud and Now Playing carry the name of whoever answered, not always the Chief of Staff.
+		_speaker = State(initialValue: BriefingSpeaker(title: conversation.agentName))
+	}
 
 	private var text: String { WatchBriefingText.plain(answer.content) }
 
@@ -362,7 +374,7 @@ private struct WatchQuickReplies: View {
 	}
 }
 
-/// The Chief of Staff couldn't be reached or didn't answer in time.
+/// The agent couldn't be reached or didn't answer in time.
 private struct WatchWeakSignal: View {
 	let message: String
 	let conversation: WatchConversationStore
@@ -379,6 +391,11 @@ private struct WatchWeakSignal: View {
 			if !conversation.heard.isEmpty {
 				Button { conversation.ask(conversation.heard, bySpeech: conversation.askedBySpeech) } label: { WatchCapsule(title: "Try again", prominent: true) }
 					.buttonStyle(.plain)
+			} else {
+				// An opened chat the agent has not answered yet: nothing to retry, but a reply still goes in.
+				WatchDictate(accessibility: "Reply to \(conversation.agentName)", send: { conversation.ask($0, bySpeech: true) }) {
+					WatchCapsule(title: "Reply", prominent: true, font: WatchType.action())
+				}
 			}
 			WatchQuietButton(title: "Done") { conversation.reset() }
 		}
