@@ -127,7 +127,11 @@ struct WatchHome: View {
 			conversation.stop()
 			openedChat?.stop()
 			openedChat = nil
-			chats = WatchChatsStore.live(environment: environment)
+			// A new store starts idle, and the Chats area only loads the one it first appeared with,
+			// so the new one is read here, where it is made.
+			let nextChats = WatchChatsStore.live(environment: environment)
+			chats = nextChats
+			Task { await nextChats?.load() }
 			listening.cancel()
 			await startLoops()
 		}
