@@ -64,6 +64,7 @@ struct NativeSurfacesPage: View {
 		List {
 			#if os(iOS)
 				if let runtime { CallerIDSection(runtime: runtime) }
+				WatchSpokenAnswersSection()
 			#endif
 			Section("Outside the app") {
 				ForEach(Self.outside) { row($0) }

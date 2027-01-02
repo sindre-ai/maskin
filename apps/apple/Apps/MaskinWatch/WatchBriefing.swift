@@ -128,6 +128,12 @@ final class BriefingSpeaker: NSObject, AVSpeechSynthesizerDelegate {
 		}
 	}
 
+	/// The watch is silenced: its volume is at zero. watchOS has no call that reads Silent Mode
+	/// itself, so this is the closest reading; the real-watch test checks it.
+	static var outputIsMuted: Bool {
+		AVAudioSession.sharedInstance().outputVolume <= 0
+	}
+
 	var isSpeaking: Bool { playback.isActive }
 
 	/// What Now Playing calls it.

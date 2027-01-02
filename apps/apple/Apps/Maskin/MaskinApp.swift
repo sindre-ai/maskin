@@ -117,12 +117,19 @@ struct MaskinApp: App {
 				Task { await IntentDeepLinkRelay.openSpotlight(identifier: id) }
 			}
 			#if os(iOS)
+				// The Spoken answers choice goes to the watch as soon as it changes.
+				.onReceive(NotificationCenter.default.publisher(for: SpokenAnswersSetting.didChange)) { _ in
+					watchBridge.publish(spokenAnswers: SpokenAnswersSetting.stored())
+				}
+			#endif
+			#if os(iOS)
 				// Hand the sign-in to the paired watch, and again whenever it changes; point the
 				// "Agents working" activity at the signed-in workspace.
 				.onChange(of: environment.auth.session, initial: true) { _, session in
 					Analytics.shared.sessionChanged(actorId: session?.actorId, workspaceId: session?.workspaceId)
 					ErrorReporter.shared.setWorkspace(session?.workspaceId)
 					watchBridge.publish(session)
+					watchBridge.publish(spokenAnswers: SpokenAnswersSetting.stored())
 					Task { await AgentsActivityRuntime.shared?.sessionChanged(workspaceId: session?.workspaceId) }
 					Task { await CycleActivityController.shared?.workspaceChanged(session?.workspaceId) }
 					Task { await FollowActivityController.shared?.workspaceChanged(session?.workspaceId) }
