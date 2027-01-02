@@ -180,7 +180,7 @@ export async function loadActivityToday(
 			ask_cause: r.status === 'asked' ? (r.askCause ?? null) : null,
 		})),
 		counted: counted.slice(0, MAX_LINES).map((r) => ({
-			at: r.at.toISOString(),
+			at: r.at?.toISOString() ?? '',
 			capability: r.capability,
 			tag: r.tag,
 			count: Number(r.count) || 0,
