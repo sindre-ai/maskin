@@ -52,6 +52,7 @@ import apiKeysRoutes from './routes/api-keys'
 import authRoutes from './routes/auth'
 import billingRoutes from './routes/billing'
 import briefingRoutes from './routes/briefing'
+import callsRoutes from './routes/calls'
 import claudeOauthRoutes from './routes/claude-oauth'
 import conversationsRoutes from './routes/conversations'
 // import desktopTeachRoutes from './routes/desktop-teach'
@@ -780,6 +781,8 @@ export function createApp(deps: AppDeps, options: CreateAppOptions = {}): OpenAP
 	// The one autonomy page: the ladder, the exception rows, floors, offers and the replay preview.
 	app.route('/api/mandates', mandatesRoutes)
 	app.route('/api/guardrails', guardrailsRoutes)
+	// The one step that places a phone call; refuses on no-call days.
+	app.route('/api/calls', callsRoutes)
 	// Stripe webhook mounted at /api/webhooks/stripe BEFORE the integrations
 	// catchall (`/api/webhooks/:provider`) so the more-specific match wins.
 	// Stripe is billing, not an integration provider.

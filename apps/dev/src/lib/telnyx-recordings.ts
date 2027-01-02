@@ -58,7 +58,7 @@ function parseRecording(raw: RawRecording): TelnyxRecording | null {
 	}
 }
 
-async function telnyxError(res: Response): Promise<TelnyxApiError> {
+export async function telnyxError(res: Response): Promise<TelnyxApiError> {
 	let code: string | null = null
 	let detail = ''
 	try {
